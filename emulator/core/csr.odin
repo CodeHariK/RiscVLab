@@ -57,6 +57,13 @@ CSR_SIP :: 0x144 // mip & mideleg; only SSIP is writable here
 // against mtime (docs: stimecmp).
 CSR_STIMECMP :: 0x14D
 
+// Supervisor address translation and protection: which page table
+// translates addresses (docs: satp). No paging yet: only Bare mode
+// (MODE = 0, addresses used as they are). It exists already because
+// supervisor software reads and writes it even without paging.
+CSR_SATP :: 0x180
+SATP_MODE :: u64(0xf) << 60 // bits 63..60: 0 Bare, 8 Sv39 (later)
+
 // Supervisor trap setup and handling: supervisor mode's own copies of the
 // machine trap CSRs, at the same numbers with bits 9..8 = 01 instead of
 // 11, so supervisor and machine mode may use them (csr_allowed). They
@@ -84,8 +91,8 @@ CSR_INSTRET :: 0xC02
 // fields. The ones this hart has so far (the rest read 0; paging adds
 // SUM and MXR later):
 //
-//   bit:   63..36 | 35 34 | 33 32 | 31..13 | 12 11 | 10 9 | 8   | 7    | 6 | 5    | 4 | 3   | 2 | 1   | 0
-//   field:  (0)   |  SXL  |  UXL  |  (0)   |  MPP  | (0)  | SPP | MPIE | 0 | SPIE | 0 | MIE | 0 | SIE | 0
+//   bit:   63..36 | 35 34 | 33 32 | 31..23 | 22  | 21..13 | 12 11 | 10 9 | 8   | 7    | 6 | 5    | 4 | 3   | 2 | 1   | 0
+//   field:  (0)   |  SXL  |  UXL  |  (0)   | TSR |  (0)   |  MPP  | (0)  | SPP | MPIE | 0 | SPIE | 0 | MIE | 0 | SIE | 0
 //
 //   MIE   machine interrupts on (only matters in machine mode)
 //   MPIE  what MIE was before the last trap (MRET puts it back)
@@ -96,6 +103,9 @@ CSR_INSTRET :: 0xC02
 //         traps into supervisor mode (SRET returns with them). SPP is
 //         one bit: a trap into supervisor mode can only come from user
 //         (0) or supervisor (1).
+//   TSR   "trap SRET": SRET in supervisor mode is illegal, so it traps to
+//         machine mode (exec_sret). Machine mode only: sstatus can't
+//         see it.
 //   UXL, SXL: how wide user and supervisor mode are (1 = 32-bit,
 //         2 = 64-bit). This hart is RV64 in every mode, so both read 2
 //         and can't be written (MSTATUS_XL_64).
@@ -104,6 +114,7 @@ MSTATUS_MIE :: u64(1) << 3
 MSTATUS_SPIE :: u64(1) << 5
 MSTATUS_MPIE :: u64(1) << 7
 MSTATUS_SPP :: u64(1) << 8
+MSTATUS_TSR :: u64(1) << 22
 MSTATUS_UXL :: u64(0b11) << 32
 MSTATUS_SXL :: u64(0b11) << 34
 // UXL = SXL = 2: user and supervisor mode are 64-bit. Read-only: mstatus
@@ -245,6 +256,8 @@ Csr_File :: struct {
 	// Sstc: its switch (MENVCFG_STCE) and the supervisor timer's alarm.
 	menvcfg:    u64,
 	stimecmp:   u64,
+	// The page table base and mode (only Bare for now: SATP_MODE).
+	satp:       u64,
 }
 
 // True if the current privilege level may access the CSR: bits 9:8 of
@@ -337,6 +350,8 @@ csr_read :: proc(cpu: ^Cpu, address: u32) -> (value: u64, ok: bool) {
 		return csr.menvcfg, true
 	case CSR_STIMECMP:
 		return csr.stimecmp, true
+	case CSR_SATP:
+		return csr.satp, true
 	case CSR_MISA:
 		return MISA_VALUE, true
 	case CSR_MIE:
@@ -395,7 +410,7 @@ csr_write :: proc(cpu: ^Cpu, address: u32, value: u64) -> (ok: bool) {
 			mpp = mstatus_mpp(csr.mstatus)
 		}
 		// UXL and SXL can't be written: they stay 2 (64-bit).
-		csr.mstatus = mstatus_with_mpp(value & (MSTATUS_MIE | MSTATUS_MPIE | SSTATUS_MASK), mpp) | MSTATUS_XL_64
+		csr.mstatus = mstatus_with_mpp(value & (MSTATUS_MIE | MSTATUS_MPIE | MSTATUS_TSR | SSTATUS_MASK), mpp) | MSTATUS_XL_64
 	case CSR_SSTATUS:
 		// Only the supervisor fields change; the machine ones stay.
 		csr.mstatus = (csr.mstatus &~ SSTATUS_MASK) | (value & SSTATUS_MASK)
@@ -428,6 +443,13 @@ csr_write :: proc(cpu: ^Cpu, address: u32, value: u64) -> (ok: bool) {
 	case CSR_STIMECMP:
 		csr.stimecmp = value
 		cpu.interrupts_change_at = 0 // STIP may rise or fall: look now
+	case CSR_SATP:
+		// WARL: a write asking for a mode this hart doesn't have (Sv39,
+		// until paging) is ignored whole, as the spec says, so software
+		// can probe for paging by writing it and reading it back.
+		if value & SATP_MODE == 0 {
+			csr.satp = value
+		}
 	case CSR_MISA:
 		// Legal but ignored: the set of extensions can't be changed.
 	case CSR_MIE:
@@ -524,6 +546,8 @@ csr_restore :: proc(cpu: ^Cpu, address: u32, value: u64) {
 		csr.menvcfg = value
 	case CSR_STIMECMP:
 		csr.stimecmp = value
+	case CSR_SATP:
+		csr.satp = value
 	case CSR_MIE:
 		csr.mie = value
 	case CSR_MTVEC:

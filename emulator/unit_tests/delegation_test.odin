@@ -278,3 +278,34 @@ undo_steps_back_over_sret :: proc(t: ^testing.T) {
 	testing.expect_value(t, machine.cpu.privilege, rv.Privilege.Supervisor)
 	testing.expect_value(t, machine.cpu.pc, CODE)
 }
+
+@(test)
+sret_traps_in_supervisor_mode_when_tsr_is_set :: proc(t: ^testing.T) {
+	// mstatus.TSR ("trap SRET"): machine mode, e.g. a hypervisor, wants
+	// to see every return the kernel makes. SRET in supervisor mode is
+	// then illegal, and traps to machine mode.
+	machine := machine_dropping_to(.Supervisor, 0, SRET)
+	defer rv.machine_destroy(&machine)
+	machine.cpu.csr.mstatus |= rv.MSTATUS_TSR
+	rv.machine_step(&machine) // step 1: mret into S (TSR stays)
+
+	rv.machine_step(&machine) // step 2: sret -> Illegal_Instruction
+	testing.expect_value(t, machine.cpu.privilege, rv.Privilege.Machine)
+	testing.expect_value(t, machine.cpu.pc, M_HANDLER)
+	testing.expect_value(t, machine.cpu.csr.mcause, u64(rv.Trap_Cause.Illegal_Instruction))
+	testing.expect_value(t, machine.cpu.csr.mepc, CODE)
+}
+
+@(test)
+tsr_doesnt_stop_machine_mode :: proc(t: ^testing.T) {
+	// TSR only holds supervisor mode back: machine mode's SRET runs.
+	machine := machine_dropping_to(.User, 0)
+	defer rv.machine_destroy(&machine)
+	rv.machine_store(&machine, rv.RAM_BASE, 4, u64(SRET)) // replace the MRET
+	machine.cpu.csr.mstatus |= rv.MSTATUS_TSR
+	machine.cpu.csr.sepc = CODE
+
+	testing.expect(t, rv.machine_step(&machine) == nil)
+	testing.expect_value(t, machine.cpu.privilege, rv.Privilege.User)
+	testing.expect_value(t, machine.cpu.pc, CODE)
+}

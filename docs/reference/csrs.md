@@ -84,7 +84,7 @@ Every CSR this emulator has, and the ones the supervisor plan adds next, by numb
 | 0x143 | 00 01 0100 0011 | stval | supervisor | read/write | trap handling | yes |
 | 0x144 | 00 01 0100 0100 | sip | supervisor | read/write | trap handling | yes (view of mip) |
 | 0x14d | 00 01 0100 1101 | stimecmp | supervisor | read/write | timer (Sstc) | yes |
-| 0x180 | 00 01 1000 0000 | satp | supervisor | read/write | memory protection | later (paging) |
+| 0x180 | 00 01 1000 0000 | satp | supervisor | read/write | memory protection | Bare mode only (paging later) |
 | 0x300 | 00 11 0000 0000 | mstatus | machine | read/write | trap setup | yes |
 | 0x301 | 00 11 0000 0001 | misa | machine | read/write (writes ignored) | trap setup | yes |
 | 0x302 | 00 11 0000 0010 | medeleg | machine | read/write | trap setup | yes |
@@ -132,6 +132,7 @@ Fields: one 64-bit register made of small fields; these are the ones this emulat
 - MPIE (bit 7): MIE as it was before the last trap. `mret` copies it back into MIE.
 - MPP (bits 12..11): where the next `mret` goes, which is the level the last trap came from: 0b00 user, 0b01 supervisor, 0b11 machine (0b10 is reserved). It is a return slot, not the level the hart runs at: writing it changes nothing until `mret` (see privilege).
 - SIE (bit 1), SPIE (bit 5), SPP (bit 8): supervisor mode's copies of MIE, MPIE and MPP, for traps into supervisor mode. SPP is one bit (0 user, 1 supervisor): a trap into supervisor mode never comes from machine mode. Supervisor mode reaches them through sstatus.
+- TSR (bit 22), "trap SRET": while set, `sret` in supervisor mode is an illegal instruction, so it traps to machine mode. For hypervisors, which run a guest kernel in supervisor mode and need to see its returns. Machine mode's own `sret` isn't affected; sstatus doesn't show the bit.
 - UXL (bits 33..32), SXL (bits 35..34): how wide user and supervisor mode are: 1 = 32-bit, 2 = 64-bit, 3 = 128-bit. A hart may let machine mode run a lower mode at 32 bits; this one is RV64 in every mode, so both read 2 and can't be changed. That is why mstatus reads 0xa00001800 at reset, not 0x1800: the 0xa is 0b1010, SXL = 2 and UXL = 2.
 
 How it works: a field in the middle of a register is read by masking and shifting. MPP is bits 12..11, so its mask is 0b11 << 11 = 0x1800: `(mstatus & 0x1800) >> 11` gives 0..3, the mode. Writing it clears those two bits and ORs in the mode shifted left by 11. On a trap, MPIE = MIE, MIE = 0 and MPP = the current level. On `mret`, MIE = MPIE, MPIE = 1, the level = MPP, and MPP = the least privileged mode.
@@ -669,6 +670,37 @@ Example:
 li    t0, 1
 slli  t0, t0, 63          # bit 63: STCE
 csrs  menvcfg, t0         # Sstc on for supervisor mode
+```
+
+## satp - Supervisor address translation and protection
+
+*CSR 0x180, supervisor, read / write*
+
+Does: says which page table translates the addresses supervisor and user mode use, and how (the mode). Paging is the next big step; until then this hart only has Bare mode: addresses are used as they are.
+
+Fields:
+```
+  bit:   63 .. 60 | 59 .. 44 | 43 .. 0
+  field:   MODE   |   ASID   |   PPN
+```
+- MODE: 0 Bare (no translation), 8 Sv39 (three-level page tables, the mode xv6 uses).
+- ASID: an address-space number, so the hardware can keep several programs' translations at once.
+- PPN: the physical page number of the top-level page table (its address / 4096).
+
+How it works: writing a mode the hart doesn't have is ignored whole (WARL). Software uses that to probe: write Sv39, read back; still 0 means no paging.
+
+For: the kernel switches page tables by writing satp, e.g. on every switch to another process.
+
+Emulator: Bare only (SATP_MODE, core/csr.odin): a write with MODE = 0 is kept, any other is ignored. It exists before paging because supervisor software reads it anyway (riscv-tests' illegal test checks that reading it doesn't trap). Paging will add Sv39, the page walk and sfence.vma.
+
+Related: csr-addresses, privilege
+
+Example:
+```
+li    t0, 8
+slli  t0, t0, 60          # MODE = Sv39
+csrw  satp, t0
+csrr  t1, satp            # 0 here: Sv39 isn't there yet
 ```
 
 ## misa - Machine ISA

@@ -27,6 +27,7 @@ csr_name :: proc(address: u32) -> string {
 	case rv.CSR_SCOUNTEREN: return "scounteren"
 	case rv.CSR_MENVCFG: return "menvcfg"
 	case rv.CSR_STIMECMP: return "stimecmp"
+	case rv.CSR_SATP: return "satp"
 	case rv.CSR_SSTATUS: return "sstatus"
 	case rv.CSR_SIE: return "sie"
 	case rv.CSR_SIP: return "sip"

@@ -33,6 +33,7 @@ csr_view_order := [?]u32 {
 	rv.CSR_MCYCLE,
 	rv.CSR_TIME,
 	rv.CSR_STIMECMP,
+	rv.CSR_SATP,
 	rv.CSR_MCOUNTEREN,
 	rv.CSR_SCOUNTEREN,
 	rv.CSR_MENVCFG,
@@ -47,13 +48,14 @@ csr_meaning :: proc(session: ^state.Session, address: u32, value: u64) -> string
 	switch address {
 	case rv.CSR_MSTATUS:
 		return fmt.tprintf(
-			"MIE=%d MPIE=%d MPP=%v  SIE=%d SPIE=%d SPP=%v",
+			"MIE=%d MPIE=%d MPP=%v  SIE=%d SPIE=%d SPP=%v%s",
 			(value & rv.MSTATUS_MIE) >> 3,
 			(value & rv.MSTATUS_MPIE) >> 7,
 			rv.mstatus_mpp(value),
 			(value & rv.MSTATUS_SIE) >> 1,
 			(value & rv.MSTATUS_SPIE) >> 5,
 			rv.mstatus_spp(value),
+			"  TSR=1" if value & rv.MSTATUS_TSR != 0 else "",
 		)
 	case rv.CSR_SSTATUS:
 		// The same bits as in mstatus: sstatus is a view of it.
@@ -110,6 +112,11 @@ csr_meaning :: proc(session: ^state.Session, address: u32, value: u64) -> string
 		return counteren_text(value, "lets supervisor mode read")
 	case rv.CSR_SCOUNTEREN:
 		return counteren_text(value, "lets user mode read (with mcounteren)")
+	case rv.CSR_SATP:
+		if value & rv.SATP_MODE == 0 {
+			return "Bare: addresses are used as they are (no paging yet)"
+		}
+		return fmt.tprintf("mode %d", value >> 60)
 	case rv.CSR_MENVCFG:
 		if value & rv.MENVCFG_STCE != 0 {
 			return "STCE=1: Sstc on (stimecmp for supervisor mode)"

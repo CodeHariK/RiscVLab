@@ -776,7 +776,7 @@ Does: returns from a supervisor-mode trap handler (a trap medeleg sent to superv
 | 2. privilege = | mstatus.MPP (user, supervisor or machine) | mstatus.SPP (user or supervisor) |
 | 3. interrupts back | MIE = MPIE, then MPIE = 1 | SIE = SPIE, then SPIE = 1 |
 | 4. return slot emptied | MPP = user | SPP = user |
-| Allowed in | machine mode | supervisor and machine mode |
+| Allowed in | machine mode | machine mode, and supervisor mode unless mstatus.TSR is set |
 
 Why step 4: the same reason as `mret`'s. SPP is a return slot; emptying it to user mode means a second `sret` can only drop to user mode, never back to supervisor mode by accident.
 
@@ -784,7 +784,7 @@ For: the last instruction of a kernel's trap handler when the kernel runs in sup
 
 Watch out:
 - After an `ecall`, sepc points at the `ecall` itself; add 4 first or it runs again.
-- `sret` in user mode raises Illegal_Instruction: user mode has no trap to return from.
+- `sret` in user mode raises Illegal_Instruction: user mode has no trap to return from. So does `sret` in supervisor mode while mstatus.TSR is set: machine mode (a hypervisor) wants to handle those returns itself.
 - SPP is one bit, so `sret` can never return to machine mode.
 
 Related: mret, sepc, sstatus, medeleg, trap-return, encodings#Fences and system

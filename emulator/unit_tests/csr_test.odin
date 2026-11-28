@@ -51,11 +51,14 @@ misa_reports_rv64i_and_ignores_writes :: proc(t: ^testing.T) {
 mstatus_keeps_only_implemented_fields :: proc(t: ^testing.T) {
 	cpu: rv.Cpu
 	// Write all ones: only the fields this hart has stick (MIE, MPIE,
-	// MPP = 11, and the supervisor ones SIE, SPIE, SPP), plus UXL and SXL,
-	// which always read 2 (64-bit); every other bit reads 0.
+	// MPP = 11, TSR, and the supervisor ones SIE, SPIE, SPP), plus UXL
+	// and SXL, which always read 2 (64-bit); every other bit reads 0.
 	testing.expect(t, rv.csr_write(&cpu, rv.CSR_MSTATUS, ~u64(0)))
 	value, _ := rv.csr_read(&cpu, rv.CSR_MSTATUS)
-	testing.expect_value(t, value, rv.MSTATUS_MIE | rv.MSTATUS_MPIE | rv.MSTATUS_MPP | rv.SSTATUS_MASK | rv.MSTATUS_XL_64)
+	testing.expect_value(t, value, rv.MSTATUS_MIE | rv.MSTATUS_MPIE | rv.MSTATUS_MPP | rv.MSTATUS_TSR | rv.SSTATUS_MASK | rv.MSTATUS_XL_64)
+	// sstatus doesn't show TSR: it is machine mode's setting.
+	sstatus, _ := rv.csr_read(&cpu, rv.CSR_SSTATUS)
+	testing.expect_value(t, sstatus & rv.MSTATUS_TSR, 0)
 
 	// Write 0: UXL and SXL can't be written either way, so they stay 2.
 	testing.expect(t, rv.csr_write(&cpu, rv.CSR_MSTATUS, 0))
@@ -470,6 +473,26 @@ stimecmp_starts_with_no_alarm_and_holds_any_value :: proc(t: ^testing.T) {
 	testing.expect(t, rv.csr_write(&machine.cpu, rv.CSR_STIMECMP, 0x1234_5678_9abc))
 	value, _ = rv.csr_read(&machine.cpu, rv.CSR_STIMECMP)
 	testing.expect_value(t, value, 0x1234_5678_9abc)
+}
+
+@(test)
+satp_holds_only_bare_mode :: proc(t: ^testing.T) {
+	// No paging yet, so satp only takes MODE = 0 (Bare). A write asking
+	// for Sv39 (MODE = 8, bits 63..60) is ignored whole: software writes
+	// it and reads it back to find out whether paging exists.
+	cpu: rv.Cpu
+	sv39 := u64(8) << 60 | 0x8_0001 // Sv39, page table at physical page 0x80001
+	testing.expect(t, rv.csr_write(&cpu, rv.CSR_SATP, sv39)) // accepted, no trap...
+	value, _ := rv.csr_read(&cpu, rv.CSR_SATP)
+	testing.expect_value(t, value, 0) // ...but nothing changed
+
+	// Bare mode is kept as written.
+	testing.expect(t, rv.csr_write(&cpu, rv.CSR_SATP, 0))
+	value, _ = rv.csr_read(&cpu, rv.CSR_SATP)
+	testing.expect_value(t, value, 0)
+
+	// Supervisor level (0x180): the kernel manages its page tables.
+	testing.expect_value(t, rv.csr_level(rv.CSR_SATP), 1)
 }
 
 @(test)

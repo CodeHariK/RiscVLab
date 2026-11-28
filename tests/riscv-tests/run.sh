@@ -14,7 +14,6 @@ build=${2:-$(dirname "$0")/build}
 skip_reason() {
     case "$1" in
     rv64mi-p-breakpoint) echo "debug triggers (tselect, tdata1): not implemented, nothing else needs them" ;;
-    rv64mi-p-illegal)    echo "needs mstatus.TSR and satp (step 10b)" ;;
     rv64mi-p-pmpaddr)    echo "needs the PMP CSRs (step 10c)" ;;
     esac
 }

@@ -58,9 +58,10 @@ exec_mret :: proc(cpu: ^Cpu, instruction: u32) -> Step_Result {
 //   4. SPP = the least privileged mode (user), so a stale SPP can't be
 //      reused by a later SRET
 //
-// Supervisor and machine mode may execute SRET; user mode may not. (A
-// mstatus.TSR bit can make it illegal in supervisor mode too, for
-// hypervisors; it reads 0 here.)
+// Supervisor and machine mode may execute SRET; user mode may not. And
+// supervisor mode may not while mstatus.TSR ("trap SRET") is set: then
+// SRET traps to machine mode instead, so a hypervisor running a kernel
+// in supervisor mode can step in at every return.
 
 ENCODING_SRET :: u32(0x1020_0073)
 
@@ -69,7 +70,7 @@ exec_sret :: proc(cpu: ^Cpu, instruction: u32) -> Step_Result {
 		step_path_push(cpu, .Exec_Sret)
 	}
 
-	if cpu.privilege == .User {
+	if cpu.privilege == .User || (cpu.privilege == .Supervisor && cpu.csr.mstatus & MSTATUS_TSR != 0) {
 		return illegal_instruction(instruction)
 	}
 

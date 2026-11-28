@@ -84,8 +84,8 @@ CSR_INSTRET :: 0xC02
 // fields. The ones this hart has so far (the rest read 0; paging adds
 // SUM and MXR later):
 //
-//   bit:   63 .. 13 | 12 11 | 10 9 | 8   | 7    | 6 | 5    | 4 | 3   | 2 | 1   | 0
-//   field:   (0)    |  MPP  | (0)  | SPP | MPIE | 0 | SPIE | 0 | MIE | 0 | SIE | 0
+//   bit:   63..36 | 35 34 | 33 32 | 31..13 | 12 11 | 10 9 | 8   | 7    | 6 | 5    | 4 | 3   | 2 | 1   | 0
+//   field:  (0)   |  SXL  |  UXL  |  (0)   |  MPP  | (0)  | SPP | MPIE | 0 | SPIE | 0 | MIE | 0 | SIE | 0
 //
 //   MIE   machine interrupts on (only matters in machine mode)
 //   MPIE  what MIE was before the last trap (MRET puts it back)
@@ -95,19 +95,30 @@ CSR_INSTRET :: 0xC02
 //   SIE, SPIE, SPP: supervisor mode's copies of MIE, MPIE and MPP, for
 //         traps into supervisor mode (SRET returns with them). SPP is
 //         one bit: a trap into supervisor mode can only come from user
-//         (0) or supervisor (1). Nothing uses them yet: delegation and
-//         SRET come next.
+//         (0) or supervisor (1).
+//   UXL, SXL: how wide user and supervisor mode are (1 = 32-bit,
+//         2 = 64-bit). This hart is RV64 in every mode, so both read 2
+//         and can't be written (MSTATUS_XL_64).
 MSTATUS_SIE :: u64(1) << 1
 MSTATUS_MIE :: u64(1) << 3
 MSTATUS_SPIE :: u64(1) << 5
 MSTATUS_MPIE :: u64(1) << 7
 MSTATUS_SPP :: u64(1) << 8
+MSTATUS_UXL :: u64(0b11) << 32
+MSTATUS_SXL :: u64(0b11) << 34
+// UXL = SXL = 2: user and supervisor mode are 64-bit. Read-only: mstatus
+// starts with them (MSTATUS_RESET) and writes keep them.
+MSTATUS_XL_64 :: u64(2) << 32 | u64(2) << 34
 
 // sstatus (0x100) is not a register of its own: it is mstatus, seen
 // through this mask. Supervisor mode can't use mstatus (0x300 is machine
 // only), so it reads and writes its own fields here, without seeing or
 // changing the machine ones (MIE, MPIE, MPP).
 SSTATUS_MASK :: MSTATUS_SIE | MSTATUS_SPIE | MSTATUS_SPP
+// What a read of sstatus shows: those fields, and UXL (read-only), so
+// supervisor mode can see how wide user mode is. (SXL is machine mode's
+// business: sstatus doesn't show it.)
+SSTATUS_READ_MASK :: SSTATUS_MASK | MSTATUS_UXL
 
 // The interrupt-enable fields a trap saves and xRET puts back, per mode:
 // the enable bit and its saved copy (MPP and SPP have their own helpers
@@ -309,7 +320,7 @@ csr_read :: proc(cpu: ^Cpu, address: u32) -> (value: u64, ok: bool) {
 	case CSR_MSTATUS:
 		return csr.mstatus, true
 	case CSR_SSTATUS:
-		return csr.mstatus & SSTATUS_MASK, true
+		return csr.mstatus & SSTATUS_READ_MASK, true
 	case CSR_SIE:
 		return csr.mie & csr.mideleg, true
 	case CSR_SIP:
@@ -383,7 +394,8 @@ csr_write :: proc(cpu: ^Cpu, address: u32, value: u64) -> (ok: bool) {
 		if !privilege_implemented(mpp) {
 			mpp = mstatus_mpp(csr.mstatus)
 		}
-		csr.mstatus = mstatus_with_mpp(value & (MSTATUS_MIE | MSTATUS_MPIE | SSTATUS_MASK), mpp)
+		// UXL and SXL can't be written: they stay 2 (64-bit).
+		csr.mstatus = mstatus_with_mpp(value & (MSTATUS_MIE | MSTATUS_MPIE | SSTATUS_MASK), mpp) | MSTATUS_XL_64
 	case CSR_SSTATUS:
 		// Only the supervisor fields change; the machine ones stay.
 		csr.mstatus = (csr.mstatus &~ SSTATUS_MASK) | (value & SSTATUS_MASK)

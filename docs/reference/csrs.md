@@ -121,17 +121,18 @@ Does: the hart's global state: whether interrupts are on, and what to restore wh
 
 Fields: one 64-bit register made of small fields; these are the ones this emulator has (the rest read 0):
 ```
-  bit:    63 .. 13 | 12 11 | 10 9 |  8  |  7   | 6 |  5   | 4 |  3  | 2 |  1  | 0
-  field:    (0)    |  MPP  | (0)  | SPP | MPIE | 0 | SPIE | 0 | MIE | 0 | SIE | 0
+  bit:    63..36 | 35 34 | 33 32 | 31..13 | 12 11 | 10 9 |  8  |  7   | 6 |  5   | 4 |  3  | 2 |  1  | 0
+  field:   (0)   |  SXL  |  UXL  |  (0)   |  MPP  | (0)  | SPP | MPIE | 0 | SPIE | 0 | MIE | 0 | SIE | 0
 
-  mstatus = 0x1880 = binary ...0001 1000 1000 0000
-                                  ^ ^    ^
-                                MPP=11   MPIE=1   (MIE, bit 3, is 0)
+  low 16 bits of mstatus = 0x1880 = binary 0001 1000 1000 0000
+                                              ^ ^    ^
+                                            MPP=11   MPIE=1   (MIE, bit 3, is 0)
 ```
 - MIE (bit 3): machine interrupts enabled. Trap entry clears it, so a handler is not interrupted.
 - MPIE (bit 7): MIE as it was before the last trap. `mret` copies it back into MIE.
 - MPP (bits 12..11): where the next `mret` goes, which is the level the last trap came from: 0b00 user, 0b01 supervisor, 0b11 machine (0b10 is reserved). It is a return slot, not the level the hart runs at: writing it changes nothing until `mret` (see privilege).
 - SIE (bit 1), SPIE (bit 5), SPP (bit 8): supervisor mode's copies of MIE, MPIE and MPP, for traps into supervisor mode. SPP is one bit (0 user, 1 supervisor): a trap into supervisor mode never comes from machine mode. Supervisor mode reaches them through sstatus.
+- UXL (bits 33..32), SXL (bits 35..34): how wide user and supervisor mode are: 1 = 32-bit, 2 = 64-bit, 3 = 128-bit. A hart may let machine mode run a lower mode at 32 bits; this one is RV64 in every mode, so both read 2 and can't be changed. That is why mstatus reads 0xa00001800 at reset, not 0x1800: the 0xa is 0b1010, SXL = 2 and UXL = 2.
 
 How it works: a field in the middle of a register is read by masking and shifting. MPP is bits 12..11, so its mask is 0b11 << 11 = 0x1800: `(mstatus & 0x1800) >> 11` gives 0..3, the mode. Writing it clears those two bits and ORs in the mode shifted left by 11. On a trap, MPIE = MIE, MIE = 0 and MPP = the current level. On `mret`, MIE = MPIE, MPIE = 1, the level = MPP, and MPP = the least privileged mode.
 
@@ -143,7 +144,7 @@ Why mret restores it, instead of the handler doing `csrsi mstatus, 8` (MIE = 1) 
 
 For: turning interrupts on and off (`csrsi mstatus, 0x8` / `csrci mstatus, 0x8`), and choosing which mode `mret` enters: an OS sets MPP to user mode, then `mret`s into a user program.
 
-Emulator: all three modes exist, so MPP holds 0b11 (machine), 0b01 (supervisor) or 0b00 (user); writing the reserved 0b10 leaves it as it was (WARL). After `mret`, MPP = 0b00, the least privileged mode. mstatus starts as 0x1800 (MPP = machine). SIE, SPIE and SPP are written by traps delegated to supervisor mode (medeleg) and read back by `sret`. SUM and MXR arrive with paging.
+Emulator: all three modes exist, so MPP holds 0b11 (machine), 0b01 (supervisor) or 0b00 (user); writing the reserved 0b10 leaves it as it was (WARL). After `mret`, MPP = 0b00, the least privileged mode. mstatus starts as 0xa00001800 (MPP = machine, UXL = SXL = 2; MSTATUS_RESET, core/privilege.odin). SIE, SPIE and SPP are written by traps delegated to supervisor mode (medeleg) and read back by `sret`. SUM and MXR arrive with paging.
 
 Watch out: MIE only affects interrupts (the CLINT's timer, lesson 21); exceptions from instructions happen whatever MIE says.
 
@@ -488,7 +489,7 @@ Watch out: like MPP, SPP is a return slot, not the current level: the kernel cle
 
 For: the kernel's half of trap handling. A trap into supervisor mode saves SIE into SPIE and the old level into SPP; `sret` puts them back, as `mret` does with the machine fields. xv6 reads sstatus to check where a trap came from (SPP) and sets SIE to turn its interrupts on and off.
 
-Emulator: sstatus reads and writes mstatus through a mask (SSTATUS_MASK, core/csr.odin), and undo puts back only the supervisor fields. A trap delegated to supervisor mode sets SPIE = SIE, SIE = 0 and SPP; `sret` puts them back (SIE = SPIE, SPIE = 1, SPP = user, level = old SPP). SIE holds back delegated interrupts while the hart is in supervisor mode (in user mode they are always taken). RV64 also has a read-only UXL field (bits 33..32, user mode's width); it reads 0 here for now.
+Emulator: sstatus reads and writes mstatus through a mask (SSTATUS_MASK, core/csr.odin), and undo puts back only the supervisor fields. A trap delegated to supervisor mode sets SPIE = SIE, SIE = 0 and SPP; `sret` puts them back (SIE = SPIE, SPIE = 1, SPP = user, level = old SPP). SIE holds back delegated interrupts while the hart is in supervisor mode (in user mode they are always taken). A read also shows UXL (bits 33..32, user mode's width, read-only): 2, 64-bit (SSTATUS_READ_MASK). riscv-tests' csr test checks it.
 
 Related: mstatus, privilege, stvec sepc scause stval sscratch, sie sip, csr-addresses
 

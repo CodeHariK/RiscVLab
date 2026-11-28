@@ -62,9 +62,9 @@ mstatus_with_spp :: proc(mstatus: u64, mode: Privilege) -> u64 {
 }
 
 // The value mstatus has at reset: MPP = machine (the spec leaves it open;
-// machine keeps an MRET with no trap before it in machine mode), and
-// everything else 0.
-MSTATUS_RESET :: u64(Privilege.Machine) << MSTATUS_MPP_SHIFT
+// machine keeps an MRET with no trap before it in machine mode), UXL and
+// SXL = 64-bit (csr.odin), and everything else 0: 0xa00001800.
+MSTATUS_RESET :: u64(Privilege.Machine) << MSTATUS_MPP_SHIFT | MSTATUS_XL_64
 
 // The least privileged mode the hart has: MRET resets MPP to it, so a
 // stale MPP can't send a later MRET back up.

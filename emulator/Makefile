@@ -8,7 +8,7 @@
 #   make unit         unit tests only (unit_tests/, `odin test`)
 #   make docs-check   check the docs: every Related item and lesson # Docs: name is an entry, plain ASCII
 #   make run PROGRAM=path/to/program.bin [ARGS=--trace]   (uses build/rvemu-check)
-#   make riscv-tests  build and run the official rv64ui, rv64um and rv64ua tests (run ../tests/riscv-tests/fetch.sh once first)
+#   make riscv-tests  build and run the official rv64ui, rv64um, rv64ua, rv64mi and rv64si tests (run ../tests/riscv-tests/fetch.sh once first)
 #   make debugger     build the step debugger -> build/rvdbg
 #   make debug-ui     open the debugger with the lessons and tests listed
 #                     (UI_PROGRAM=path/to/program to open a specific one)

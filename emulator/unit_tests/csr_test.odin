@@ -51,11 +51,18 @@ misa_reports_rv64i_and_ignores_writes :: proc(t: ^testing.T) {
 mstatus_keeps_only_implemented_fields :: proc(t: ^testing.T) {
 	cpu: rv.Cpu
 	// Write all ones: only the fields this hart has stick (MIE, MPIE,
-	// MPP = 11, and the supervisor ones SIE, SPIE, SPP); every other bit
-	// reads 0.
+	// MPP = 11, and the supervisor ones SIE, SPIE, SPP), plus UXL and SXL,
+	// which always read 2 (64-bit); every other bit reads 0.
 	testing.expect(t, rv.csr_write(&cpu, rv.CSR_MSTATUS, ~u64(0)))
 	value, _ := rv.csr_read(&cpu, rv.CSR_MSTATUS)
-	testing.expect_value(t, value, rv.MSTATUS_MIE | rv.MSTATUS_MPIE | rv.MSTATUS_MPP | rv.SSTATUS_MASK)
+	testing.expect_value(t, value, rv.MSTATUS_MIE | rv.MSTATUS_MPIE | rv.MSTATUS_MPP | rv.SSTATUS_MASK | rv.MSTATUS_XL_64)
+
+	// Write 0: UXL and SXL can't be written either way, so they stay 2.
+	testing.expect(t, rv.csr_write(&cpu, rv.CSR_MSTATUS, 0))
+	value, _ = rv.csr_read(&cpu, rv.CSR_MSTATUS)
+	testing.expect_value(t, value, rv.MSTATUS_XL_64)
+	testing.expect_value(t, (value & rv.MSTATUS_UXL) >> 32, 2) // user mode: 64-bit
+	testing.expect_value(t, (value & rv.MSTATUS_SXL) >> 34, 2) // supervisor mode: 64-bit
 }
 
 @(test)
@@ -159,7 +166,7 @@ mstatus_mpp_holds_the_three_modes :: proc(t: ^testing.T) {
 	// 00, user: a mode the hart has, so it is kept.
 	testing.expect(t, rv.csr_write(&cpu, rv.CSR_MSTATUS, 0))
 	value, _ := rv.csr_read(&cpu, rv.CSR_MSTATUS)
-	testing.expect_value(t, value, 0) // user
+	testing.expect_value(t, value, rv.MSTATUS_XL_64) // user (UXL, SXL: always 2)
 
 	// 01, supervisor: kept too, now that supervisor mode exists.
 	testing.expect(t, rv.csr_write(&cpu, rv.CSR_MSTATUS, rv.mstatus_with_mpp(0, .Supervisor)))
@@ -174,10 +181,11 @@ mstatus_mpp_holds_the_three_modes :: proc(t: ^testing.T) {
 	testing.expect_value(t, rv.mstatus_mpp(value), rv.Privilege.Supervisor) // unchanged
 
 	// 11, machine: kept. Only MPP was set, so the whole value must be
-	// exactly 0x1800.
+	// exactly 0x1800, plus the read-only UXL and SXL: the reset value.
 	testing.expect(t, rv.csr_write(&cpu, rv.CSR_MSTATUS, rv.MSTATUS_MPP))
 	value, _ = rv.csr_read(&cpu, rv.CSR_MSTATUS)
-	testing.expect_value(t, value, rv.MSTATUS_MPP) // machine
+	testing.expect_value(t, value, rv.MSTATUS_MPP | rv.MSTATUS_XL_64) // machine
+	testing.expect_value(t, value, rv.MSTATUS_RESET)
 }
 
 @(test)
@@ -214,7 +222,8 @@ supervisor_trap_csrs_follow_the_machine_rules :: proc(t: ^testing.T) {
 @(test)
 sstatus_is_a_view_of_mstatus :: proc(t: ^testing.T) {
 	// sstatus is mstatus through SSTATUS_MASK (SIE, SPIE, SPP): no
-	// storage of its own.
+	// storage of its own. A read also shows UXL (user mode's width,
+	// read-only: 2, 64-bit).
 	cpu: rv.Cpu
 	cpu.csr.mstatus = rv.MSTATUS_RESET | rv.MSTATUS_MIE // MPP = machine, MIE on
 	machine_fields := cpu.csr.mstatus
@@ -222,7 +231,7 @@ sstatus_is_a_view_of_mstatus :: proc(t: ^testing.T) {
 	// Write all ones to sstatus: only the supervisor fields turn on.
 	testing.expect(t, rv.csr_write(&cpu, rv.CSR_SSTATUS, ~u64(0)))
 	sstatus, _ := rv.csr_read(&cpu, rv.CSR_SSTATUS)
-	testing.expect_value(t, sstatus, rv.SSTATUS_MASK)
+	testing.expect_value(t, sstatus, rv.SSTATUS_MASK | u64(2) << 32)
 	// They are mstatus's bits, and the machine fields are untouched.
 	testing.expect_value(t, cpu.csr.mstatus, machine_fields | rv.SSTATUS_MASK)
 
@@ -233,7 +242,7 @@ sstatus_is_a_view_of_mstatus :: proc(t: ^testing.T) {
 	// The other way round: a write to mstatus shows through sstatus.
 	testing.expect(t, rv.csr_write(&cpu, rv.CSR_MSTATUS, machine_fields | rv.MSTATUS_SPP))
 	sstatus, _ = rv.csr_read(&cpu, rv.CSR_SSTATUS)
-	testing.expect_value(t, sstatus, rv.MSTATUS_SPP)
+	testing.expect_value(t, sstatus, rv.MSTATUS_SPP | u64(2) << 32)
 
 	// sstatus is supervisor level (0x100: bits 9..8 = 01).
 	testing.expect_value(t, rv.csr_level(rv.CSR_SSTATUS), 1)

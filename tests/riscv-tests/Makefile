@@ -4,7 +4,8 @@
 #   make              build every rv64ui-p, rv64um-p and rv64ua-p test into build/
 #
 # rv64ui = 64-bit user-level integer instructions, rv64um = multiply and
-# divide (the M extension), rv64ua = atomics (the A extension); -p = the "physical" environment: no virtual
+# divide (the M extension), rv64ua = atomics (the A extension), rv64mi /
+# rv64si = machine / supervisor mode; -p = the "physical" environment: no virtual
 # memory, runs in machine mode. Each test is an
 # ELF that reports through `tohost`: exit code 0 = pass, n = test n failed.
 #
@@ -23,16 +24,20 @@ ARCH    := -march=rv64ima_zicsr_zifencei -mabi=lp64
 LINK    := $(SRC)/env/p/link.ld
 
 # The suites' own lists of tests (rv64ui_sc_tests, rv64um_sc_tests).
+# rv64mi / rv64si: machine and supervisor mode (CSRs, traps, delegation).
+# Two rv64si tests need paging (Sv39) and its constants to even build:
+# they join when paging does (PAGING_TESTS).
 -include $(SRC)/isa/rv64ui/Makefrag
 -include $(SRC)/isa/rv64um/Makefrag
 -include $(SRC)/isa/rv64ua/Makefrag
 -include $(SRC)/isa/rv64mi/Makefrag
 -include $(SRC)/isa/rv64si/Makefrag
+PAGING_TESTS := dirty icache-alias
 TESTS := $(addprefix $(BUILD)/rv64ui-p-,$(rv64ui_sc_tests)) \
          $(addprefix $(BUILD)/rv64um-p-,$(rv64um_sc_tests)) \
          $(addprefix $(BUILD)/rv64ua-p-,$(rv64ua_sc_tests)) \
          $(addprefix $(BUILD)/rv64mi-p-,$(rv64mi_sc_tests)) \
-         $(addprefix $(BUILD)/rv64si-p-,$(rv64si_sc_tests))
+         $(addprefix $(BUILD)/rv64si-p-,$(filter-out $(PAGING_TESTS),$(rv64si_sc_tests)))
 LINES := $(addsuffix .lines,$(TESTS))
 
 .PHONY: all clean check-source

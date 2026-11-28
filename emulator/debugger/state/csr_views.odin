@@ -35,7 +35,7 @@ csr_changed_through_view :: proc(cpu: ^rv.Cpu, record: rv.Undo_Record, address: 
 csr_before_step :: proc(cpu: ^rv.Cpu, record: rv.Undo_Record, address: u32) -> u64 {
 	switch address {
 	case rv.CSR_SSTATUS:
-		return csr_before_step(cpu, record, rv.CSR_MSTATUS) & rv.SSTATUS_MASK
+		return csr_before_step(cpu, record, rv.CSR_MSTATUS) & rv.SSTATUS_READ_MASK
 	case rv.CSR_SIE:
 		return csr_before_step(cpu, record, rv.CSR_MIE) & csr_before_step(cpu, record, rv.CSR_MIDELEG)
 	case rv.CSR_SIP:

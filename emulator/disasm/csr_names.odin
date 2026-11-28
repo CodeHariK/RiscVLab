@@ -41,6 +41,15 @@ csr_name :: proc(address: u32) -> string {
 	case rv.CSR_CYCLE: return "cycle"
 	case rv.CSR_TIME: return "time"
 	case rv.CSR_INSTRET: return "instret"
+	case rv.CSR_PMPCFG0: return "pmpcfg0"
+	case rv.CSR_PMPCFG2: return "pmpcfg2"
+	case rv.CSR_PMPADDR0 ..= rv.CSR_PMPADDR15: return PMPADDR_NAMES[address - rv.CSR_PMPADDR0]
 	}
 	return ""
+}
+
+@(private = "file", rodata)
+PMPADDR_NAMES := [rv.PMP_ENTRIES]string {
+	"pmpaddr0", "pmpaddr1", "pmpaddr2", "pmpaddr3", "pmpaddr4", "pmpaddr5", "pmpaddr6", "pmpaddr7",
+	"pmpaddr8", "pmpaddr9", "pmpaddr10", "pmpaddr11", "pmpaddr12", "pmpaddr13", "pmpaddr14", "pmpaddr15",
 }

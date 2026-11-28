@@ -36,6 +36,16 @@ CSR_MTVEC :: 0x305 // trap handler address (and mode)
 CSR_MCOUNTEREN :: 0x306 // which counters supervisor mode may read (docs: mcounteren scounteren)
 CSR_MENVCFG :: 0x30A // what lower modes' environment has: STCE turns stimecmp on (docs: menvcfg)
 
+// Physical memory protection (docs: pmpcfg pmpaddr): which physical
+// addresses lower modes (and locked entries, machine mode) may read,
+// write and run. 16 entries: their config bytes packed 8 to a CSR, and
+// one address CSR each. On RV64 only the even pmpcfg CSRs exist.
+CSR_PMPCFG0 :: 0x3A0 // entries 0..7
+CSR_PMPCFG2 :: 0x3A2 // entries 8..15
+CSR_PMPADDR0 :: 0x3B0 // entry 0's address; pmpaddr1..15 follow
+CSR_PMPADDR15 :: 0x3BF
+PMP_ENTRIES :: 16
+
 // Machine trap handling.
 CSR_MSCRATCH :: 0x340 // free for the trap handler to use
 CSR_MEPC :: 0x341 // address of the instruction that trapped
@@ -184,6 +194,32 @@ MENVCFG_WRITABLE :: MENVCFG_STCE
 // until software sets one (as for the CLINT's mtimecmp).
 STIMECMP_RESET :: max(u64)
 
+// PMP, physical memory protection: each entry is a config byte and an
+// address. Checks aren't done yet: the CSRs only hold their values, with
+// their WARL rules, so firmware (xv6's start.c) can set them up.
+//
+//   config byte:  bit  7 | 6 5 | 4 3 | 2 | 1 | 0
+//                      L | (0) |  A  | X | W | R
+//
+//   R W X  may read / write / run in that range
+//   A      how the address is read: 0 OFF (entry unused), 1 TOR (top of
+//          range: from the entry before up to this address), 2 NA4 (4
+//          bytes), 3 NAPOT (a power-of-two block, size in the low bits)
+//   L      locked: the entry ignores writes until reset, and applies to
+//          machine mode too
+//
+// pmpaddr holds address bits 55..2 (its bits 53..0): byte address / 4.
+// The granularity is 4 bytes (G = 0, as on QEMU), so every bit can be
+// written.
+PMP_R :: u8(1) << 0
+PMP_W :: u8(1) << 1
+PMP_X :: u8(1) << 2
+PMP_A :: u8(0b11) << 3
+PMP_A_TOR :: u8(1) << 3
+PMP_L :: u8(1) << 7
+PMP_CFG_WRITABLE :: PMP_L | PMP_A | PMP_X | PMP_W | PMP_R // bits 6..5 read 0
+PMPADDR_WRITABLE :: (u64(1) << 54) - 1
+
 // mideleg, machine interrupt delegation: medeleg's twin for interrupts.
 // Bit n set means interrupt n goes to supervisor mode instead of machine
 // mode. Only the supervisor interrupts (bits 1, 5, 9) can be delegated;
@@ -258,6 +294,10 @@ Csr_File :: struct {
 	stimecmp:   u64,
 	// The page table base and mode (only Bare for now: SATP_MODE).
 	satp:       u64,
+	// PMP: the 16 config bytes (pmpcfg0 holds entries 0..7, pmpcfg2
+	// 8..15) and addresses.
+	pmpcfg:     [PMP_ENTRIES]u8,
+	pmpaddr:    [PMP_ENTRIES]u64,
 }
 
 // True if the current privilege level may access the CSR: bits 9:8 of
@@ -352,6 +392,10 @@ csr_read :: proc(cpu: ^Cpu, address: u32) -> (value: u64, ok: bool) {
 		return csr.stimecmp, true
 	case CSR_SATP:
 		return csr.satp, true
+	case CSR_PMPCFG0, CSR_PMPCFG2:
+		return pmpcfg_read(csr, pmpcfg_first_entry(address)), true
+	case CSR_PMPADDR0 ..= CSR_PMPADDR15:
+		return csr.pmpaddr[address - CSR_PMPADDR0], true
 	case CSR_MISA:
 		return MISA_VALUE, true
 	case CSR_MIE:
@@ -449,6 +493,13 @@ csr_write :: proc(cpu: ^Cpu, address: u32, value: u64) -> (ok: bool) {
 		// can probe for paging by writing it and reading it back.
 		if value & SATP_MODE == 0 {
 			csr.satp = value
+		}
+	case CSR_PMPCFG0, CSR_PMPCFG2:
+		pmpcfg_write(csr, pmpcfg_first_entry(address), value)
+	case CSR_PMPADDR0 ..= CSR_PMPADDR15:
+		entry := address - CSR_PMPADDR0
+		if !pmpaddr_locked(csr, entry) {
+			csr.pmpaddr[entry] = value & PMPADDR_WRITABLE
 		}
 	case CSR_MISA:
 		// Legal but ignored: the set of extensions can't be changed.
@@ -548,6 +599,13 @@ csr_restore :: proc(cpu: ^Cpu, address: u32, value: u64) {
 		csr.stimecmp = value
 	case CSR_SATP:
 		csr.satp = value
+	case CSR_PMPCFG0, CSR_PMPCFG2:
+		first := pmpcfg_first_entry(address)
+		for index in 0 ..< u32(8) {
+			csr.pmpcfg[first + index] = u8(value >> (8 * index))
+		}
+	case CSR_PMPADDR0 ..= CSR_PMPADDR15:
+		csr.pmpaddr[address - CSR_PMPADDR0] = value
 	case CSR_MIE:
 		csr.mie = value
 	case CSR_MTVEC:
@@ -585,4 +643,51 @@ csr_restore :: proc(cpu: ^Cpu, address: u32, value: u64) {
 	case CSR_STVAL:
 		csr.stval = value
 	}
+}
+
+// The first PMP entry a pmpcfg CSR holds: pmpcfg0 entries 0..7, pmpcfg2
+// 8..15.
+@(private = "file")
+pmpcfg_first_entry :: proc(address: u32) -> u32 {
+	return (address - CSR_PMPCFG0) * 4
+}
+
+// A pmpcfg CSR: 8 config bytes, entry `first` in the lowest byte.
+@(private = "file")
+pmpcfg_read :: proc(csr: ^Csr_File, first: u32) -> (value: u64) {
+	for index in 0 ..< u32(8) {
+		value |= u64(csr.pmpcfg[first + index]) << (8 * index)
+	}
+	return value
+}
+
+// Writes the 8 config bytes, each by the WARL rules: bits 6..5 read 0,
+// W without R (reserved) drops W, and a locked entry keeps its byte.
+@(private = "file")
+pmpcfg_write :: proc(csr: ^Csr_File, first: u32, value: u64) {
+	for index in 0 ..< u32(8) {
+		entry := first + index
+		if csr.pmpcfg[entry] & PMP_L != 0 {
+			continue // locked until reset
+		}
+		config := u8(value >> (8 * index)) & PMP_CFG_WRITABLE
+		if config & (PMP_R | PMP_W) == PMP_W {
+			config &= ~PMP_W // R = 0, W = 1 is reserved
+		}
+		csr.pmpcfg[entry] = config
+	}
+}
+
+// pmpaddr `entry` ignores writes when its entry is locked, or when the
+// next entry is locked TOR: that entry's range starts at this address.
+@(private = "file")
+pmpaddr_locked :: proc(csr: ^Csr_File, entry: u32) -> bool {
+	if csr.pmpcfg[entry] & PMP_L != 0 {
+		return true
+	}
+	if entry + 1 < PMP_ENTRIES {
+		next := csr.pmpcfg[entry + 1]
+		return next & PMP_L != 0 && next & PMP_A == PMP_A_TOR
+	}
+	return false
 }

@@ -98,6 +98,9 @@ Every CSR this emulator has, and the ones the supervisor plan adds next, by numb
 | 0x342 | 00 11 0100 0010 | mcause | machine | read/write | trap handling | yes |
 | 0x343 | 00 11 0100 0011 | mtval | machine | read/write | trap handling | yes |
 | 0x344 | 00 11 0100 0100 | mip | machine | read/write (M bits ignore writes) | trap handling | yes |
+| 0x3a0 | 00 11 1010 0000 | pmpcfg0 | machine | read/write | memory protection | yes (not checked yet) |
+| 0x3a2 | 00 11 1010 0010 | pmpcfg2 | machine | read/write | memory protection | yes (not checked yet) |
+| 0x3b0 - 0x3bf | 00 11 1011 xxxx | pmpaddr0 - pmpaddr15 | machine | read/write | memory protection | yes (not checked yet) |
 | 0xb00 | 10 11 0000 0000 | mcycle | machine | read/write | counters | yes |
 | 0xb02 | 10 11 0000 0010 | minstret | machine | read/write | counters | yes |
 | 0xc00 | 11 00 0000 0000 | cycle | user | read-only | counters | yes |
@@ -701,6 +704,42 @@ li    t0, 8
 slli  t0, t0, 60          # MODE = Sv39
 csrw  satp, t0
 csrr  t1, satp            # 0 here: Sv39 isn't there yet
+```
+
+## pmpcfg pmpaddr - Physical memory protection
+
+*CSRs 0x3a0, 0x3a2 (pmpcfg0, pmpcfg2) and 0x3b0 - 0x3bf (pmpaddr0 - pmpaddr15), machine, read / write*
+
+Does: machine mode's fence around physical memory. Each entry names a range of physical addresses and whether supervisor and user mode may read, write or run code there. Paging protects processes from each other; PMP protects the firmware (and the hardware) from the kernel.
+
+Fields: 16 entries. Each has a config byte, packed 8 to a pmpcfg CSR (entry 0 in pmpcfg0's lowest byte; on RV64 only the even pmpcfg CSRs exist), and an address CSR:
+```
+  config byte:  bit  7 | 6 5 | 4 3 | 2 | 1 | 0
+                     L | (0) |  A  | X | W | R
+```
+| Field | Meaning |
+|---|---|
+| R, W, X | may read, write, run code in the range (W without R is reserved) |
+| A | how pmpaddr gives the range: 0 OFF (unused), 1 TOR (top of range: from the previous entry's address up to this one), 2 NA4 (4 bytes), 3 NAPOT (a naturally aligned power-of-two block, its size encoded in the low address bits) |
+| L | locked: the entry can't change until reset, and it binds machine mode too |
+pmpaddr holds the address divided by 4 (bits 55..2), so 54 bits on RV64.
+
+How it works: the entries are checked in order for every access from supervisor or user mode; the first that contains the address decides. If there are entries and none matches, the access fails (an access fault). Machine mode isn't checked, except by locked entries.
+
+For: firmware setting up what the kernel may touch. xv6's start.c gives supervisor mode everything with one entry: pmpaddr0 = 0x3fffffffffffff, pmpcfg0 = 0xf (TOR from 0 up to the top, R W X). It must, because once PMP exists and no entry matches, supervisor mode could touch no memory at all.
+
+Emulator: the 16 entries hold their values with the WARL rules (core/csr.odin): config bits 6..5 read 0, W without R loses W, a locked entry and the address before a locked TOR entry ignore writes. The granularity is 4 bytes (every pmpaddr bit writable), as on QEMU, which is what riscv-tests' pmpaddr test probes. Accesses aren't checked yet: every address is allowed whatever the entries say. The CSRs tab shows entry 0: "entry 0: TOR rwx (not checked yet)".
+
+Watch out: without any entry matching, a real hart stops supervisor mode from touching memory, so firmware that drops to supervisor mode must set up PMP first, even to allow everything.
+
+Related: satp, privilege, csr-addresses
+
+Example:
+```
+li    t0, 0x3fffffffffffff
+csrw  pmpaddr0, t0        # entry 0 reaches the top of memory
+li    t0, 0xf             # TOR, R W X
+csrw  pmpcfg0, t0         # supervisor mode may use all of it
 ```
 
 ## misa - Machine ISA

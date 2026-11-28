@@ -496,6 +496,65 @@ satp_holds_only_bare_mode :: proc(t: ^testing.T) {
 }
 
 @(test)
+pmp_csrs_follow_their_warl_rules :: proc(t: ^testing.T) {
+	cpu: rv.Cpu
+	// What xv6's start.c writes: entry 0 covers all of memory with read,
+	// write and run. 0xf = A 01 (TOR: from address 0 up to pmpaddr0) and
+	// R W X; pmpaddr0 all ones (54 bits) is the top of the address space.
+	testing.expect(t, rv.csr_write(&cpu, rv.CSR_PMPADDR0, 0x3f_ffff_ffff_ffff))
+	testing.expect(t, rv.csr_write(&cpu, rv.CSR_PMPCFG0, 0xf))
+	value, _ := rv.csr_read(&cpu, rv.CSR_PMPADDR0)
+	testing.expect_value(t, value, 0x3f_ffff_ffff_ffff)
+	value, _ = rv.csr_read(&cpu, rv.CSR_PMPCFG0)
+	testing.expect_value(t, value, 0xf)
+
+	// pmpaddr holds address bits 55..2: its bits 53..0. All ones keeps 54
+	// bits (granularity 4 bytes: every one of them writable).
+	testing.expect(t, rv.csr_write(&cpu, rv.CSR_PMPADDR0 + 5, ~u64(0)))
+	value, _ = rv.csr_read(&cpu, rv.CSR_PMPADDR0 + 5)
+	testing.expect_value(t, value, (u64(1) << 54) - 1)
+
+	// A config byte: bits 6..5 read 0, and W without R (reserved) loses
+	// W. 0x62 = bits 6, 5 and W: all three go, for entry 8 (pmpcfg2's
+	// lowest byte); 0x07 = R W X for entry 9 stays.
+	testing.expect(t, rv.csr_write(&cpu, rv.CSR_PMPCFG2, 0x0762))
+	value, _ = rv.csr_read(&cpu, rv.CSR_PMPCFG2)
+	testing.expect_value(t, value, 0x0700)
+
+	// RV64 has no odd pmpcfg CSRs: pmpcfg1 doesn't exist.
+	_, exists := rv.csr_read(&cpu, rv.CSR_PMPCFG0 + 1)
+	testing.expect(t, !exists)
+	// Machine level (0x3a0): only machine mode sets up protection.
+	testing.expect_value(t, rv.csr_level(rv.CSR_PMPCFG0), 3)
+}
+
+@(test)
+locked_pmp_entries_ignore_writes :: proc(t: ^testing.T) {
+	cpu: rv.Cpu
+	// Entry 1: locked (L, bit 7), TOR (A = 01), read only. Written into
+	// pmpcfg0's second byte.
+	locked_tor := u64(rv.PMP_L | rv.PMP_A_TOR | rv.PMP_R)
+	rv.csr_write(&cpu, rv.CSR_PMPADDR0 + 1, 0x2000)
+	rv.csr_write(&cpu, rv.CSR_PMPCFG0, locked_tor << 8)
+
+	// Its config byte and address can't change any more (until reset)...
+	rv.csr_write(&cpu, rv.CSR_PMPCFG0, 0)
+	rv.csr_write(&cpu, rv.CSR_PMPADDR0 + 1, 0x3000)
+	value, _ := rv.csr_read(&cpu, rv.CSR_PMPCFG0)
+	testing.expect_value(t, value, locked_tor << 8)
+	value, _ = rv.csr_read(&cpu, rv.CSR_PMPADDR0 + 1)
+	testing.expect_value(t, value, 0x2000)
+	// ...nor can entry 0's address: a TOR entry's range starts there.
+	rv.csr_write(&cpu, rv.CSR_PMPADDR0, 0x1000)
+	value, _ = rv.csr_read(&cpu, rv.CSR_PMPADDR0)
+	testing.expect_value(t, value, 0)
+	// Entry 0's own config byte isn't locked: it still changes.
+	rv.csr_write(&cpu, rv.CSR_PMPCFG0, locked_tor << 8 | 0x7)
+	value, _ = rv.csr_read(&cpu, rv.CSR_PMPCFG0)
+	testing.expect_value(t, value & 0xff, 0x7)
+}
+
+@(test)
 spp_helpers_read_and_write_bit_8 :: proc(t: ^testing.T) {
 	// SPP is one bit (8): supervisor when set, user when clear.
 	status := rv.MSTATUS_RESET // MPP = machine, SPP = 0

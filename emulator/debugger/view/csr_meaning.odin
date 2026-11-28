@@ -34,6 +34,8 @@ csr_view_order := [?]u32 {
 	rv.CSR_TIME,
 	rv.CSR_STIMECMP,
 	rv.CSR_SATP,
+	rv.CSR_PMPCFG0,
+	rv.CSR_PMPADDR0,
 	rv.CSR_MCOUNTEREN,
 	rv.CSR_SCOUNTEREN,
 	rv.CSR_MENVCFG,
@@ -112,6 +114,10 @@ csr_meaning :: proc(session: ^state.Session, address: u32, value: u64) -> string
 		return counteren_text(value, "lets supervisor mode read")
 	case rv.CSR_SCOUNTEREN:
 		return counteren_text(value, "lets user mode read (with mcounteren)")
+	case rv.CSR_PMPCFG0:
+		return pmp_entry_text(value)
+	case rv.CSR_PMPADDR0:
+		return fmt.tprintf("entry 0's address / 4: byte address 0x%x", value << 2)
 	case rv.CSR_SATP:
 		if value & rv.SATP_MODE == 0 {
 			return "Bare: addresses are used as they are (no paging yet)"
@@ -270,5 +276,21 @@ counteren_text :: proc(value: u64, what: string) -> string {
 		value & rv.COUNTEREN_CY,
 		(value & rv.COUNTEREN_TM) >> 1,
 		(value & rv.COUNTEREN_IR) >> 2,
+	)
+}
+
+// pmpcfg0 read as entry 0's config byte (the one firmware like xv6 sets
+// up): "entry 0: NAPOT rwx (not checked yet)".
+@(private = "file")
+pmp_entry_text :: proc(value: u64) -> string {
+	config := u8(value)
+	modes := [4]string{"OFF", "TOR", "NA4", "NAPOT"}
+	return fmt.tprintf(
+		"entry 0: %s %s%s%s%s (not checked yet)",
+		modes[(config & rv.PMP_A) >> 3],
+		"r" if config & rv.PMP_R != 0 else "-",
+		"w" if config & rv.PMP_W != 0 else "-",
+		"x" if config & rv.PMP_X != 0 else "-",
+		" locked" if config & rv.PMP_L != 0 else "",
 	)
 }

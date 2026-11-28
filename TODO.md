@@ -32,7 +32,11 @@ and, where it teaches something new, a lesson.
       interrupts; the time CSR; mcounteren / scounteren
 - [x] Sstc for xv6's timer: menvcfg.STCE, stimecmp, STIP from
       time >= stimecmp
-- [ ] rv64mi / rv64si tests; a lesson in supervisor mode
+- [x] Lessons in supervisor mode (25 delegation, 26 a supervisor
+      interrupt, 27 the supervisor timer)
+- [x] rv64mi / rv64si tests (UXL / SXL, TSR, satp in Bare mode, the PMP
+      CSRs without checks; breakpoint skipped: debug triggers; dirty and
+      icache-alias wait for paging)
 - [ ] Time: wfi jumps the clock to the next alarm; a host clock for running
       xv6's shell from rvemu
 - [ ] UART output is kept whole (undo puts back its length); a long xv6

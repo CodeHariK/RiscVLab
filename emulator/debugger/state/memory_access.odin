@@ -1,5 +1,6 @@
 package state
 
+import "core:fmt"
 import rv "../../core"
 
 // Which load or store the next instruction will do. Next records it
@@ -59,3 +60,27 @@ next_memory_access :: proc(session: ^Session) -> Memory_Access {
 	}
 	return access
 }
+
+// Where the instruction at the pc really is. The Disassembly and Source
+// tabs list the program by physical address (where it was loaded), so
+// with paging on they look the pc up here. ok = false: the pc isn't
+// mapped, and the next fetch will page-fault.
+pc_physical :: proc(session: ^Session) -> (physical: u64, ok: bool) {
+	return rv.machine_fetch_address(&session.machine, session.machine.cpu.pc)
+}
+
+// A line for the top of the Disassembly and Source tabs when the pc isn't
+// a physical address, e.g. "pc 0xffffffffffe02044 is virtual: physical
+// 0x80002044"; "" when it is (Bare mode, machine mode).
+pc_note :: proc(session: ^Session) -> string {
+	pc := session.machine.cpu.pc
+	physical, ok := pc_physical(session)
+	if !ok {
+		return fmt.tprintf("pc 0x%x isn't mapped: the next fetch page-faults", pc)
+	}
+	if physical == pc {
+		return ""
+	}
+	return fmt.tprintf("pc 0x%x is virtual: physical 0x%x", pc, physical)
+}
+

@@ -40,7 +40,7 @@ For: an OS, once it runs:
 - scattered physical pages look like one block to the program.
 - tricks: an unmapped guard page below the stack (an overflow faults instead of overwriting memory), memory given only when first touched, pages shared copy-on-write after fork.
 
-Emulator: Bare and Sv39 (see satp). fetch_paging_on and data_paging_on (core/paging.odin) decide for each access: satp in Sv39 and the hart below machine mode, or, for loads and stores, machine mode with MPRV. With paging on, every fetch, load, store and atomic goes through the page walk (sv39). The Memory tab shows both addresses: "loads 8 bytes from 0x40001000 (virtual; physical 0x80001000)". What it costs: see tlb.
+Emulator: Bare and Sv39 (see satp). fetch_paging_on and data_paging_on (core/paging.odin) decide for each access: satp in Sv39 and the hart below machine mode, or, for loads and stores, machine mode with MPRV. With paging on, every fetch, load, store and atomic goes through the page walk (sv39). The Memory tab shows both addresses: "loads 8 bytes from 0x40001000 (virtual; physical 0x80001000)". The Disassembly and Source tabs list the program by physical address, so they find the pc's line through the page table and say so on top: "pc 0xffffffffffe02044 is virtual: physical 0x80002044" (or that the pc isn't mapped, when the next fetch will page-fault). The Paging tab shows the walk for the next fetch, and for the next load or store, one line per entry read: its address, its value, its flags ("V R W X U - A -") and where it points; then the physical address and which A / D bits the step will set, or the entry that says no and why ("page fault: V = 0: nothing is mapped here"). The Steps tab's detailed view gives each step's physical addresses ("mem[pc 0x2a04, physical 0x80068a04]", "store ... @ 0x4000 (physical 0x80073000)"), the A / D bits it set ("sets A and D in its page's entry at 0x80009020"), and for a page fault the entry that refused it and why. `rvemu --trace` shows the instructions at virtual pcs too. What it costs: see tlb.
 
 Related: sv39, pte, satp, sfence.vma, Instruction_Page_Fault, tlb, mstatus, memory-map, privilege
 
@@ -85,7 +85,7 @@ From user mode the same load faults: that last entry has no U, so the page is th
 
 For: why three levels: one flat table for all 2^27 pages would take 1 GiB per process. With levels, a table exists only for the parts of the address space in use, so a small process needs just 3 tables (12 KiB).
 
-Emulator: translate (core/paging.odin) does the walk. It only reads the tables; a table outside RAM is an access fault. Tests: unit_tests/paging_test.odin (the worked example, each fault, superpages, and small programs run in user mode), and riscv-tests: dirty, icache-alias, and the 86 `-v` tests, which run in user mode under a small kernel (env/v/vm.c) that maps every page on first touch and checks A and D at the end.
+Emulator: translate (core/paging.odin) does the walk. It only reads the tables; a table outside RAM is an access fault. The debugger's Paging tab uses translate_traced, the same walk built a second time with tracing on (a compile-time switch, so the hart's copy has none of it): each entry read, and why it stopped (Walk_Fault). Tests: unit_tests/paging_test.odin (the worked example, each fault, superpages, and small programs run in user mode), and riscv-tests: dirty, icache-alias, and the 86 `-v` tests, which run in user mode under a small kernel (env/v/vm.c) that maps every page on first touch and checks A and D at the end.
 
 Related: paging, pte, satp, Instruction_Page_Fault
 

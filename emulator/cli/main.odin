@@ -47,11 +47,7 @@ run :: proc() -> int {
 
 	switch options.mode {
 	case .Run:
-		observer: rv.Step_Observer = nil
-		if options.trace {
-			observer = print_trace_line
-		}
-		result := run_with_console(&machine, uart, options.max_steps, observer)
+		result := run_with_console(&machine, uart, options.max_steps, options.trace)
 		return report_result(&machine, result)
 	case .Check_Undo:
 		return check_undo(&machine, options.max_steps)

@@ -296,18 +296,22 @@ machine_peek :: proc(machine: ^Machine, address: u64, size: u64) -> (value: u64,
 	return bus_peek(&machine.bus, address, size, step_clock(&machine.cpu))
 }
 
-// The instruction at `pc` as the hart would fetch it now: through the
-// page table when paging is on (paging.odin), so a virtual pc shows the
-// right instruction. No side effects; for the debugger.
-machine_peek_instruction :: proc(machine: ^Machine, pc: u64) -> (instruction: u32, ok: bool) {
-	address := pc
-	if fetch_paging_on(&machine.cpu) {
-		translation, _, translated := translate(&machine.cpu, &machine.bus, pc, .Fetch)
-		if !translated {
-			return 0, false
-		}
-		address = translation.physical
+// Where a fetch from `pc` would read now: `pc` itself, or with paging on
+// (paging.odin) the page walk's answer. ok = false: the fetch would fault.
+// No side effects (no A bit set); for the debugger.
+machine_fetch_address :: proc(machine: ^Machine, pc: u64) -> (physical: u64, ok: bool) {
+	if !fetch_paging_on(&machine.cpu) {
+		return pc, true
 	}
+	translation, _, translated := translate(&machine.cpu, &machine.bus, pc, .Fetch)
+	return translation.physical, translated
+}
+
+// The instruction at `pc` as the hart would fetch it now: through the
+// page table when paging is on, so a virtual pc shows the right
+// instruction. No side effects; for the debugger.
+machine_peek_instruction :: proc(machine: ^Machine, pc: u64) -> (instruction: u32, ok: bool) {
+	address := machine_fetch_address(machine, pc) or_return
 	raw := machine_peek(machine, address, 4) or_return
 	return u32(raw), true
 }

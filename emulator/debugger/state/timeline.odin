@@ -22,6 +22,22 @@ Step_Inputs :: struct {
 	csr_value:  u64, // a CSR instruction's CSR, before it is written
 	load_value: u64, // the bytes at a load's (or atomic's) address, before extension
 	reservation: rv.Reservation, // the LR reservation, for explaining an SC
+	using paging: Step_Paging,
+}
+
+// With paging on: where the step's fetch and load or store really go,
+// and, if a page walk will fault, why. All zero when nothing is
+// translated. Kept small (not the whole walk): there is an entry per step.
+Step_Paging :: struct {
+	fetch_physical:   u64, // the pc's physical address
+	fetch_marks_a:    bool, // the fetch will set A: the record's first page-table change is the fetch's
+	data_virtual:     u64, // a load's or store's address, as the instruction names it
+	data_physical:    u64,
+	walk_fault:       rv.Walk_Fault, // .None: no walk faults
+	walk_fault_fetch: bool, // the fetch's walk faults (else the data access's)
+	walk_fault_level: int, // the entry that said no: its level, address and value
+	walk_fault_entry: u64,
+	walk_fault_pte:   u64,
 }
 
 Timeline_Entry :: struct {
@@ -50,6 +66,7 @@ step_inputs_capture :: proc(session: ^Session, instruction: u32) -> Step_Inputs 
 	inputs := Step_Inputs {
 		rs1_value = rv.reg_read(&machine.cpu, rv.rs1(instruction)),
 		rs2_value = rv.reg_read(&machine.cpu, rv.rs2(instruction)),
+		paging    = step_paging_capture(session),
 	}
 	switch rv.opcode(instruction) {
 	case rv.OPCODE_SYSTEM:
@@ -59,13 +76,66 @@ step_inputs_capture :: proc(session: ^Session, instruction: u32) -> Step_Inputs 
 	case rv.OPCODE_LOAD:
 		address := inputs.rs1_value + rv.imm_i(instruction)
 		size := u64(1) << (rv.funct3(instruction) & 0b11)
-		inputs.load_value, _ = rv.machine_peek(machine, address, size)
+		inputs.load_value, _ = rv.machine_peek(machine, physical_or(inputs, address), size)
 	case rv.OPCODE_AMO:
 		size := u64(1) << (rv.funct3(instruction) & 0b11)
-		inputs.load_value, _ = rv.machine_peek(machine, inputs.rs1_value, size)
+		inputs.load_value, _ = rv.machine_peek(machine, physical_or(inputs, inputs.rs1_value), size)
 		inputs.reservation = machine.cpu.reservation
 	}
 	return inputs
+}
+
+// The data access's physical address if paging translated `virtual`,
+// else `virtual` itself.
+physical_or :: proc(inputs: Step_Inputs, virtual: u64) -> u64 {
+	return inputs.data_physical if inputs.data_physical != 0 else virtual
+}
+
+// The walks the next step will make (rv.translate_traced: the hart's own,
+// which only reads), before it runs: after it, a trap has changed the
+// mode, and the reason a walk faulted is gone.
+@(private = "file")
+step_paging_capture :: proc(session: ^Session) -> (paging: Step_Paging) {
+	machine := &session.machine
+	cpu := &machine.cpu
+	if rv.fetch_paging_on(cpu) {
+		translation, _, ok, trace := rv.translate_traced(cpu, &machine.bus, cpu.pc, .Fetch)
+		if !ok {
+			walk_fault_note(&paging, trace, true)
+			return // nothing else runs
+		}
+		paging.fetch_physical = translation.physical
+		paging.fetch_marks_a = translation.pte & rv.PTE_A == 0
+	}
+	access := next_memory_access(session)
+	if access.kind == .None || !rv.data_paging_on(cpu) || rv.access_privilege(cpu, .Load) == .Machine {
+		return
+	}
+	// Without a walk, or when it fails, `address` is the instruction's own.
+	virtual := access.virtual if access.virtual != 0 else access.address
+	kind := rv.Access_Kind.Load if access.kind == .Load else .Store
+	translation, _, ok, trace := rv.translate_traced(cpu, &machine.bus, virtual, kind)
+	paging.data_virtual = virtual
+	if !ok {
+		walk_fault_note(&paging, trace, false)
+		return
+	}
+	paging.data_physical = translation.physical
+	return
+}
+
+// Keeps why a walk faults, and the entry that said no (none for an
+// address outside the 39 bits: nothing was read).
+@(private = "file")
+walk_fault_note :: proc(paging: ^Step_Paging, trace: rv.Walk_Trace, fetch: bool) {
+	paging.walk_fault = trace.fault
+	paging.walk_fault_fetch = fetch
+	if trace.count > 0 {
+		last := trace.levels[trace.count - 1]
+		paging.walk_fault_level = last.level
+		paging.walk_fault_entry = last.pte_address
+		paging.walk_fault_pte = last.pte
+	}
 }
 
 // Adds the step that just ran from `pc`.

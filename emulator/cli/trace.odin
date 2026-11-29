@@ -12,16 +12,15 @@ import disasm "../disasm"
 // An interrupt is taken before the instruction at the pc runs, so its line
 // says so: "interrupt <cause> before this instruction -> handler <address>"
 // (the instruction runs after the handler's mret).
-// Used as the machine_run observer. Written to stderr, like the report:
+// Called by run_with_console after each step, with the instruction read
+// before it. Written to stderr, like the report:
 // stdout is the program's output.
 //
 // Which line a step gets, in the order checked below:
 //   - it stopped the machine (a trap with no handler): the trap and its value;
 //   - it took a trap or interrupt into a handler: where the handler is;
 //   - otherwise: the register it wrote, if any.
-print_trace_line :: proc(machine: ^rv.Machine, pc: u64, result: rv.Step_Result) {
-	raw, _ := rv.machine_peek(machine, pc, 4)
-	instruction := u32(raw)
+print_trace_line :: proc(machine: ^rv.Machine, pc: u64, instruction: u32, result: rv.Step_Result) {
 	buffer: [disasm.BUFFER_SIZE]u8
 	text := disasm.disassemble(buffer[:], pc, instruction)
 

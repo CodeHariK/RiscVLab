@@ -28,7 +28,10 @@ Elf_Error :: enum {
 
 Elf_Program :: struct {
 	entry:      u64,
-	// The executable segment's address range (for disassembly views).
+	// From the first executable segment's start to the last one's end
+	// (for disassembly views). Usually there is one; riscv-tests' -v
+	// programs have two (.text.init, then .text with the data), with a
+	// gap between them.
 	code_start: u64,
 	code_end:   u64,
 	// The first loadable segment that isn't executable: the program's data
@@ -83,9 +86,12 @@ load_elf :: proc(bus: ^rv.Bus, image: []u8) -> (program: Elf_Program, error: Elf
 		}
 		load_segment(bus, image, segment) or_return
 		if segment.flags & SEGMENT_FLAG_EXECUTE != 0 {
+			end := segment.address + segment.file_size
 			if program.code_end == 0 {
-				program.code_start = segment.address
-				program.code_end = segment.address + segment.file_size
+				program.code_start, program.code_end = segment.address, end
+			} else {
+				program.code_start = min(program.code_start, segment.address)
+				program.code_end = max(program.code_end, end)
 			}
 		} else if program.data_end == 0 {
 			program.data_start = segment.address

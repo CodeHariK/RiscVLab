@@ -663,3 +663,55 @@ mret_and_sret_clear_mprv_when_leaving_machine_mode :: proc(t: ^testing.T) {
 	testing.expect_value(t, machine3.cpu.csr.mstatus & rv.MSTATUS_MPRV, 0)
 }
 
+// ------------------------------------------------------------ the traced walk (debugger)
+
+@(test)
+the_trace_shows_each_entry_of_the_worked_example :: proc(t: ^testing.T) {
+	machine := machine_with_page_tables(.Supervisor, rv.PTE_R | rv.PTE_W)
+	defer rv.machine_destroy(&machine)
+
+	translation, _, ok, trace := rv.translate_traced(&machine.cpu, &machine.bus, VIRTUAL, .Load)
+	testing.expect(t, ok)
+	testing.expect_value(t, translation.physical, PAGE + 0x234) // the same answer as translate
+	testing.expect(t, trace.translated)
+	testing.expect_value(t, trace.privilege, rv.Privilege.Supervisor)
+	testing.expect_value(t, trace.fault, rv.Walk_Fault.None)
+	// Three entries, top level first: VPN[2] = 1, VPN[1] = 1, VPN[0] = 3.
+	testing.expect_value(t, trace.count, 3)
+	testing.expect_value(t, trace.levels[0].pte_address, ROOT + 1 * 8)
+	testing.expect_value(t, trace.levels[1].pte_address, LEVEL1 + 1 * 8)
+	testing.expect_value(t, trace.levels[2].pte_address, LEVEL0 + 3 * 8)
+	testing.expect_value(t, trace.levels[2].vpn, 3)
+	testing.expect_value(t, trace.levels[2].level, 0)
+}
+
+@(test)
+the_trace_says_why_a_walk_faults :: proc(t: ^testing.T) {
+	// User mode, and the page has no U: stops at the last entry.
+	machine := machine_with_page_tables(.User, rv.PTE_R | rv.PTE_W)
+	defer rv.machine_destroy(&machine)
+	_, fault, ok, trace := rv.translate_traced(&machine.cpu, &machine.bus, VIRTUAL, .Load)
+	testing.expect(t, !ok)
+	testing.expect_value(t, fault, rv.Trap_Cause.Load_Page_Fault)
+	testing.expect_value(t, trace.fault, rv.Walk_Fault.Not_User_Page)
+	testing.expect_value(t, trace.count, 3)
+
+	// Nothing mapped at VPN[2] = 0: stops after one entry, V = 0.
+	_, _, _, trace = rv.translate_traced(&machine.cpu, &machine.bus, 0x1000, .Load)
+	testing.expect_value(t, trace.fault, rv.Walk_Fault.Not_Valid)
+	testing.expect_value(t, trace.count, 1)
+
+	// A store to a read-only page (supervisor mode).
+	machine.cpu.privilege = .Supervisor
+	rv.machine_store(&machine, LEVEL0 + 3 * 8, 8, page_entry(PAGE, rv.PTE_R))
+	_, _, _, trace = rv.translate_traced(&machine.cpu, &machine.bus, VIRTUAL, .Store)
+	testing.expect_value(t, trace.fault, rv.Walk_Fault.Not_Writable)
+
+	// Machine mode: no walk at all.
+	machine.cpu.privilege = .Machine
+	_, _, ok, trace = rv.translate_traced(&machine.cpu, &machine.bus, VIRTUAL, .Load)
+	testing.expect(t, ok)
+	testing.expect(t, !trace.translated)
+	testing.expect_value(t, trace.count, 0)
+}
+

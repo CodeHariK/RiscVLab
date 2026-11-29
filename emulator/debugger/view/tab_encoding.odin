@@ -17,7 +17,9 @@ tab_encoding :: proc(session: ^state.Session) {
 	pc := session.machine.cpu.pc
 	raw, ok := rv.machine_peek_instruction(&session.machine, pc)
 	if !ok {
-		clay.TextDynamic("pc is outside memory", ui.text_config(.Text, colors.text_dim))
+		// Not mapped (paging on), or not in RAM.
+		note := state.pc_note(session)
+		clay.TextDynamic(note if note != "" else "pc is outside memory", ui.text_config(.Text, colors.text_dim))
 		return
 	}
 	instruction := u32(raw)

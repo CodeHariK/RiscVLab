@@ -14,7 +14,13 @@ import state "../state"
 tab_disassembly :: proc(session: ^state.Session) {
 	colors := ui.palette()
 	lines := visible_lines(CODE_LINE_HEIGHT)
-	pc := session.machine.cpu.pc
+	// The listing is by physical address: with paging on, find the pc's
+	// line through the page table, and say so on a line of its own.
+	pc, _ := state.pc_physical(session)
+	if note := state.pc_note(session); note != "" {
+		clay.TextDynamic(note, ui.text_config(.Text, colors.text_dim))
+		lines -= 1
+	}
 	code_start, end := state.session_code_range(session)
 	first := code_start
 	if pc >= code_start && pc < end {

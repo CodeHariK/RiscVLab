@@ -215,16 +215,78 @@ Translation :: struct {
 // Reads the page table, changes nothing: the step's own accesses then
 // set A and D (pte_mark), the debugger's peeks don't.
 translate :: proc(cpu: ^Cpu, bus: ^Bus, virtual: u64, access: Access_Kind) -> (translation: Translation, fault: Trap_Cause, ok: bool) {
+	return walk(cpu, bus, virtual, access, false, nil)
+}
+
+// The same walk, also telling what it read at each level and why it
+// stopped: for the debugger's Paging tab, so it shows the hart's own walk
+// rather than a copy of it.
+translate_traced :: proc(cpu: ^Cpu, bus: ^Bus, virtual: u64, access: Access_Kind) -> (translation: Translation, fault: Trap_Cause, ok: bool, trace: Walk_Trace) {
+	translation, fault, ok = walk(cpu, bus, virtual, access, true, &trace)
+	return
+}
+
+// One entry the walk read.
+Walk_Level :: struct {
+	level:       int, // 2, 1 or 0
+	vpn:         u64, // the 9 address bits that picked the entry
+	pte_address: u64,
+	pte:         u64,
+}
+
+// What a walk did, for the debugger (translate_traced).
+Walk_Trace :: struct {
+	privilege:  Privilege, // the level it was checked at
+	translated: bool, // false: Bare mode or machine mode, physical = virtual
+	levels:     [3]Walk_Level, // the entries read, top level first
+	count:      int,
+	fault:      Walk_Fault, // why it stopped short; .None if it found the page
+}
+
+// Why a walk faults. The last entry read (Walk_Trace.levels) is the one
+// that said no, except for Outside_39_Bits (nothing read).
+Walk_Fault :: enum u8 {
+	None,
+	Outside_39_Bits, // bits 63..39 aren't copies of bit 38
+	Table_Outside_Ram, // an access fault, not a page fault
+	Not_Valid, // V = 0: nothing mapped
+	Write_Without_Read, // W = 1, R = 0: reserved
+	Reserved_Bits, // bits 63..54 set
+	Pointer_At_Level_0, // no R W X at the last level: there is no next table
+	Pointer_With_A_D_U, // A, D and U must be 0 on a pointer
+	Not_User_Page, // user mode, and the page has no U
+	User_Page_Without_Sum, // supervisor mode, a U page, mstatus.SUM = 0
+	Supervisor_Fetch_User_Page, // supervisor mode never runs user pages
+	Not_Executable, // a fetch, X = 0
+	Not_Readable, // a load, R = 0 (and not X with MXR)
+	Not_Writable, // a store, W = 0
+	Superpage_Misaligned, // a 2 MiB or 1 GiB page not starting on its size
+}
+
+// The walk itself. TRACE is a compile-time switch: Odin builds two copies,
+// and the one the hart uses (TRACE = false, trace = nil) has no tracing
+// code in it at all.
+@(private = "file")
+walk :: proc(cpu: ^Cpu, bus: ^Bus, virtual: u64, access: Access_Kind, $TRACE: bool, trace: ^Walk_Trace) -> (translation: Translation, fault: Trap_Cause, ok: bool) {
 	satp := cpu.csr.satp
 	privilege := access_privilege(cpu, access)
+	when TRACE {
+		trace.privilege = privilege
+	}
 	if satp & SATP_MODE != SATP_MODE_SV39 || privilege == .Machine {
 		return {physical = virtual}, {}, true // no translation
+	}
+	when TRACE {
+		trace.translated = true
 	}
 	page_fault := page_fault_cause(access)
 
 	// Bits 63..39 must all equal bit 38: shift bit 38 to the top, then
 	// back with the sign copied, and nothing may change.
 	if u64(i64(virtual << 25) >> 25) != virtual {
+		when TRACE {
+			trace.fault = .Outside_39_Bits
+		}
 		return {}, page_fault, false
 	}
 
@@ -233,30 +295,48 @@ translate :: proc(cpu: ^Cpu, bus: ^Bus, virtual: u64, access: Access_Kind) -> (t
 		vpn := (virtual >> (12 + 9 * u64(level))) & 0x1FF
 		pte_address := table + vpn * 8
 		pte, in_ram := pte_read(bus, pte_address)
+		when TRACE {
+			trace.levels[trace.count] = {level, vpn, pte_address, pte}
+			trace.count += 1
+		}
 		if !in_ram {
+			when TRACE {
+				trace.fault = .Table_Outside_Ram
+			}
 			return {}, access_fault_cause(access), false
 		}
-		// Not valid, W without R (reserved), or reserved bits set.
-		if pte & PTE_V == 0 || pte & (PTE_R | PTE_W) == PTE_W || pte & PTE_RESERVED != 0 {
-			return {}, page_fault, false
-		}
-		if pte & (PTE_R | PTE_X) == 0 {
+		problem := Walk_Fault.None
+		if pte & PTE_V == 0 {
+			problem = .Not_Valid
+		} else if pte & (PTE_R | PTE_W) == PTE_W {
+			problem = .Write_Without_Read
+		} else if pte & PTE_RESERVED != 0 {
+			problem = .Reserved_Bits
+		} else if pte & (PTE_R | PTE_X) == 0 {
 			// A pointer to the next level's table. The last level must be
 			// a page; and on a pointer, D, A and U are reserved.
-			if level == 0 || pte & (PTE_D | PTE_A | PTE_U) != 0 {
-				return {}, page_fault, false
+			if level == 0 {
+				problem = .Pointer_At_Level_0
+			} else if pte & (PTE_D | PTE_A | PTE_U) != 0 {
+				problem = .Pointer_With_A_D_U
+			} else {
+				table = pte_ppn(pte) << 12
+				continue
 			}
-			table = pte_ppn(pte) << 12
-			continue
-		}
-		// A page (a leaf). May this access, at this level, use it?
-		if !pte_allows(cpu, privilege, pte, access) {
-			return {}, page_fault, false
+		} else {
+			// A page (a leaf). May this access, at this level, use it?
+			problem = pte_permission(cpu, privilege, pte, access)
 		}
 		// A superpage (level 1 or 2) must start on its own size: the low
 		// 9 * level bits of its page number must be 0.
 		page_bits := 12 + 9 * u64(level) // 12, 21 or 30
-		if pte_ppn(pte) & ((u64(1) << (page_bits - 12)) - 1) != 0 {
+		if problem == .None && pte_ppn(pte) & ((u64(1) << (page_bits - 12)) - 1) != 0 {
+			problem = .Superpage_Misaligned
+		}
+		if problem != .None {
+			when TRACE {
+				trace.fault = problem
+			}
 			return {}, page_fault, false
 		}
 		offset_mask := (u64(1) << page_bits) - 1
@@ -267,35 +347,44 @@ translate :: proc(cpu: ^Cpu, bus: ^Bus, virtual: u64, access: Access_Kind) -> (t
 }
 
 // A page's permissions against the access and the level it is checked at
-// (access_privilege):
+// (access_privilege): .None if allowed, else why not.
 //
 //   user mode         the page must have U
 //   supervisor mode   a U page only with mstatus.SUM, and never to run
 //   fetch / load / store   X / R (or X with mstatus.MXR) / W
 @(private = "file")
-pte_allows :: proc(cpu: ^Cpu, privilege: Privilege, pte: u64, access: Access_Kind) -> bool {
+pte_permission :: proc(cpu: ^Cpu, privilege: Privilege, pte: u64, access: Access_Kind) -> Walk_Fault {
 	status := cpu.csr.mstatus
 	user_page := pte & PTE_U != 0
 	switch privilege {
 	case .User:
 		if !user_page {
-			return false
+			return .Not_User_Page
 		}
 	case .Supervisor:
-		if user_page && (access == .Fetch || status & MSTATUS_SUM == 0) {
-			return false
+		if user_page && access == .Fetch {
+			return .Supervisor_Fetch_User_Page
+		}
+		if user_page && status & MSTATUS_SUM == 0 {
+			return .User_Page_Without_Sum
 		}
 	case .Machine:
 	}
 	switch access {
 	case .Fetch:
-		return pte & PTE_X != 0
+		if pte & PTE_X == 0 {
+			return .Not_Executable
+		}
 	case .Load:
-		return pte & PTE_R != 0 || (pte & PTE_X != 0 && status & MSTATUS_MXR != 0)
+		if pte & PTE_R == 0 && !(pte & PTE_X != 0 && status & MSTATUS_MXR != 0) {
+			return .Not_Readable
+		}
 	case .Store:
-		return pte & PTE_W != 0
+		if pte & PTE_W == 0 {
+			return .Not_Writable
+		}
 	}
-	return false
+	return .None
 }
 
 // A page-table entry: 8 bytes, which must be in RAM.

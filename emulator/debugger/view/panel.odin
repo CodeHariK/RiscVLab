@@ -20,6 +20,7 @@ Tab :: enum {
 	Encoding,    // the next instruction's bit fields and effect
 	Csrs,        // control and status registers, privilege level
 	Memory,      // hex dump around the address being used
+	Paging,      // the page walk for the next fetch, load or store
 	Stack,       // the words from sp up to the top of the stack
 	Elf,         // what the loader found in the program file
 	Devices,     // the devices' registers (the UART so far)
@@ -35,6 +36,7 @@ tab_titles := [Tab]string {
 	.Encoding    = "Encoding",
 	.Csrs        = "CSRs",
 	.Memory      = "Memory",
+	.Paging      = "Paging",
 	.Stack       = "Stack",
 	.Elf         = "ELF",
 	.Devices     = "Devices",
@@ -51,6 +53,7 @@ tab_ids := [Tab]string {
 	.Encoding    = "EncodingTab",
 	.Csrs        = "CsrsTab",
 	.Memory      = "MemoryTab",
+	.Paging      = "PagingTab",
 	.Stack       = "StackTab",
 	.Elf         = "ElfTab",
 	.Devices     = "DevicesTab",
@@ -62,7 +65,7 @@ tab_ids := [Tab]string {
 panel_tabs := [Panel][]Tab {
 	.Code      = {.Source, .Disassembly, .Steps},
 	.Registers = {.Registers},
-	.Side      = {.Csrs, .Memory, .Stack, .Elf, .Devices},
+	.Side      = {.Csrs, .Memory, .Paging, .Stack, .Elf, .Devices},
 	.Encoding  = {.Encoding},
 	.Console   = {.Console},
 	.Path      = {.Path},
@@ -180,6 +183,8 @@ draw_tab :: proc(session: ^state.Session, tab: Tab) {
 		tab_csrs(session)
 	case .Memory:
 		tab_memory(session)
+	case .Paging:
+		tab_paging(session)
 	case .Stack:
 		tab_stack(session)
 	case .Elf:

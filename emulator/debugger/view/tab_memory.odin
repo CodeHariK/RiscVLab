@@ -129,7 +129,8 @@ memory_focus :: proc(session: ^state.Session, access: state.Memory_Access, chang
 	if _, in_ram := rv.machine_peek(&session.machine, sp, 1); in_ram {
 		return sp, fmt.tprintf("around the stack pointer sp = 0x%x", sp)
 	}
-	return session.machine.cpu.pc, "the instruction at pc: instructions are stored in memory like any data"
+	pc, _ := state.pc_physical(session) // where the instruction really is, with paging on
+	return pc, "the instruction at pc: instructions are stored in memory like any data"
 }
 
 // In place of a dump, when the focus is a device register: which
@@ -173,7 +174,8 @@ memory_cell :: proc(session: ^state.Session, address: u64, size: u64, access: st
 
 	color := colors.text
 	background := ui.COLOR_NONE
-	instruction := state.Memory_Access{.Load, session.machine.cpu.pc, 4, 0}
+	pc, _ := state.pc_physical(session)
+	instruction := state.Memory_Access{.Load, pc, 4, 0}
 	if overlaps(address, size, instruction) {
 		background = colors.current_line
 	}

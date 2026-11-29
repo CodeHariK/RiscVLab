@@ -68,14 +68,105 @@ step_detail :: proc(session: ^state.Session, entry: state.Timeline_Entry) -> Ste
 		detail[.Path] = path_text(entry)
 		return detail
 	}
-	detail[.Fetch] = fmt.tprintf("mem[pc 0x%x] -> 0x%08x", entry.pc, entry.instruction)
+	// With paging, the fetch itself can fault: then nothing was fetched,
+	// and only the trap happens.
+	if entry.walk_fault != .None && entry.walk_fault_fetch {
+		cause := rv.Trap_Cause.Instruction_Access_Fault if entry.walk_fault == .Table_Outside_Ram else .Instruction_Page_Fault
+		detail[.Fetch] = fmt.tprintf("pc 0x%x: %s", entry.pc, walk_fault_text(entry))
+		detail[.Execute] = trap_handler_text(entry, cause)
+		detail[.Write] = write_text(entry)
+		detail[.Path] = path_text(entry)
+		return detail
+	}
+	detail[.Fetch] = fetch_text(entry)
 	detail[.Decode] = decode_text(entry)
 	detail[.Read] = read_text(entry)
 	detail[.Execute] = execute_text(session, entry)
 	detail[.Memory] = memory_text(session, entry)
+	if entry.walk_fault != .None {
+		detail[.Memory] = fmt.tprintf("0x%x: %s", entry.data_virtual, walk_fault_text(entry))
+	} else if detail[.Memory] != "" {
+		detail[.Memory] = fmt.tprintf("%s%s", detail[.Memory], data_marks_text(entry))
+	}
 	detail[.Write] = write_text(entry)
 	detail[.Path] = path_text(entry)
 	return detail
+}
+
+// "mem[pc 0x80000010] -> 0x0002a383"; with paging, the physical address
+// too, and the A bit the fetch sets, if it does.
+@(private)
+fetch_text :: proc(entry: state.Timeline_Entry) -> string {
+	if entry.fetch_physical == 0 || entry.fetch_physical == entry.pc {
+		return fmt.tprintf("mem[pc 0x%x] -> 0x%08x", entry.pc, entry.instruction)
+	}
+	marks := ""
+	if entry.fetch_marks_a && entry.record.pte_changes > 0 {
+		marks = fmt.tprintf("\nsets A in its page's entry at 0x%x", entry.record.pte_address[0])
+	}
+	return fmt.tprintf("mem[pc 0x%x, physical 0x%x] -> 0x%08x%s", entry.pc, entry.fetch_physical, entry.instruction, marks)
+}
+
+// The A / D bits a load or store set in its page's entry, on a line of
+// its own: "sets A and D in its page's entry at 0x80009020", or "". The
+// fetch's change, if it made one, comes first in the record.
+@(private)
+data_marks_text :: proc(entry: state.Timeline_Entry) -> string {
+	record := entry.record
+	first := 1 if entry.fetch_marks_a && record.pte_changes > 0 else 0
+	opcode := rv.opcode(entry.instruction)
+	store := opcode == rv.OPCODE_STORE || (opcode == rv.OPCODE_AMO && rv.funct5(entry.instruction) != rv.AMO_LR)
+	text := ""
+	for i in first ..< int(record.pte_changes) {
+		wanted := (rv.PTE_A | rv.PTE_D) if store else rv.PTE_A
+		missing := wanted & ~record.pte_old[i]
+		bits := "A and D" if missing == rv.PTE_A | rv.PTE_D else ("D" if missing == rv.PTE_D else "A")
+		text = fmt.tprintf("%s\nsets %s in its page's entry at 0x%x", text, bits, record.pte_address[i])
+	}
+	return text
+}
+
+// Why a page walk fails, the reason on a line of its own:
+//
+//   page fault: the page walk stops at level 0, entry 0x80009020 = 0x0
+//   V = 0: nothing is mapped here
+@(private)
+walk_fault_text :: proc(entry: state.Timeline_Entry) -> string {
+	kind := "access fault" if entry.walk_fault == .Table_Outside_Ram else "page fault"
+	if entry.walk_fault == .Outside_39_Bits {
+		return fmt.tprintf("%s: %s", kind, WALK_FAULT_TEXT[entry.walk_fault])
+	}
+	return fmt.tprintf(
+		"%s: the page walk stops at level %d, entry 0x%x = 0x%x\n%s",
+		kind,
+		entry.walk_fault_level,
+		entry.walk_fault_entry,
+		entry.walk_fault_pte,
+		WALK_FAULT_TEXT[entry.walk_fault],
+	)
+}
+
+// Where a trap goes: no handler (the machine stops), supervisor mode's
+// handler (delegated), or machine mode's.
+@(private)
+trap_handler_text :: proc(entry: state.Timeline_Entry, cause: rv.Trap_Cause) -> string {
+	if entry.stops {
+		return fmt.tprintf("raises %v; no handler is set up (its trap vector's base = 0)", cause)
+	}
+	if entry.record.trap_to_supervisor {
+		return fmt.tprintf("raises %v; medeleg delegates it, so supervisor mode's handler (stvec) at 0x%x runs", cause, entry.next_pc)
+	}
+	return fmt.tprintf("raises %v; mtvec is set, so the handler at 0x%x runs", cause, entry.next_pc)
+}
+
+// A load's or store's address, with its physical address when paging
+// translated it: "0x4000 (physical 0x80068000)".
+@(private)
+access_address_text :: proc(entry: state.Timeline_Entry, virtual: u64) -> string {
+	if entry.data_physical != 0 && entry.data_physical != virtual {
+		return fmt.tprintf("0x%x (physical 0x%x)", virtual, entry.data_physical)
+	}
+	return fmt.tprintf("0x%x", virtual)
 }
 
 // The emulator functions the step went through, as a tree of calls, each
@@ -238,18 +329,19 @@ memory_text :: proc(session: ^state.Session, entry: state.Timeline_Entry) -> str
 	switch rv.opcode(instruction) {
 	case rv.OPCODE_LOAD:
 		address := entry.rs1_value + rv.imm_i(instruction)
-		if place, on_device := device_place(session, address, false); on_device {
-			return fmt.tprintf("read %s from the device register %s -> %s", bytes_text(size), place, device_value_text(session, address, false, entry.load_value))
+		physical := state.physical_or(entry.inputs, address)
+		if place, on_device := device_place(session, physical, false); on_device {
+			return fmt.tprintf("read %s from the device register %s -> %s", bytes_text(size), place, device_value_text(session, physical, false, entry.load_value))
 		}
 		extension := "zero-extended" if rv.funct3(instruction) >= 0b100 else "sign-extended"
 		if size == 8 {
 			extension = "all 64 bits"
 		}
 		text := fmt.tprintf(
-			"load %s @ 0x%x%s -> 0x%s, %s",
+			"load %s @ %s%s -> 0x%s, %s",
 			bytes_text(size),
-			address,
-			state.symbol_label(session, address),
+			access_address_text(entry, address),
+			state.symbol_label(session, physical),
 			hex_digits(entry.load_value, size),
 			extension,
 		)
@@ -270,11 +362,12 @@ memory_text :: proc(session: ^state.Session, entry: state.Timeline_Entry) -> str
 				device_value_text(session, record.memory_address, true, entry.rs2_value),
 			)
 		}
+		virtual := entry.data_virtual if entry.data_virtual != 0 else record.memory_address
 		return fmt.tprintf(
-			"store the low %s of %s @ 0x%x%s: %s -> %s",
+			"store the low %s of %s @ %s%s: %s -> %s",
 			bytes_text(size),
 			disasm.register_name(rv.rs2(instruction)),
-			record.memory_address,
+			access_address_text(entry, virtual),
 			state.symbol_label(session, record.memory_address),
 			value_text(record.memory_old),
 			value_text(entry.memory_new),
@@ -289,20 +382,21 @@ memory_text :: proc(session: ^state.Session, entry: state.Timeline_Entry) -> str
 atomic_memory_text :: proc(session: ^state.Session, entry: state.Timeline_Entry, size: u64) -> string {
 	instruction := entry.instruction
 	address := entry.rs1_value
-	place := state.symbol_label(session, address)
+	at := access_address_text(entry, address)
+	place := state.symbol_label(session, state.physical_or(entry.inputs, address))
 	switch rv.funct5(instruction) {
 	case rv.AMO_LR:
-		return fmt.tprintf("load %s @ 0x%x%s -> 0x%s, and reserve 0x%x for an SC", bytes_text(size), address, place, hex_digits(entry.load_value, size), address)
+		return fmt.tprintf("load %s @ %s%s -> 0x%s, and reserve it for an SC", bytes_text(size), at, place, hex_digits(entry.load_value, size))
 	case rv.AMO_SC:
 		if !entry.record.memory_changed {
 			return "nothing stored: the reservation didn't hold"
 		}
-		return fmt.tprintf("store %s @ 0x%x%s: %s -> %s", bytes_text(size), address, place, value_text(entry.record.memory_old), value_text(entry.memory_new))
+		return fmt.tprintf("store %s @ %s%s: %s -> %s", bytes_text(size), at, place, value_text(entry.record.memory_old), value_text(entry.memory_new))
 	}
 	return fmt.tprintf(
-		"in one step: read 0x%s @ 0x%x%s, write %s back",
+		"in one step: read 0x%s @ %s%s, write %s back",
 		hex_digits(entry.load_value, size),
-		address,
+		at,
 		place,
 		value_text(entry.memory_new),
 	)

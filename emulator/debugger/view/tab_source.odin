@@ -15,16 +15,24 @@ import state "../state"
 tab_source :: proc(session: ^state.Session) {
 	colors := ui.palette()
 	source := &session.source
-	current, known := state.source_line_at(source, session.machine.cpu.pc)
+	// Lines are found by physical address (where the program was
+	// loaded): with paging on, through the page table.
+	pc, _ := state.pc_physical(session)
+	current, known := state.source_line_at(source, pc)
+	note := state.pc_note(session)
 	if !known {
 		clay.TextDynamic(
-			fmt.tprintf("pc 0x%x has no source line (see the Disassembly tab)", session.machine.cpu.pc),
+			fmt.tprintf("pc 0x%x has no source line (see the Disassembly tab)", pc) if note == "" else note,
 			ui.text_config(.Text, colors.text_dim),
 		)
 		return
 	}
 
 	lines := visible_lines(SOURCE_LINE_HEIGHT)
+	if note != "" {
+		clay.TextDynamic(note, ui.text_config(.Text, colors.text_dim))
+		lines -= 1
+	}
 	total := len(source.lines)
 	first := 1 + first_visible_index(current - 1, lines, total)
 	// The panel clips, and in Clay a clipping element lets its children be

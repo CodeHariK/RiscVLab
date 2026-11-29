@@ -18,7 +18,7 @@ How it works: satp's MODE picks one of two ways to see memory:
 | `ld a0, 0(a1)` with a1 = 0x80001000 | reads RAM at 0x80001000 | reads wherever the table maps 0x80001000 |
 | protection | none: any code reaches any memory | each page says who may read, write or run it |
 | cost | nothing | a page walk (3 memory reads) per access, unless a TLB remembers it |
-Machine mode ignores satp: it always uses physical addresses.
+Machine mode ignores satp: it uses physical addresses. (One exception: with mstatus.MPRV set, its loads and stores are translated as if it were in MPP's mode; see mstatus.)
 
 Paging can't be on from reset. Page tables are data in RAM, and some code has to write them first, using physical addresses. So the hart resets with satp = 0, and a boot goes:
 ```
@@ -40,7 +40,7 @@ For: an OS, once it runs:
 - scattered physical pages look like one block to the program.
 - tricks: an unmapped guard page below the stack (an overflow faults instead of overwriting memory), memory given only when first touched, pages shared copy-on-write after fork.
 
-Emulator: Bare and Sv39 (see satp). paging_on (core/paging.odin) decides for each access: satp in Sv39 and the hart below machine mode. With paging on, every fetch, load, store and atomic goes through the page walk (sv39). The Memory tab shows both addresses: "loads 8 bytes from 0x40001000 (virtual; physical 0x80001000)". What it costs: see tlb.
+Emulator: Bare and Sv39 (see satp). fetch_paging_on and data_paging_on (core/paging.odin) decide for each access: satp in Sv39 and the hart below machine mode, or, for loads and stores, machine mode with MPRV. With paging on, every fetch, load, store and atomic goes through the page walk (sv39). The Memory tab shows both addresses: "loads 8 bytes from 0x40001000 (virtual; physical 0x80001000)". What it costs: see tlb.
 
 Related: sv39, pte, satp, sfence.vma, Instruction_Page_Fault, tlb, mstatus, memory-map, privilege
 
@@ -147,7 +147,7 @@ How it works: writing a mode the hart doesn't have is ignored whole (WARL). Soft
 
 For: the kernel switches page tables by writing satp, e.g. on every switch to another process.
 
-Emulator: Bare and Sv39 (core/csr.odin): a write with MODE = 0 or 8 is kept, any other is ignored. ASID is stored but not used (there is no TLB to tag; see tlb). With Sv39, every fetch, load, store and atomic in supervisor or user mode is translated (paging_on, core/paging.odin); machine mode always uses physical addresses. The CSRs tab shows the mode and the root table: "Sv39, root table at 0x80002000".
+Emulator: Bare and Sv39 (core/csr.odin): a write with MODE = 0 or 8 is kept, any other is ignored. ASID is stored but not used (there is no TLB to tag; see tlb). With Sv39, every fetch, load, store and atomic in supervisor or user mode is translated (core/paging.odin); machine mode uses physical addresses, except for its loads and stores with mstatus.MPRV. The CSRs tab shows the mode and the root table: "Sv39, root table at 0x80002000".
 
 Related: paging, sv39, sfence.vma, tlb, csr-addresses, privilege
 
@@ -219,7 +219,7 @@ For: speed. Real cores have one, often two levels, with separate ones for fetche
 Emulator: no TLB yet. What paging costs here, on a 500M-step loop:
 | Case | Cost |
 |---|---|
-| Bare mode (the lessons, riscv-tests) | about 7% slower than before paging: about 3% for the paging_on check on every step, the rest because cpu_step now holds a call to fetch_address_paged, even though it never runs |
+| Bare mode (the lessons, riscv-tests) | about 7% slower than before paging: about 3% for the fetch_paging_on check on every step, the rest because cpu_step now holds a call to fetch_address_paged, even though it never runs |
 | paging on (xv6) | every fetch, load and store walks 3 levels; not measured yet |
 A TLB would cut the second, not the first: the check stays.
 

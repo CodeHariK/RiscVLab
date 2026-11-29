@@ -157,7 +157,7 @@ cpu_step :: proc(cpu: ^Cpu, bus: ^Bus) -> Step_Result {
 	// Fetch current instruction at cpu.pc: a virtual address with paging
 	// on (paging.odin), so the page walk says where it really is.
 	fetch_address := cpu.pc
-	if paging_on(cpu) {
+	if fetch_paging_on(cpu) {
 		physical, fault, ok := fetch_address_paged(cpu, bus)
 		if !ok {
 			return trap_make(fault, cpu.pc)

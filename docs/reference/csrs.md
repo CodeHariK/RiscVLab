@@ -124,8 +124,8 @@ Does: the hart's global state: whether interrupts are on, and what to restore wh
 
 Fields: one 64-bit register made of small fields; these are the ones this emulator has (the rest read 0):
 ```
-  bit:    63..36 | 35 34 | 33 32 | 31..23 | 22  | 21 | 20  | 19  | 18  | 17..13 | 12 11 | 10 9 |  8  |  7   | 6 |  5   | 4 |  3  | 2 |  1  | 0
-  field:   (0)   |  SXL  |  UXL  |  (0)   | TSR | 0  | TVM | MXR | SUM |  (0)   |  MPP  | (0)  | SPP | MPIE | 0 | SPIE | 0 | MIE | 0 | SIE | 0
+  bit:    63..36 | 35 34 | 33 32 | 31..23 | 22  | 21 | 20  | 19  | 18  |  17  | 16..13 | 12 11 | 10 9 |  8  |  7   | 6 |  5   | 4 |  3  | 2 |  1  | 0
+  field:   (0)   |  SXL  |  UXL  |  (0)   | TSR | 0  | TVM | MXR | SUM | MPRV |  (0)   |  MPP  | (0)  | SPP | MPIE | 0 | SPIE | 0 | MIE | 0 | SIE | 0
 
   low 16 bits of mstatus = 0x1880 = binary 0001 1000 1000 0000
                                               ^ ^    ^
@@ -135,6 +135,7 @@ Fields: one 64-bit register made of small fields; these are the ones this emulat
 - MPIE (bit 7): MIE as it was before the last trap. `mret` copies it back into MIE.
 - MPP (bits 12..11): where the next `mret` goes, which is the level the last trap came from: 0b00 user, 0b01 supervisor, 0b11 machine (0b10 is reserved). It is a return slot, not the level the hart runs at: writing it changes nothing until `mret` (see privilege).
 - SIE (bit 1), SPIE (bit 5), SPP (bit 8): supervisor mode's copies of MIE, MPIE and MPP, for traps into supervisor mode. SPP is one bit (0 user, 1 supervisor): a trap into supervisor mode never comes from machine mode. Supervisor mode reaches them through sstatus.
+- MPRV (bit 17), "modify privilege": while set, machine mode's loads and stores (not its fetches) are translated and checked as if the hart were in MPP's mode. Firmware uses it to read a buffer at a kernel's or a process's virtual address without leaving machine mode (OpenSBI does, to emulate a misaligned access a kernel made). `mret` and `sret` clear it when they go below machine mode. Machine mode only; sstatus doesn't show it.
 - SUM (bit 18), "supervisor user memory": while set, supervisor mode may load and store in user pages (page-table entries with U = 1). Off, it may not, so a kernel bug can't quietly read or scribble on a process's memory; the kernel turns it on just around copying to and from a process. It never lets supervisor mode run user code.
 - MXR (bit 19), "make executable readable": while set, loads may read pages marked execute-only.
 - TVM (bit 20), "trap virtual memory": while set, `satp` and `sfence.vma` are illegal in supervisor mode, so machine mode (a hypervisor) handles page-table changes. Machine mode only; sstatus doesn't show it.
@@ -151,7 +152,7 @@ Why mret restores it, instead of the handler doing `csrsi mstatus, 8` (MIE = 1) 
 
 For: turning interrupts on and off (`csrsi mstatus, 0x8` / `csrci mstatus, 0x8`), and choosing which mode `mret` enters: an OS sets MPP to user mode, then `mret`s into a user program.
 
-Emulator: all three modes exist, so MPP holds 0b11 (machine), 0b01 (supervisor) or 0b00 (user); writing the reserved 0b10 leaves it as it was (WARL). After `mret`, MPP = 0b00, the least privileged mode. mstatus starts as 0xa00001800 (MPP = machine, UXL = SXL = 2; MSTATUS_RESET, core/privilege.odin). SIE, SPIE and SPP are written by traps delegated to supervisor mode (medeleg) and read back by `sret`. TVM makes `satp` and `sfence.vma` illegal in supervisor mode; SUM and MXR are checked by the page walk (translate, core/paging.odin).
+Emulator: all three modes exist, so MPP holds 0b11 (machine), 0b01 (supervisor) or 0b00 (user); writing the reserved 0b10 leaves it as it was (WARL). After `mret`, MPP = 0b00, the least privileged mode. mstatus starts as 0xa00001800 (MPP = machine, UXL = SXL = 2; MSTATUS_RESET, core/privilege.odin). SIE, SPIE and SPP are written by traps delegated to supervisor mode (medeleg) and read back by `sret`. TVM makes `satp` and `sfence.vma` illegal in supervisor mode; SUM and MXR are checked by the page walk (translate, core/paging.odin). MPRV works as above (access_privilege, core/paging.odin): with MPP = user or supervisor, machine mode's loads and stores page-fault just as that mode's would; with MPP = machine it changes nothing. riscv-tests' dirty test uses it. The CSRs tab shows "MPRV=1" while it is on.
 
 Watch out: MIE only affects interrupts (the CLINT's timer, lesson 21); exceptions from instructions happen whatever MIE says.
 

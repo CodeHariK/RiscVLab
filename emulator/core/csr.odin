@@ -97,11 +97,10 @@ CSR_TIME :: 0xC01
 CSR_INSTRET :: 0xC02
 
 // mstatus, the machine status register: one 64-bit CSR made of small
-// fields. The ones this hart has so far (the rest read 0; paging adds
-// SUM and MXR later):
+// fields. The ones this hart has (the rest read 0):
 //
-//   bit:   63..36 | 35 34 | 33 32 | 31..23 | 22  | 21 | 20  | 19  | 18  | 17..13 | 12 11 | 10 9 | 8   | 7    | 6 | 5    | 4 | 3   | 2 | 1   | 0
-//   field:  (0)   |  SXL  |  UXL  |  (0)   | TSR | 0  | TVM | MXR | SUM |  (0)   |  MPP  | (0)  | SPP | MPIE | 0 | SPIE | 0 | MIE | 0 | SIE | 0
+//   bit:   63..36 | 35 34 | 33 32 | 31..23 | 22  | 21 | 20  | 19  | 18  | 17   | 16..13 | 12 11 | 10 9 | 8   | 7    | 6 | 5    | 4 | 3   | 2 | 1   | 0
+//   field:  (0)   |  SXL  |  UXL  |  (0)   | TSR | 0  | TVM | MXR | SUM | MPRV |  (0)   |  MPP  | (0)  | SPP | MPIE | 0 | SPIE | 0 | MIE | 0 | SIE | 0
 //
 //   MIE   machine interrupts on (only matters in machine mode)
 //   MPIE  what MIE was before the last trap (MRET puts it back)
@@ -116,6 +115,12 @@ CSR_INSTRET :: 0xC02
 //         user pages (PTE U = 1); off, it may not, so a kernel bug can't
 //         quietly use a process's memory. Never lets it run user code.
 //   MXR   "make executable readable": loads may read execute-only pages.
+//   MPRV  "modify privilege": machine mode's loads and stores (not its
+//         fetches) are translated and checked as if the hart were in
+//         MPP's mode, so firmware can use a kernel's or a process's
+//         addresses without leaving machine mode (access_privilege,
+//         paging.odin). MRET and SRET clear it when they go below
+//         machine mode.
 //   TVM   "trap virtual memory": satp and SFENCE.VMA are illegal in
 //         supervisor mode, so machine mode handles page-table changes.
 //         Machine mode only, like TSR.
@@ -130,6 +135,7 @@ MSTATUS_MIE :: u64(1) << 3
 MSTATUS_SPIE :: u64(1) << 5
 MSTATUS_MPIE :: u64(1) << 7
 MSTATUS_SPP :: u64(1) << 8
+MSTATUS_MPRV :: u64(1) << 17
 MSTATUS_SUM :: u64(1) << 18
 MSTATUS_MXR :: u64(1) << 19
 MSTATUS_TVM :: u64(1) << 20
@@ -468,7 +474,7 @@ csr_write :: proc(cpu: ^Cpu, address: u32, value: u64) -> (ok: bool) {
 			mpp = mstatus_mpp(csr.mstatus)
 		}
 		// UXL and SXL can't be written: they stay 2 (64-bit).
-		csr.mstatus = mstatus_with_mpp(value & (MSTATUS_MIE | MSTATUS_MPIE | MSTATUS_TVM | MSTATUS_TSR | SSTATUS_MASK), mpp) | MSTATUS_XL_64
+		csr.mstatus = mstatus_with_mpp(value & (MSTATUS_MIE | MSTATUS_MPIE | MSTATUS_MPRV | MSTATUS_TVM | MSTATUS_TSR | SSTATUS_MASK), mpp) | MSTATUS_XL_64
 	case CSR_SSTATUS:
 		// Only the supervisor fields change; the machine ones stay.
 		csr.mstatus = (csr.mstatus &~ SSTATUS_MASK) | (value & SSTATUS_MASK)

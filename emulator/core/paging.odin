@@ -41,18 +41,38 @@ exec_sfence_vma :: proc(cpu: ^Cpu, instruction: u32) -> Step_Result {
 	return nil
 }
 
-// True when this hart's addresses go through the page table right now:
-// below machine mode, with satp in Sv39 mode. Checked on every fetch, load
-// and store, so it is two compares.
-paging_on :: #force_inline proc(cpu: ^Cpu) -> bool {
+// True when this hart's fetches go through the page table right now:
+// below machine mode, with satp in Sv39 mode. Checked on every fetch, so
+// it is two compares.
+fetch_paging_on :: #force_inline proc(cpu: ^Cpu) -> bool {
 	return cpu.csr.satp & SATP_MODE == SATP_MODE_SV39 && cpu.privilege != .Machine
+}
+
+// The same for loads and stores (and atomics), which machine mode can
+// also send through the page table, with mstatus.MPRV. In Bare mode the
+// first compare already says no, so MPRV costs nothing there.
+data_paging_on :: #force_inline proc(cpu: ^Cpu) -> bool {
+	return cpu.csr.satp & SATP_MODE == SATP_MODE_SV39 && (cpu.privilege != .Machine || cpu.csr.mstatus & MSTATUS_MPRV != 0)
+}
+
+// The privilege level an access is translated and checked with: the
+// hart's own, except for machine mode's loads and stores with
+// mstatus.MPRV set: those use MPP's level, as if the hart were there
+// (firmware reading a buffer at a kernel's or a process's address).
+// Fetches always use the hart's own level. With MPP = machine, MPRV
+// changes nothing.
+access_privilege :: #force_inline proc(cpu: ^Cpu, access: Access_Kind) -> Privilege {
+	if access != .Fetch && cpu.privilege == .Machine && cpu.csr.mstatus & MSTATUS_MPRV != 0 {
+		return mstatus_mpp(cpu.csr.mstatus)
+	}
+	return cpu.privilege
 }
 
 // The physical address a load or store (or atomic) of `size` bytes at
 // `virtual` uses: `virtual` itself without paging; otherwise the page
 // walk's answer, or the trap (mtval / stval = the virtual address).
 data_address :: #force_inline proc(cpu: ^Cpu, bus: ^Bus, virtual: u64, size: u64, access: Access_Kind) -> (physical: u64, trap: Step_Result) {
-	if !paging_on(cpu) {
+	if !data_paging_on(cpu) {
 		return virtual, nil
 	}
 	return data_address_paged(cpu, bus, virtual, size, access)
@@ -76,6 +96,9 @@ fetch_address_paged :: #force_no_inline proc(cpu: ^Cpu, bus: ^Bus) -> (physical:
 // it misaligned instead, which this one does. xv6 never does it.
 @(private = "file")
 data_address_paged :: #force_no_inline proc(cpu: ^Cpu, bus: ^Bus, virtual: u64, size: u64, access: Access_Kind) -> (physical: u64, trap: Step_Result) {
+	if access_privilege(cpu, access) == .Machine {
+		return virtual, nil // MPRV with MPP = machine: no translation after all
+	}
 	if virtual & 0xFFF + size > 4096 {
 		return 0, trap_make(.Load_Address_Misaligned if access == .Load else .Store_Address_Misaligned, virtual)
 	}
@@ -185,14 +208,16 @@ Translation :: struct {
 	level:       int, // where the walk stopped: 0 a 4 KiB page, 1 a 2 MiB one, 2 a 1 GiB one
 }
 
-// Translates `virtual` for an access of kind `access` by the hart's
-// current privilege level. ok = false: the access faults, with `fault`:
-// a page fault, or an access fault if a page-table entry isn't in RAM.
+// Translates `virtual` for an access of kind `access` at the level it
+// is checked with (access_privilege: the hart's own, or MPP's with
+// MPRV). ok = false: the access faults, with `fault`: a page fault, or
+// an access fault if a page-table entry isn't in RAM.
 // Reads the page table, changes nothing: the step's own accesses then
 // set A and D (pte_mark), the debugger's peeks don't.
 translate :: proc(cpu: ^Cpu, bus: ^Bus, virtual: u64, access: Access_Kind) -> (translation: Translation, fault: Trap_Cause, ok: bool) {
 	satp := cpu.csr.satp
-	if satp & SATP_MODE != SATP_MODE_SV39 || cpu.privilege == .Machine {
+	privilege := access_privilege(cpu, access)
+	if satp & SATP_MODE != SATP_MODE_SV39 || privilege == .Machine {
 		return {physical = virtual}, {}, true // no translation
 	}
 	page_fault := page_fault_cause(access)
@@ -225,7 +250,7 @@ translate :: proc(cpu: ^Cpu, bus: ^Bus, virtual: u64, access: Access_Kind) -> (t
 			continue
 		}
 		// A page (a leaf). May this access, at this level, use it?
-		if !pte_allows(cpu, pte, access) {
+		if !pte_allows(cpu, privilege, pte, access) {
 			return {}, page_fault, false
 		}
 		// A superpage (level 1 or 2) must start on its own size: the low
@@ -241,16 +266,17 @@ translate :: proc(cpu: ^Cpu, bus: ^Bus, virtual: u64, access: Access_Kind) -> (t
 	unreachable() // level 0 always returns
 }
 
-// A page's permissions against the access and the hart's level:
+// A page's permissions against the access and the level it is checked at
+// (access_privilege):
 //
 //   user mode         the page must have U
 //   supervisor mode   a U page only with mstatus.SUM, and never to run
 //   fetch / load / store   X / R (or X with mstatus.MXR) / W
 @(private = "file")
-pte_allows :: proc(cpu: ^Cpu, pte: u64, access: Access_Kind) -> bool {
+pte_allows :: proc(cpu: ^Cpu, privilege: Privilege, pte: u64, access: Access_Kind) -> bool {
 	status := cpu.csr.mstatus
 	user_page := pte & PTE_U != 0
-	switch cpu.privilege {
+	switch privilege {
 	case .User:
 		if !user_page {
 			return false

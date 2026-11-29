@@ -11,33 +11,34 @@
 #
 # The tests are assembly with C preprocessor macros (.S). Instead of a full
 # RISC-V GCC, this uses the host's C preprocessor (clang on macOS) and the
-# RISC-V binutils. GCC would define __riscv_xlen itself; here it is given.
+# RISC-V binutils. GCC would define __riscv and __riscv_xlen itself; here
+# they are given (encoding.h keeps the page constants, RISCV_PGSHIFT and
+# friends, behind __riscv).
 # (PREPROCESS, not CPP: make predefines CPP, so `CPP ?=` would be ignored.)
 
 SRC     := src
 BUILD   := build
 CROSS   ?= riscv64-elf-
 PREPROCESS ?= clang -E -P -x assembler-with-cpp
-DEFINES := -D__riscv_xlen=64
+DEFINES := -D__riscv -D__riscv_xlen=64
 INCLUDE := -I$(SRC)/env/p -I$(SRC)/env -I$(SRC)/isa/macros/scalar
 ARCH    := -march=rv64ima_zicsr_zifencei -mabi=lp64
 LINK    := $(SRC)/env/p/link.ld
 
 # The suites' own lists of tests (rv64ui_sc_tests, rv64um_sc_tests).
 # rv64mi / rv64si: machine and supervisor mode (CSRs, traps, delegation).
-# Two rv64si tests need paging (Sv39) and its constants to even build:
-# they join when paging does (PAGING_TESTS).
+# Two rv64si tests use paging (Sv39): dirty (which also uses
+# mstatus.MPRV) and icache-alias.
 -include $(SRC)/isa/rv64ui/Makefrag
 -include $(SRC)/isa/rv64um/Makefrag
 -include $(SRC)/isa/rv64ua/Makefrag
 -include $(SRC)/isa/rv64mi/Makefrag
 -include $(SRC)/isa/rv64si/Makefrag
-PAGING_TESTS := dirty icache-alias
 TESTS := $(addprefix $(BUILD)/rv64ui-p-,$(rv64ui_sc_tests)) \
          $(addprefix $(BUILD)/rv64um-p-,$(rv64um_sc_tests)) \
          $(addprefix $(BUILD)/rv64ua-p-,$(rv64ua_sc_tests)) \
          $(addprefix $(BUILD)/rv64mi-p-,$(rv64mi_sc_tests)) \
-         $(addprefix $(BUILD)/rv64si-p-,$(filter-out $(PAGING_TESTS),$(rv64si_sc_tests)))
+         $(addprefix $(BUILD)/rv64si-p-,$(rv64si_sc_tests))
 LINES := $(addsuffix .lines,$(TESTS))
 
 .PHONY: all clean check-source

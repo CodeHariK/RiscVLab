@@ -36,7 +36,7 @@ and, where it teaches something new, a lesson.
       interrupt, 27 the supervisor timer)
 - [x] rv64mi / rv64si tests (UXL / SXL, TSR, satp in Bare mode, the PMP
       CSRs without checks; breakpoint skipped: debug triggers; dirty and
-      icache-alias wait for paging)
+      icache-alias run with paging)
 - [ ] Time: wfi jumps the clock to the next alarm; a host clock for running
       xv6's shell from rvemu
 - [ ] UART output is kept whole (undo puts back its length); a long xv6

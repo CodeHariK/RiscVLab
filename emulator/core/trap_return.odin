@@ -13,6 +13,8 @@ package rv
 //   3. MIE = MPIE (interrupts back to how they were), then MPIE = 1
 //   4. MPP = the least-privileged mode this hart supports (user), so a
 //      stale MPP can't be reused by a later MRET
+//   5. MPRV = 0 if it went below machine mode: MPRV is machine mode's
+//      setting, and lower modes mustn't be left with it
 //
 // Only machine mode may execute MRET; anywhere else it is illegal.
 
@@ -44,6 +46,9 @@ exec_mret :: proc(cpu: ^Cpu, instruction: u32) -> Step_Result {
 	}
 	csr.mstatus |= MSTATUS_MPIE // MPIE = 1: the saved slot is emptied to "on"
 	csr.mstatus = mstatus_with_mpp(csr.mstatus, LEAST_PRIVILEGED_MODE) // MPP = user: a second mret can't go back up
+	if cpu.privilege != .Machine {
+		csr.mstatus &= ~MSTATUS_MPRV // MPRV = 0: only machine mode uses it
+	}
 
 	return nil
 }
@@ -57,6 +62,7 @@ exec_mret :: proc(cpu: ^Cpu, instruction: u32) -> Step_Result {
 //      SPIE = 1
 //   4. SPP = the least privileged mode (user), so a stale SPP can't be
 //      reused by a later SRET
+//   5. MPRV = 0 (it always goes below machine mode)
 //
 // Supervisor and machine mode may execute SRET; user mode may not. And
 // supervisor mode may not while mstatus.TSR ("trap SRET") is set: then
@@ -91,6 +97,7 @@ exec_sret :: proc(cpu: ^Cpu, instruction: u32) -> Step_Result {
 	}
 	csr.mstatus |= MSTATUS_SPIE // SPIE = 1: the saved slot is emptied to "on"
 	csr.mstatus = mstatus_with_spp(csr.mstatus, LEAST_PRIVILEGED_MODE) // SPP = user: a second sret can't go back up
+	csr.mstatus &= ~MSTATUS_MPRV // MPRV = 0: sret always goes below machine mode
 
 	return nil
 }

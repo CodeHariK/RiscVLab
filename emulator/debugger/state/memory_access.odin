@@ -46,10 +46,11 @@ next_memory_access :: proc(session: ^Session) -> Memory_Access {
 	case:
 		return {}
 	}
-	// With paging on, that is a virtual address: walk the page table (it
-	// only reads) to find the physical one. If the walk faults, the step
-	// will too: keep the virtual address to show.
-	if rv.paging_on(cpu) {
+	// With paging on (or machine mode with mstatus.MPRV), that is a
+	// virtual address: walk the page table (it only reads) to find the
+	// physical one. If the walk faults, the step will too: keep the
+	// virtual address to show.
+	if rv.data_paging_on(cpu) && rv.access_privilege(cpu, .Load) != .Machine {
 		kind := rv.Access_Kind.Load if access.kind == .Load else .Store
 		if translation, _, translated := rv.translate(cpu, &session.machine.bus, access.address, kind); translated {
 			access.virtual = access.address

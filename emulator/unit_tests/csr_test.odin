@@ -51,17 +51,17 @@ misa_reports_rv64i_and_ignores_writes :: proc(t: ^testing.T) {
 mstatus_keeps_only_implemented_fields :: proc(t: ^testing.T) {
 	cpu: rv.Cpu
 	// Write all ones: only the fields this hart has stick (MIE, MPIE,
-	// MPP = 11, TVM, TSR, and the supervisor ones SIE, SPIE, SPP, SUM,
-	// MXR), plus UXL and SXL, which always read 2 (64-bit); every other
-	// bit reads 0.
+	// MPP = 11, MPRV, TVM, TSR, and the supervisor ones SIE, SPIE, SPP,
+	// SUM, MXR), plus UXL and SXL, which always read 2 (64-bit); every
+	// other bit reads 0.
 	testing.expect(t, rv.csr_write(&cpu, rv.CSR_MSTATUS, ~u64(0)))
 	value, _ := rv.csr_read(&cpu, rv.CSR_MSTATUS)
-	testing.expect_value(t, value, rv.MSTATUS_MIE | rv.MSTATUS_MPIE | rv.MSTATUS_MPP | rv.MSTATUS_TVM | rv.MSTATUS_TSR | rv.SSTATUS_MASK | rv.MSTATUS_XL_64)
-	// sstatus shows SUM and MXR (the kernel's own switches), not TVM or
-	// TSR: those are machine mode's settings.
+	testing.expect_value(t, value, rv.MSTATUS_MIE | rv.MSTATUS_MPIE | rv.MSTATUS_MPP | rv.MSTATUS_MPRV | rv.MSTATUS_TVM | rv.MSTATUS_TSR | rv.SSTATUS_MASK | rv.MSTATUS_XL_64)
+	// sstatus shows SUM and MXR (the kernel's own switches), not MPRV,
+	// TVM or TSR: those are machine mode's settings.
 	sstatus, _ := rv.csr_read(&cpu, rv.CSR_SSTATUS)
 	testing.expect_value(t, sstatus & (rv.MSTATUS_SUM | rv.MSTATUS_MXR), rv.MSTATUS_SUM | rv.MSTATUS_MXR)
-	testing.expect_value(t, sstatus & (rv.MSTATUS_TVM | rv.MSTATUS_TSR), 0)
+	testing.expect_value(t, sstatus & (rv.MSTATUS_MPRV | rv.MSTATUS_TVM | rv.MSTATUS_TSR), 0)
 
 	// Write 0: UXL and SXL can't be written either way, so they stay 2.
 	testing.expect(t, rv.csr_write(&cpu, rv.CSR_MSTATUS, 0))

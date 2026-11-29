@@ -443,7 +443,7 @@ writing_satp_turns_paging_on_for_the_next_fetch :: proc(t: ^testing.T) {
 	machine.cpu.csr.mtvec = rv.RAM_BASE + 0x800
 
 	rv.machine_step(&machine) // csrw satp: paging is on
-	testing.expect(t, rv.paging_on(&machine.cpu))
+	testing.expect(t, rv.fetch_paging_on(&machine.cpu))
 	testing.expect(t, rv.machine_step(&machine) == nil) // fetched through the identity map
 	testing.expect_value(t, machine.cpu.regs[10], 7)
 
@@ -572,3 +572,94 @@ undo_clears_a_when_the_load_after_the_fetch_faults :: proc(t: ^testing.T) {
 	testing.expect(t, rv.machine_step_back(&machine))
 	testing.expect_value(t, entry_at(&machine, CODE_ENTRY), code_before)
 }
+
+// ------------------------------------------------------------ mstatus.MPRV
+
+// user_program's tables, with the hart in machine mode running the code
+// at its physical address, and mstatus = `mstatus`.
+@(private = "file")
+machine_mode_program :: proc(mstatus: u64, code: ..u32) -> rv.Machine {
+	machine := user_program(..code)
+	machine.cpu.privilege = .Machine
+	machine.cpu.pc = CODE_PAGE // fetches are never translated in machine mode
+	machine.cpu.csr.mstatus = mstatus
+	return machine
+}
+
+@(test)
+mprv_makes_machine_loads_use_mpp_s_page_table :: proc(t: ^testing.T) {
+	// MPRV = 1, MPP = user: machine mode's load uses the user's view, so
+	// virtual 0x2008 reads physical 0x80021008.
+	machine := machine_mode_program(rv.MSTATUS_MPRV | rv.mstatus_with_mpp(0, .User), LD_A0_0_A1)
+	defer rv.machine_destroy(&machine)
+	rv.machine_store(&machine, DATA_PAGE + 8, 8, 0x1234)
+	machine.cpu.regs[11] = 0x2008 // a1
+
+	testing.expect(t, rv.machine_step(&machine) == nil)
+	testing.expect_value(t, machine.cpu.regs[10], 0x1234) // a0
+	testing.expect_value(t, machine.cpu.privilege, rv.Privilege.Machine) // never left machine mode
+}
+
+@(test)
+mprv_page_faults_like_the_mode_it_borrows :: proc(t: ^testing.T) {
+	// Nothing at virtual 0x3000: a page fault, with the virtual address.
+	machine := machine_mode_program(rv.MSTATUS_MPRV | rv.mstatus_with_mpp(0, .User), SD_A0_0_A2)
+	defer rv.machine_destroy(&machine)
+	machine.cpu.regs[12] = 0x3000 // a2
+
+	testing.expect(t, rv.machine_step(&machine) == nil) // into the machine-mode handler
+	testing.expect_value(t, machine.cpu.csr.mcause, u64(rv.Trap_Cause.Store_Page_Fault))
+	testing.expect_value(t, machine.cpu.csr.mtval, 0x3000)
+
+	// MPP = supervisor and SUM = 0: the user data page is off limits too.
+	machine2 := machine_mode_program(rv.MSTATUS_MPRV | rv.mstatus_with_mpp(0, .Supervisor), LD_A0_0_A1)
+	defer rv.machine_destroy(&machine2)
+	machine2.cpu.regs[11] = 0x2008 // a1
+	testing.expect(t, rv.machine_step(&machine2) == nil)
+	testing.expect_value(t, machine2.cpu.csr.mcause, u64(rv.Trap_Cause.Load_Page_Fault))
+}
+
+@(test)
+mprv_changes_nothing_with_mpp_machine_or_mprv_off :: proc(t: ^testing.T) {
+	// MPP = machine: addresses stay physical, even with MPRV on.
+	machine := machine_mode_program(rv.MSTATUS_MPRV | rv.mstatus_with_mpp(0, .Machine), LD_A0_0_A1)
+	defer rv.machine_destroy(&machine)
+	rv.machine_store(&machine, DATA_PAGE + 8, 8, 0x77)
+	machine.cpu.regs[11] = DATA_PAGE + 8 // a1: a physical address
+	testing.expect(t, rv.machine_step(&machine) == nil)
+	testing.expect_value(t, machine.cpu.regs[10], 0x77)
+
+	// MPRV off: 0x2008 is a physical address with no RAM: an access fault.
+	machine2 := machine_mode_program(rv.mstatus_with_mpp(0, .User), LD_A0_0_A1)
+	defer rv.machine_destroy(&machine2)
+	machine2.cpu.regs[11] = 0x2008 // a1
+	testing.expect(t, rv.machine_step(&machine2) == nil)
+	testing.expect_value(t, machine2.cpu.csr.mcause, u64(rv.Trap_Cause.Load_Access_Fault))
+}
+
+@(test)
+mret_and_sret_clear_mprv_when_leaving_machine_mode :: proc(t: ^testing.T) {
+	MRET :: u32(0x3020_0073)
+	SRET :: u32(0x1020_0073)
+	// mret to user mode: MPRV goes.
+	machine := machine_running(.Machine, MRET)
+	defer rv.machine_destroy(&machine)
+	machine.cpu.csr.mstatus = rv.MSTATUS_MPRV | rv.mstatus_with_mpp(0, .User)
+	testing.expect(t, rv.machine_step(&machine) == nil)
+	testing.expect_value(t, machine.cpu.csr.mstatus & rv.MSTATUS_MPRV, 0)
+
+	// mret that stays in machine mode (MPP = machine): MPRV stays.
+	machine2 := machine_running(.Machine, MRET)
+	defer rv.machine_destroy(&machine2)
+	machine2.cpu.csr.mstatus = rv.MSTATUS_MPRV | rv.mstatus_with_mpp(0, .Machine)
+	testing.expect(t, rv.machine_step(&machine2) == nil)
+	testing.expect(t, machine2.cpu.csr.mstatus & rv.MSTATUS_MPRV != 0)
+
+	// sret always goes below machine mode: MPRV goes.
+	machine3 := machine_running(.Machine, SRET)
+	defer rv.machine_destroy(&machine3)
+	machine3.cpu.csr.mstatus = rv.MSTATUS_MPRV
+	testing.expect(t, rv.machine_step(&machine3) == nil)
+	testing.expect_value(t, machine3.cpu.csr.mstatus & rv.MSTATUS_MPRV, 0)
+}
+

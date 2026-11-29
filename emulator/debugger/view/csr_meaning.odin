@@ -305,7 +305,8 @@ pmp_entry_text :: proc(value: u64) -> string {
 @(private = "file")
 set_flags_text :: proc(value: u64) -> string {
 	return fmt.tprintf(
-		"%s%s%s%s",
+		"%s%s%s%s%s",
+		"  MPRV=1" if value & rv.MSTATUS_MPRV != 0 else "",
 		"  SUM=1" if value & rv.MSTATUS_SUM != 0 else "",
 		"  MXR=1" if value & rv.MSTATUS_MXR != 0 else "",
 		"  TVM=1" if value & rv.MSTATUS_TVM != 0 else "",

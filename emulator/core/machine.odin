@@ -301,7 +301,7 @@ machine_peek :: proc(machine: ^Machine, address: u64, size: u64) -> (value: u64,
 // right instruction. No side effects; for the debugger.
 machine_peek_instruction :: proc(machine: ^Machine, pc: u64) -> (instruction: u32, ok: bool) {
 	address := pc
-	if paging_on(&machine.cpu) {
+	if fetch_paging_on(&machine.cpu) {
 		translation, _, translated := translate(&machine.cpu, &machine.bus, pc, .Fetch)
 		if !translated {
 			return 0, false

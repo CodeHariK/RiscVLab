@@ -115,9 +115,42 @@ How it works: memory is cut into 4 KiB pages. In Sv39, a virtual address has 39 
          (512 PTEs)       (512 PTEs)       (512 PTEs)
 ```
 Each page-table entry (PTE) holds a physical page number and flags: V (valid), R, W, X (what the page allows), U (user mode may use it), A and D (accessed, written). An entry with none of R, W, X points to the next level's table; one with any of them is the page itself (at level 1 or 2: a 2 MiB or 1 GiB "superpage"). A missing or forbidden entry raises a page fault.
+```
+  bit:  63..54 | 53..10 | 9..8 | 7 | 6 | 5 | 4 | 3 | 2 | 1 | 0
+        (0)    |  PPN   | RSW  | D | A | G | U | X | W | R | V
+```
+The address an entry points to is its PPN times 4096: `(pte >> 10) << 12`.
+
+### Worked example
+
+The kernel (supervisor mode) loads from virtual address 0x40203234:
+```
+ 0x40203234 = ...0 000000001 000000001 000000011 001000110100
+                   VPN[2]=1  VPN[1]=1  VPN[0]=3  offset=0x234
+```
+The kernel has set up three tables and the page in RAM: the root at 0x80010000 (satp's PPN = 0x80010), level 1 at 0x80011000, level 0 at 0x80012000, the page at 0x80050000. The walk reads one entry per level, at table + VPN * 8:
+| Level | Entry at | Holds | Meaning |
+|---|---|---|---|
+| 2 | 0x80010008 | 0x20004401 | V only (no R W X): the next table, at 0x80011 * 4096 = 0x80011000 |
+| 1 | 0x80011008 | 0x20004801 | V only: the next table, at 0x80012000 |
+| 0 | 0x80012018 | 0x20014007 | V R W: the page, at 0x80050000 |
+Physical address = the page + the offset = 0x80050234.
+
+From user mode the same load faults: that last entry has no U, so the page is the kernel's. With U (0x20014017) it works the same.
+
+What makes it fault instead:
+| Problem | Example |
+|---|---|
+| an entry has V = 0 | nothing mapped there |
+| the page forbids the access | a store without W, a fetch without X, a load without R (or X with MXR) |
+| user mode and no U | a process reading kernel memory |
+| supervisor mode, a U page, SUM = 0 (or any fetch) | the kernel touching user memory without saying so |
+| bits 63..39 aren't copies of bit 38 | outside the 39-bit space |
+| a superpage whose page number isn't aligned to its size | misaligned 2 MiB or 1 GiB page |
+| W without R, reserved bits set, a pointer at level 0 | a broken entry |
 
 For: xv6 gives each process its own page table, maps its kernel into all of them, and switches satp on every process switch.
 
-Emulator: in progress. So far: satp (Bare mode only), mstatus SUM, MXR and TVM, the sfence.vma instruction and the page-fault causes. Next: the page walk, then using it for every fetch, load and store in supervisor and user mode, then the A and D bits.
+Emulator: in progress. So far: satp (Bare mode only), mstatus SUM, MXR and TVM, the sfence.vma instruction, the page-fault causes, and the page walk itself (translate, core/paging.odin), tested on the worked example and each way it can fault (unit_tests/paging_test.odin). Nothing calls it yet. Next: using it for every fetch, load and store in supervisor and user mode, then the A and D bits.
 
 Related: satp, sfence.vma, Instruction_Page_Fault, mstatus, memory-map

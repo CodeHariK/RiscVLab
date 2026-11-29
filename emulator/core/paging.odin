@@ -1,10 +1,11 @@
 package rv
 
 // Virtual memory (Sv39, docs: paging): satp says which page table turns
-// supervisor and user mode's virtual addresses into physical ones. So far
-// only the instruction that goes with it; the page walk, page faults and
-// the A / D bits come next, and satp still holds only Bare mode
-// (csr.odin).
+// supervisor and user mode's virtual addresses into physical ones.
+//
+// So far: the page walk (translate), as a function nothing calls yet,
+// and SFENCE.VMA. Using it for every fetch, load and store, and the A / D
+// bits, come next; until then satp holds only Bare mode (csr.odin).
 
 // SFENCE.VMA rs1, rs2: "the page tables changed, forget what you
 // remembered of them". R-type: funct7 0001001, funct3 000, rd 0, opcode
@@ -36,4 +37,186 @@ exec_sfence_vma :: proc(cpu: ^Cpu, instruction: u32) -> Step_Result {
 		return illegal_instruction(instruction)
 	}
 	return nil
+}
+
+// ------------------------------------------------------------ the page walk
+//
+// Sv39 splits a virtual address into three 9-bit virtual page numbers and
+// a 12-bit offset; each VPN picks one of 512 entries in one level of the
+// page table:
+//
+//   bits:  63..39     | 38..30 | 29..21 | 20..12 | 11..0
+//          copies of  | VPN[2] | VPN[1] | VPN[0] | offset
+//          bit 38
+//
+//   satp.PPN -> level-2 table -> level-1 table -> level-0 table -> page
+//
+// A page-table entry (PTE), 8 bytes:
+//
+//   bits:  63..54 | 53..10 | 9..8 | 7 | 6 | 5 | 4 | 3 | 2 | 1 | 0
+//          (0)    |  PPN   | RSW  | D | A | G | U | X | W | R | V
+//
+//   V  valid           R W X  read / write / run (all 0: points to the
+//   U  user mode's            next table instead of a page)
+//   A  accessed        D  written ("dirty")      G  global   RSW  for software
+//
+// The address an entry points to is PPN * 4096: (pte >> 10) << 12.
+//
+// Worked example (docs: paging, and paging_test.odin): virtual address
+// 0x40203234 is VPN[2] = 1, VPN[1] = 1, VPN[0] = 3, offset 0x234. With
+// the root table at 0x80010000, the walk reads the entries at
+// 0x80010008, 0x80011008 and 0x80012018, and the last one points to the
+// page at 0x80050000: physical address 0x80050234.
+
+PTE_V :: u64(1) << 0
+PTE_R :: u64(1) << 1
+PTE_W :: u64(1) << 2
+PTE_X :: u64(1) << 3
+PTE_U :: u64(1) << 4
+PTE_G :: u64(1) << 5
+PTE_A :: u64(1) << 6
+PTE_D :: u64(1) << 7
+PTE_RESERVED :: ~((u64(1) << 54) - 1) // bits 63..54: for extensions this hart doesn't have
+PPN_MASK :: (u64(1) << 44) - 1 // a physical page number: 44 bits
+
+SATP_MODE_SV39 :: u64(8) << 60
+
+// The page number in a PTE or satp, and the address it means.
+pte_ppn :: #force_inline proc(pte: u64) -> u64 {
+	return (pte >> 10) & PPN_MASK
+}
+
+// What an access is for: each needs its own permission (X, R, W), and
+// faults with its own cause.
+Access_Kind :: enum u8 {
+	Fetch, // an instruction: needs X
+	Load,  // needs R (or X, with mstatus.MXR)
+	Store, // stores and atomics: needs W
+}
+
+// Where a virtual address ended up, and the leaf entry that said so (for
+// the A / D bits, and the debugger). In Bare mode, or in machine mode,
+// physical = virtual and there is no entry (pte_address = 0).
+Translation :: struct {
+	physical:    u64,
+	pte_address: u64,
+	pte:         u64,
+	level:       int, // where the walk stopped: 0 a 4 KiB page, 1 a 2 MiB one, 2 a 1 GiB one
+}
+
+// Translates `virtual` for an access of kind `access` by the hart's
+// current privilege level. ok = false: the access faults, with `fault`:
+// a page fault, or an access fault if a page-table entry isn't in RAM.
+// Reads the page table, changes nothing. (The A and D bits aren't looked
+// at yet.)
+translate :: proc(cpu: ^Cpu, bus: ^Bus, virtual: u64, access: Access_Kind) -> (translation: Translation, fault: Trap_Cause, ok: bool) {
+	satp := cpu.csr.satp
+	if satp & SATP_MODE != SATP_MODE_SV39 || cpu.privilege == .Machine {
+		return {physical = virtual}, {}, true // no translation
+	}
+	page_fault := page_fault_cause(access)
+
+	// Bits 63..39 must all equal bit 38: shift bit 38 to the top, then
+	// back with the sign copied, and nothing may change.
+	if u64(i64(virtual << 25) >> 25) != virtual {
+		return {}, page_fault, false
+	}
+
+	table := (satp & PPN_MASK) << 12 // satp's PPN is bits 43..0: the root table
+	for level := 2; level >= 0; level -= 1 {
+		vpn := (virtual >> (12 + 9 * u64(level))) & 0x1FF
+		pte_address := table + vpn * 8
+		pte, in_ram := pte_read(bus, pte_address)
+		if !in_ram {
+			return {}, access_fault_cause(access), false
+		}
+		// Not valid, W without R (reserved), or reserved bits set.
+		if pte & PTE_V == 0 || pte & (PTE_R | PTE_W) == PTE_W || pte & PTE_RESERVED != 0 {
+			return {}, page_fault, false
+		}
+		if pte & (PTE_R | PTE_X) == 0 {
+			// A pointer to the next level's table. The last level must be
+			// a page; and on a pointer, D, A and U are reserved.
+			if level == 0 || pte & (PTE_D | PTE_A | PTE_U) != 0 {
+				return {}, page_fault, false
+			}
+			table = pte_ppn(pte) << 12
+			continue
+		}
+		// A page (a leaf). May this access, at this level, use it?
+		if !pte_allows(cpu, pte, access) {
+			return {}, page_fault, false
+		}
+		// A superpage (level 1 or 2) must start on its own size: the low
+		// 9 * level bits of its page number must be 0.
+		page_bits := 12 + 9 * u64(level) // 12, 21 or 30
+		if pte_ppn(pte) & ((u64(1) << (page_bits - 12)) - 1) != 0 {
+			return {}, page_fault, false
+		}
+		offset_mask := (u64(1) << page_bits) - 1
+		physical := (pte_ppn(pte) << 12) & ~offset_mask | virtual & offset_mask
+		return {physical = physical, pte_address = pte_address, pte = pte, level = level}, {}, true
+	}
+	unreachable() // level 0 always returns
+}
+
+// A page's permissions against the access and the hart's level:
+//
+//   user mode         the page must have U
+//   supervisor mode   a U page only with mstatus.SUM, and never to run
+//   fetch / load / store   X / R (or X with mstatus.MXR) / W
+@(private = "file")
+pte_allows :: proc(cpu: ^Cpu, pte: u64, access: Access_Kind) -> bool {
+	status := cpu.csr.mstatus
+	user_page := pte & PTE_U != 0
+	switch cpu.privilege {
+	case .User:
+		if !user_page {
+			return false
+		}
+	case .Supervisor:
+		if user_page && (access == .Fetch || status & MSTATUS_SUM == 0) {
+			return false
+		}
+	case .Machine:
+	}
+	switch access {
+	case .Fetch:
+		return pte & PTE_X != 0
+	case .Load:
+		return pte & PTE_R != 0 || (pte & PTE_X != 0 && status & MSTATUS_MXR != 0)
+	case .Store:
+		return pte & PTE_W != 0
+	}
+	return false
+}
+
+// A page-table entry: 8 bytes, which must be in RAM.
+@(private = "file")
+pte_read :: proc(bus: ^Bus, address: u64) -> (pte: u64, ok: bool) {
+	bytes := bus_ram_slice(bus, address, 8) or_return
+	return (^u64)(raw_data(bytes))^, true
+}
+
+page_fault_cause :: proc(access: Access_Kind) -> Trap_Cause {
+	switch access {
+	case .Fetch:
+		return .Instruction_Page_Fault
+	case .Load:
+		return .Load_Page_Fault
+	case .Store:
+	}
+	return .Store_Page_Fault
+}
+
+@(private = "file")
+access_fault_cause :: proc(access: Access_Kind) -> Trap_Cause {
+	switch access {
+	case .Fetch:
+		return .Instruction_Access_Fault
+	case .Load:
+		return .Load_Access_Fault
+	case .Store:
+	}
+	return .Store_Access_Fault
 }

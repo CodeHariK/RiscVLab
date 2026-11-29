@@ -1,19 +1,28 @@
 # Builds the official riscv-tests for the emulator.
 #
 #   ./fetch.sh        once: download the tests into src/
-#   make              build every rv64ui-p, rv64um-p and rv64ua-p test into build/
+#   make              build every test into build/
 #
 # rv64ui = 64-bit user-level integer instructions, rv64um = multiply and
 # divide (the M extension), rv64ua = atomics (the A extension), rv64mi /
-# rv64si = machine / supervisor mode; -p = the "physical" environment: no virtual
-# memory, runs in machine mode. Each test is an
-# ELF that reports through `tohost`: exit code 0 = pass, n = test n failed.
+# rv64si = machine / supervisor mode. Two environments:
 #
-# The tests are assembly with C preprocessor macros (.S). Instead of a full
-# RISC-V GCC, this uses the host's C preprocessor (clang on macOS) and the
+#   -p   "physical": no virtual memory, the test runs in machine mode.
+#   -v   "virtual": the same rv64ui / rv64um / rv64ua tests run in user
+#        mode under a small kernel (env/v/vm.c) that turns on Sv39 and
+#        maps each page only when the test first touches it (a page
+#        fault). When the test ends, it checks A is set on every page
+#        used and D on every page written.
+#
+# Each test is an ELF that reports through `tohost`: exit code 0 = pass,
+# n = test n failed.
+#
+# The -p tests are assembly with C preprocessor macros (.S). They need no
+# C compiler: this uses the host's C preprocessor (clang on macOS) and the
 # RISC-V binutils. GCC would define __riscv and __riscv_xlen itself; here
 # they are given (encoding.h keeps the page constants, RISCV_PGSHIFT and
-# friends, behind __riscv).
+# friends, behind __riscv). The -v kernel is C, so those need RISC-V GCC
+# (brew install riscv64-elf-gcc); without it, only the -p tests build.
 # (PREPROCESS, not CPP: make predefines CPP, so `CPP ?=` would be ignored.)
 
 SRC     := src
@@ -41,9 +50,26 @@ TESTS := $(addprefix $(BUILD)/rv64ui-p-,$(rv64ui_sc_tests)) \
          $(addprefix $(BUILD)/rv64si-p-,$(rv64si_sc_tests))
 LINES := $(addsuffix .lines,$(TESTS))
 
+# The -v tests, if RISC-V GCC is here. Flags as upstream's isa/Makefile,
+# but for this hart: no F, D or C (rv64g would assume them).
+GCC     := $(CROSS)gcc
+V_TESTS := $(if $(shell command -v $(GCC)),$(addprefix $(BUILD)/,$(rv64ui_v_tests) $(rv64um_v_tests) $(rv64ua_v_tests)))
+# -ffreestanding and libc/: Homebrew's GCC has no C library; the kernel
+# needs only a few declarations (libc/string.h) and defines the functions
+# itself (env/v/string.c).
+# F in -march: vm.c holds one FP instruction (fssr) as data, to
+# recognise an FP test on a hart without FP. It never runs, but the
+# assembler must accept it. The kernel is integer code and the ABI is
+# lp64 (no FP registers), so nothing else uses F (the disassembly has no
+# FP instruction; fssr itself is a write to the fcsr CSR). The upstream
+# link.ld puts everything in one segment, hence --no-warn-rwx-segments.
+V_ARCH  := -march=rv64imaf_zicsr_zifencei -mabi=lp64
+V_FLAGS := $(V_ARCH) -static -mcmodel=medany -fvisibility=hidden -nostdlib -nostartfiles -std=gnu99 -O2 -ffreestanding -Ilibc \
+           -Wl,--no-warn-rwx-segments
+
 .PHONY: all clean check-source
 
-all: check-source $(TESTS) $(LINES)
+all: check-source $(TESTS) $(LINES) $(V_TESTS)
 
 check-source:
 	@test -d $(SRC)/env/p || { echo "riscv-tests source missing: run ./fetch.sh first"; exit 1; }
@@ -66,6 +92,27 @@ $(BUILD)/rv64mi-p-%: $(SRC)/isa/rv64mi/%.S
 
 $(BUILD)/rv64si-p-%: $(SRC)/isa/rv64si/%.S
 	$(call build_test,rv64si-$*)
+
+$(BUILD)/rv64ui-v-%: $(SRC)/isa/rv64ui/%.S
+	$(call build_v_test)
+
+$(BUILD)/rv64um-v-%: $(SRC)/isa/rv64um/%.S
+	$(call build_v_test)
+
+$(BUILD)/rv64ua-v-%: $(SRC)/isa/rv64ua/%.S
+	$(call build_v_test)
+
+# A -v test: the kernel (env/v: entry.S, vm.c, string.c) and the test in
+# one ELF. ENTROPY seeds the kernel's choice of physical pages, different
+# for each test, as upstream (which uses md5sum; cksum is everywhere).
+# No .lines map: most of the program is the kernel's C.
+define build_v_test
+	@mkdir -p $(BUILD)
+	$(GCC) $(V_FLAGS) -DENTROPY=0x$(shell printf %s $(@F) | cksum | cut -c 1-7) \
+	  -I$(SRC)/env/v -I$(SRC)/isa/macros/scalar -T$(SRC)/env/v/link.ld \
+	  $(SRC)/env/v/entry.S $(SRC)/env/v/*.c $< -o $@
+	$(CROSS)objdump -d -M no-aliases $@ > $@.dis
+endef
 
 # $(1): a name for the intermediate files, e.g. rv64ui-add.
 define build_test

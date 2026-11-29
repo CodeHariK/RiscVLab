@@ -32,7 +32,7 @@ The kernel's table maps RAM and the devices at their own addresses (an identity 
 Who uses Bare:
 - machine mode, always: firmware (OpenSBI), xv6's start.c.
 - a kernel's first steps, before its page table exists.
-- bare-metal programs: microcontrollers (many have no paging at all), the lessons here, riscv-tests' `-p-` tests.
+- bare-metal programs: microcontrollers (many have no paging at all), the lessons here, riscv-tests' `-p-` tests. (Their `-v-` tests run the same tests in user mode under a small kernel with paging on: see sv39.)
 
 For: an OS, once it runs:
 - isolation: a process reaches only the pages its table maps with U, so it can't touch the kernel or other processes.
@@ -85,7 +85,7 @@ From user mode the same load faults: that last entry has no U, so the page is th
 
 For: why three levels: one flat table for all 2^27 pages would take 1 GiB per process. With levels, a table exists only for the parts of the address space in use, so a small process needs just 3 tables (12 KiB).
 
-Emulator: translate (core/paging.odin) does the walk. It only reads the tables; a table outside RAM is an access fault. Tests: unit_tests/paging_test.odin (the worked example, each fault, superpages, and small programs run in user mode).
+Emulator: translate (core/paging.odin) does the walk. It only reads the tables; a table outside RAM is an access fault. Tests: unit_tests/paging_test.odin (the worked example, each fault, superpages, and small programs run in user mode), and riscv-tests: dirty, icache-alias, and the 86 `-v` tests, which run in user mode under a small kernel (env/v/vm.c) that maps every page on first touch and checks A and D at the end.
 
 Related: paging, pte, satp, Instruction_Page_Fault
 

@@ -14,7 +14,7 @@ make check-build     # release build that records steps -> build/rvemu-check
 make debug           # debug build   -> build/rvemu-debug
 make test            # unit tests, test programs, undo self-test, disassembler diff
 make unit            # unit tests only (unit_tests/)
-make riscv-tests     # the official rv64ui, rv64um and rv64ua tests (run ../tests/riscv-tests/fetch.sh once first)
+make riscv-tests     # the official riscv-tests, -p and -v (run ../tests/riscv-tests/fetch.sh once first; -v needs riscv64-elf-gcc)
 make run PROGRAM=../tests/programs/build/sum.bin ARGS=--trace
 ```
 

@@ -21,7 +21,7 @@ passed=0
 failed=0
 skipped=""
 failures=""
-for test in "$build"/rv64??-p-*; do
+for test in "$build"/rv64??-[pv]-*; do  # -p: physical, -v: under paging
     case "$(basename "$test")" in *.*) continue ;; esac  # skip .dis / .lines files
     name=$(basename "$test")
     reason=$(skip_reason "$name")

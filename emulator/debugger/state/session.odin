@@ -127,7 +127,7 @@ session_next :: proc(session: ^Session) {
 	}
 	access := next_memory_access(session)
 	pc := session.machine.cpu.pc
-	instruction, _ := rv.machine_peek(&session.machine, pc, 4)
+	instruction, _ := rv.machine_peek_instruction(&session.machine, pc)
 	inputs := step_inputs_capture(session, u32(instruction))
 	// Named before the step: a store to LCR can change what offset 0 is.
 	device_register := ""
@@ -215,7 +215,7 @@ session_update_preview :: proc(session: ^Session) {
 	}
 	machine := &session.machine
 	pc := machine.cpu.pc
-	raw, fetched := rv.machine_peek(machine, pc, 4)
+	raw, fetched := rv.machine_peek_instruction(machine, pc)
 	if !fetched {
 		return
 	}

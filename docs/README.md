@@ -24,5 +24,6 @@ mret, step back). GitHub and mermaid.live render them.
 - [Devices](reference/devices.md): memory-mapped I/O, polling, the UART, the CLINT, where time comes from and how the emulator counts it.
 - [ELF files](reference/elf.md): ELF files, segments and sections, symbols, the linker script, raw binaries, `tohost`.
 - [Memory](reference/memory.md): the memory map (where RAM and the devices are), copying and filling memory (memcpy, memset) with loops of loads and stores, and where a program's memory comes from (malloc, sbrk).
+- [Paging (Sv39)](reference/paging.md): virtual memory: Bare mode vs paging and who uses each, the Sv39 address and page walk with a worked example, page-table entries, satp, sfence.vma, page faults, and the TLB and what paging costs.
 - [Terms](reference/terms.md): hart, registers and the ABI, the stack, sign extension, little-endian, WARL and other words the docs use.
 - [Concurrency](reference/concurrency.md): race conditions, locks, and memory ordering (fence, acquire and release), from beginner to advanced.

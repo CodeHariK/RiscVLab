@@ -177,7 +177,7 @@ Elf_Segment :: struct {
 //   0       4     p_type    1 = PT_LOAD: copy into memory
 //   4       4     p_flags   1 = executable, 2 = writable, 4 = readable
 //   8       8     p_offset  where its bytes are in the file
-//   16      8     p_vaddr   its virtual address (not used: no paging yet)
+//   16      8     p_vaddr   its virtual address (not used: the loader runs before any page table exists)
 //   24      8     p_paddr   its physical address: where it goes in RAM
 //   32      8     p_filesz  how many bytes the file has
 //   40      8     p_memsz   how many it takes in memory (the rest is zeros)

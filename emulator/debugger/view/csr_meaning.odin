@@ -121,7 +121,11 @@ csr_meaning :: proc(session: ^state.Session, address: u32, value: u64) -> string
 		return fmt.tprintf("entry 0's address / 4: byte address 0x%x", value << 2)
 	case rv.CSR_SATP:
 		if value & rv.SATP_MODE == 0 {
-			return "Bare: addresses are used as they are (no paging yet)"
+			return "Bare: addresses are used as they are"
+		}
+		if value & rv.SATP_MODE == rv.SATP_MODE_SV39 {
+			// PPN (bits 43..0) is the root table's page number: times 4096 for its address
+			return fmt.tprintf("Sv39, root table at 0x%x", (value & rv.PPN_MASK) << 12)
 		}
 		return fmt.tprintf("mode %d", value >> 60)
 	case rv.CSR_MENVCFG:

@@ -52,6 +52,8 @@ embedded_elf_docs := #load("../../../docs/reference/elf.md", string)
 @(rodata)
 embedded_memory_docs := #load("../../../docs/reference/memory.md", string)
 @(rodata)
+embedded_paging_docs := #load("../../../docs/reference/paging.md", string)
+@(rodata)
 embedded_device_docs := #load("../../../docs/reference/devices.md", string)
 @(rodata)
 embedded_emulator_docs := #load("../../../docs/reference/emulator.md", string)
@@ -71,6 +73,7 @@ Group :: enum {
 	Concurrency,
 	Elf,
 	Memory,
+	Paging,
 	Devices,
 	Terms,
 }
@@ -87,6 +90,7 @@ group_names := [Group]string {
 	.Concurrency         = "Atomics, locks, ordering",
 	.Elf                 = "ELF files",
 	.Memory              = "Memory",
+	.Paging              = "Paging (Sv39)",
 	.Devices             = "Devices",
 	.Terms               = "Terms",
 }
@@ -134,6 +138,7 @@ load :: proc() {
 	add_file(embedded_concurrency_docs, .Concurrency)
 	add_file(embedded_elf_docs, .Elf)
 	add_file(embedded_memory_docs, .Memory)
+	add_file(embedded_paging_docs, .Paging)
 	add_file(embedded_device_docs, .Devices)
 	add_file(embedded_term_docs, .Terms)
 

@@ -53,7 +53,7 @@ tab_memory :: proc(session: ^state.Session) {
 	access := state.next_memory_access(session)
 	changed: state.Memory_Access
 	if record, has_record := session.last_step.?; has_record && record.memory_changed {
-		changed = {.Store, record.memory_address, record.memory_size}
+		changed = {.Store, record.memory_address, record.memory_size, 0}
 	}
 	focus, reason := memory_focus(session, access, changed)
 	wrapped_text(reason, ui.text_config(.Code_Small, colors.text_dim))
@@ -100,11 +100,15 @@ first_row_address :: proc(focus: u64, row_bytes: u64) -> u64 {
 // Where to centre the dump, and a line saying why.
 @(private)
 memory_focus :: proc(session: ^state.Session, access: state.Memory_Access, changed: state.Memory_Access) -> (address: u64, reason: string) {
-	if access.kind == .Load {
-		return access.address, fmt.tprintf("next instruction loads %s from 0x%x", bytes_text(access.size), access.address)
-	}
-	if access.kind == .Store {
-		return access.address, fmt.tprintf("next instruction stores %s to 0x%x", bytes_text(access.size), access.address)
+	if access.kind != .None {
+		place := fmt.tprintf("0x%x", access.address)
+		if access.virtual != 0 {
+			place = fmt.tprintf("0x%x (virtual; physical 0x%x)", access.virtual, access.address)
+		}
+		if access.kind == .Load {
+			return access.address, fmt.tprintf("next instruction loads %s from %s", bytes_text(access.size), place)
+		}
+		return access.address, fmt.tprintf("next instruction stores %s to %s", bytes_text(access.size), place)
 	}
 	if changed.kind != .None {
 		return changed.address, fmt.tprintf("last step wrote %s at 0x%x", bytes_text(changed.size), changed.address)
@@ -169,7 +173,7 @@ memory_cell :: proc(session: ^state.Session, address: u64, size: u64, access: st
 
 	color := colors.text
 	background := ui.COLOR_NONE
-	instruction := state.Memory_Access{.Load, session.machine.cpu.pc, 4}
+	instruction := state.Memory_Access{.Load, session.machine.cpu.pc, 4, 0}
 	if overlaps(address, size, instruction) {
 		background = colors.current_line
 	}

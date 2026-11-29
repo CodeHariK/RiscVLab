@@ -84,7 +84,7 @@ Every CSR this emulator has, and the ones the supervisor plan adds next, by numb
 | 0x143 | 00 01 0100 0011 | stval | supervisor | read/write | trap handling | yes |
 | 0x144 | 00 01 0100 0100 | sip | supervisor | read/write | trap handling | yes (view of mip) |
 | 0x14d | 00 01 0100 1101 | stimecmp | supervisor | read/write | timer (Sstc) | yes |
-| 0x180 | 00 01 1000 0000 | satp | supervisor | read/write | memory protection | Bare mode only (paging later) |
+| 0x180 | 00 01 1000 0000 | satp | supervisor | read/write | memory protection | Bare and Sv39 |
 | 0x300 | 00 11 0000 0000 | mstatus | machine | read/write | trap setup | yes |
 | 0x301 | 00 11 0000 0001 | misa | machine | read/write (writes ignored) | trap setup | yes |
 | 0x302 | 00 11 0000 0010 | medeleg | machine | read/write | trap setup | yes |
@@ -151,7 +151,7 @@ Why mret restores it, instead of the handler doing `csrsi mstatus, 8` (MIE = 1) 
 
 For: turning interrupts on and off (`csrsi mstatus, 0x8` / `csrci mstatus, 0x8`), and choosing which mode `mret` enters: an OS sets MPP to user mode, then `mret`s into a user program.
 
-Emulator: all three modes exist, so MPP holds 0b11 (machine), 0b01 (supervisor) or 0b00 (user); writing the reserved 0b10 leaves it as it was (WARL). After `mret`, MPP = 0b00, the least privileged mode. mstatus starts as 0xa00001800 (MPP = machine, UXL = SXL = 2; MSTATUS_RESET, core/privilege.odin). SIE, SPIE and SPP are written by traps delegated to supervisor mode (medeleg) and read back by `sret`. SUM, MXR and TVM are stored (and TVM already makes `satp` and `sfence.vma` illegal in supervisor mode); SUM and MXR start mattering when paging checks pages.
+Emulator: all three modes exist, so MPP holds 0b11 (machine), 0b01 (supervisor) or 0b00 (user); writing the reserved 0b10 leaves it as it was (WARL). After `mret`, MPP = 0b00, the least privileged mode. mstatus starts as 0xa00001800 (MPP = machine, UXL = SXL = 2; MSTATUS_RESET, core/privilege.odin). SIE, SPIE and SPP are written by traps delegated to supervisor mode (medeleg) and read back by `sret`. TVM makes `satp` and `sfence.vma` illegal in supervisor mode; SUM and MXR are checked by the page walk (translate, core/paging.odin).
 
 Watch out: MIE only affects interrupts (the CLINT's timer, lesson 21); exceptions from instructions happen whatever MIE says.
 
@@ -239,7 +239,7 @@ How it works: the exception codes the emulator raises today:
 | 0x8 | Ecall_From_U_Mode | ecall in user mode |
 | 0x9 | Ecall_From_S_Mode | ecall in supervisor mode |
 | 0xb | Ecall_From_M_Mode | ecall in machine mode |
-The page faults (0xc fetch, 0xd load, 0xf store) are defined and delegable; paging raises them once it translates addresses. The interrupts have bit 63 set, then their bit in mip:
+The page faults (0xc fetch, 0xd load, 0xf store) come from the page walk (see paging). The interrupts have bit 63 set, then their bit in mip:
 | mcause | Cause | When |
 |---|---|---|
 | 0x8000000000000001 | Supervisor_Software_Interrupt | SSIP, not delegated (delegated, it goes to scause) |
@@ -676,37 +676,6 @@ Example:
 li    t0, 1
 slli  t0, t0, 63          # bit 63: STCE
 csrs  menvcfg, t0         # Sstc on for supervisor mode
-```
-
-## satp - Supervisor address translation and protection
-
-*CSR 0x180, supervisor, read / write*
-
-Does: says which page table translates the addresses supervisor and user mode use, and how (the mode). Paging is the next big step; until then this hart only has Bare mode: addresses are used as they are.
-
-Fields:
-```
-  bit:   63 .. 60 | 59 .. 44 | 43 .. 0
-  field:   MODE   |   ASID   |   PPN
-```
-- MODE: 0 Bare (no translation), 8 Sv39 (three-level page tables, the mode xv6 uses).
-- ASID: an address-space number, so the hardware can keep several programs' translations at once.
-- PPN: the physical page number of the top-level page table (its address / 4096).
-
-How it works: writing a mode the hart doesn't have is ignored whole (WARL). Software uses that to probe: write Sv39, read back; still 0 means no paging.
-
-For: the kernel switches page tables by writing satp, e.g. on every switch to another process.
-
-Emulator: Bare only (SATP_MODE, core/csr.odin): a write with MODE = 0 is kept, any other is ignored. It exists before paging because supervisor software reads it anyway (riscv-tests' illegal test checks that reading it doesn't trap). Paging will add Sv39, the page walk and sfence.vma.
-
-Related: csr-addresses, privilege
-
-Example:
-```
-li    t0, 8
-slli  t0, t0, 60          # MODE = Sv39
-csrw  satp, t0
-csrr  t1, satp            # 0 here: Sv39 isn't there yet
 ```
 
 ## pmpcfg pmpaddr - Physical memory protection

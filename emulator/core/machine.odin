@@ -287,6 +287,22 @@ machine_peek :: proc(machine: ^Machine, address: u64, size: u64) -> (value: u64,
 	return bus_peek(&machine.bus, address, size, step_clock(&machine.cpu))
 }
 
+// The instruction at `pc` as the hart would fetch it now: through the
+// page table when paging is on (paging.odin), so a virtual pc shows the
+// right instruction. No side effects; for the debugger.
+machine_peek_instruction :: proc(machine: ^Machine, pc: u64) -> (instruction: u32, ok: bool) {
+	address := pc
+	if paging_on(&machine.cpu) {
+		translation, _, translated := translate(&machine.cpu, &machine.bus, pc, .Fetch)
+		if !translated {
+			return 0, false
+		}
+		address = translation.physical
+	}
+	raw := machine_peek(machine, address, 4) or_return
+	return u32(raw), true
+}
+
 machine_store :: proc(machine: ^Machine, address: u64, size: u64, value: u64) -> bool {
 	ok := bus_store(&machine.bus, address, size, value, step_clock(&machine.cpu))
 	after_front_end_access(machine)

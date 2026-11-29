@@ -70,7 +70,7 @@ Watch out:
 |---|---|---|
 | SRET, supervisor CSRs | Supervisor mode (xv6's kernel runs there) | Supervisor and user modes |
 | `time` CSR (`rdtime`), Sstc's `stimecmp` | xv6's timer | Supervisor and user modes |
-| `satp` modes other than Bare, the page walk | Paging | Sv39 (in progress: SFENCE.VMA, SUM, MXR, TVM are in) |
+| `satp` modes other than Bare, the page walk | Paging | Sv39 (in progress: the walk is in; the A and D bits and a TLB are not) |
 | C (compressed 16-bit instructions) | Optional: smaller code | Maybe later |
 Notes:
 - CSR instructions are I-type whose 12-bit immediate is the CSR address (not sign-extended); the immediate forms put a 5-bit value in the rs1 field.

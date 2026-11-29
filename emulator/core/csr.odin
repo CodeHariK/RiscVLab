@@ -68,11 +68,10 @@ CSR_SIP :: 0x144 // mip & mideleg; only SSIP is writable here
 CSR_STIMECMP :: 0x14D
 
 // Supervisor address translation and protection: which page table
-// translates addresses (docs: satp). No paging yet: only Bare mode
-// (MODE = 0, addresses used as they are). It exists already because
-// supervisor software reads and writes it even without paging.
+// translates addresses (docs: satp): MODE 0 Bare (addresses used as they
+// are) or 8 Sv39 (paging.odin).
 CSR_SATP :: 0x180
-SATP_MODE :: u64(0xf) << 60 // bits 63..60: 0 Bare, 8 Sv39 (later)
+SATP_MODE :: u64(0xf) << 60 // bits 63..60: 0 Bare, 8 Sv39
 
 // Supervisor trap setup and handling: supervisor mode's own copies of the
 // machine trap CSRs, at the same numbers with bits 9..8 = 01 instead of
@@ -503,10 +502,12 @@ csr_write :: proc(cpu: ^Cpu, address: u32, value: u64) -> (ok: bool) {
 		csr.stimecmp = value
 		cpu.interrupts_change_at = 0 // STIP may rise or fall: look now
 	case CSR_SATP:
-		// WARL: a write asking for a mode this hart doesn't have (Sv39,
-		// until paging) is ignored whole, as the spec says, so software
-		// can probe for paging by writing it and reading it back.
-		if value & SATP_MODE == 0 {
+		// WARL: a write asking for a mode this hart doesn't have (Sv48,
+		// Sv57) is ignored whole, as the spec says, so software can probe
+		// for a mode by writing it and reading it back. Writing it can
+		// turn paging on or off for the very next fetch.
+		mode := value & SATP_MODE
+		if mode == 0 || mode == SATP_MODE_SV39 {
 			csr.satp = value
 		}
 	case CSR_PMPCFG0, CSR_PMPCFG2:

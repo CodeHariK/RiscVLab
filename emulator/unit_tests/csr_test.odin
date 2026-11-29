@@ -481,17 +481,22 @@ stimecmp_starts_with_no_alarm_and_holds_any_value :: proc(t: ^testing.T) {
 }
 
 @(test)
-satp_holds_only_bare_mode :: proc(t: ^testing.T) {
-	// No paging yet, so satp only takes MODE = 0 (Bare). A write asking
-	// for Sv39 (MODE = 8, bits 63..60) is ignored whole: software writes
-	// it and reads it back to find out whether paging exists.
+satp_holds_bare_and_sv39 :: proc(t: ^testing.T) {
+	// satp takes the modes this hart has: 0 (Bare) and 8 (Sv39, bits
+	// 63..60), with the root table's page number below.
 	cpu: rv.Cpu
-	sv39 := u64(8) << 60 | 0x8_0001 // Sv39, page table at physical page 0x80001
-	testing.expect(t, rv.csr_write(&cpu, rv.CSR_SATP, sv39)) // accepted, no trap...
+	sv39 := u64(8) << 60 | 0x8_0001 // Sv39, root table at physical page 0x80001
+	testing.expect(t, rv.csr_write(&cpu, rv.CSR_SATP, sv39))
 	value, _ := rv.csr_read(&cpu, rv.CSR_SATP)
-	testing.expect_value(t, value, 0) // ...but nothing changed
+	testing.expect_value(t, value, sv39)
 
-	// Bare mode is kept as written.
+	// A mode it doesn't have (9, Sv48) is ignored whole: software writes
+	// it and reads it back to find out which modes exist.
+	testing.expect(t, rv.csr_write(&cpu, rv.CSR_SATP, u64(9) << 60 | 0x8_0002)) // no trap...
+	value, _ = rv.csr_read(&cpu, rv.CSR_SATP)
+	testing.expect_value(t, value, sv39) // ...but nothing changed
+
+	// Bare mode is kept as written: paging off.
 	testing.expect(t, rv.csr_write(&cpu, rv.CSR_SATP, 0))
 	value, _ = rv.csr_read(&cpu, rv.CSR_SATP)
 	testing.expect_value(t, value, 0)

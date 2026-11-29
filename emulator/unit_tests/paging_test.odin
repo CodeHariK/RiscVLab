@@ -4,9 +4,10 @@ import "core:testing"
 import rv "../core"
 
 // Unit tests for paging (core/paging.odin, csr.odin): who may run
-// SFENCE.VMA and touch satp, mstatus.TVM, and the page walk (translate),
-// on the worked example from the docs (paging): virtual 0x40203234 ->
-// physical 0x80050234 through three tables.
+// SFENCE.VMA and touch satp, mstatus.TVM, the page walk (translate) on
+// the worked example from the docs (paging): virtual 0x40203234 ->
+// physical 0x80050234 through three tables, and real instructions
+// running through it (fetches, loads, stores, atomics, page faults).
 
 @(private = "file")
 SFENCE_VMA :: u32(0x1200_0073) // sfence.vma zero, zero: forget every translation
@@ -294,4 +295,167 @@ a_page_table_outside_ram_is_an_access_fault :: proc(t: ^testing.T) {
 	_, fault, ok := walk(&machine, VIRTUAL, .Load)
 	testing.expect(t, !ok)
 	testing.expect_value(t, fault, rv.Trap_Cause.Load_Access_Fault)
+}
+
+// ------------------------------------------------------------ instructions through the page table
+
+// The walkthrough's user program: its code page at virtual 0x1000 and
+// its data page at 0x2000, both user pages; nothing at 0x3000.
+@(private = "file")
+CODE_PAGE :: rv.RAM_BASE + 0x2_0000 // physical
+@(private = "file")
+DATA_PAGE :: rv.RAM_BASE + 0x2_1000
+@(private = "file")
+LD_A0_0_A1 :: u32(0x0005_b503) // ld a0, 0(a1)
+@(private = "file")
+SD_A0_0_A2 :: u32(0x00a6_3023) // sd a0, 0(a2)
+@(private = "file")
+AMOADD_D_A3_A4_A1 :: u32(0x00e5_b6af) // amoadd.d a3, a4, (a1)
+@(private = "file")
+CSRW_SATP_T0 :: u32(0x1802_9073) // csrw satp, t0
+@(private = "file")
+LI_A0_7 :: u32(0x0070_0513) // addi a0, zero, 7
+
+// A user-mode machine at virtual pc 0x1000, with the two pages mapped
+// (virtual 0x1000 and 0x2000 are VPN[0] = 1 and 2, under VPN[2] = VPN[1]
+// = 0) and `code` at the start of the code page. Traps go to machine mode.
+@(private = "file")
+user_program :: proc(code: ..u32) -> rv.Machine {
+	machine := rv.machine_create(1024 * 1024, 16)
+	rv.machine_store(&machine, ROOT + 0 * 8, 8, pointer_to(LEVEL1))
+	rv.machine_store(&machine, LEVEL1 + 0 * 8, 8, pointer_to(LEVEL0))
+	rv.machine_store(&machine, LEVEL0 + 1 * 8, 8, page_entry(CODE_PAGE, rv.PTE_R | rv.PTE_X | rv.PTE_U))
+	rv.machine_store(&machine, LEVEL0 + 2 * 8, 8, page_entry(DATA_PAGE, rv.PTE_R | rv.PTE_W | rv.PTE_U))
+	for instruction, index in code {
+		rv.machine_store(&machine, CODE_PAGE + u64(index) * 4, 4, u64(instruction))
+	}
+	machine.cpu.csr.satp = rv.SATP_MODE_SV39 | ROOT >> 12
+	machine.cpu.csr.mtvec = rv.RAM_BASE + 0x800 // physical: machine mode isn't translated
+	machine.cpu.privilege = .User
+	machine.cpu.pc = 0x1000
+	return machine
+}
+
+@(test)
+a_user_program_runs_through_the_page_table :: proc(t: ^testing.T) {
+	machine := user_program(LD_A0_0_A1, SD_A0_0_A2)
+	defer rv.machine_destroy(&machine)
+	rv.machine_store(&machine, DATA_PAGE + 8, 8, 0x1234) // at virtual 0x2008
+	machine.cpu.regs[11] = 0x2008 // a1
+	machine.cpu.regs[12] = 0x2010 // a2
+
+	// The debugger's peek goes through the page table like a fetch.
+	instruction, ok := rv.machine_peek_instruction(&machine, 0x1000)
+	testing.expect(t, ok)
+	testing.expect_value(t, instruction, LD_A0_0_A1)
+
+	// Step 1: fetched from physical 0x80020000; loads virtual 0x2008 =
+	// physical 0x80021008.
+	testing.expect(t, rv.machine_step(&machine) == nil)
+	testing.expect_value(t, machine.cpu.regs[10], 0x1234) // a0
+	testing.expect_value(t, machine.cpu.pc, 0x1004) // still virtual
+
+	// Step 2: stores to virtual 0x2010 = physical 0x80021010.
+	testing.expect(t, rv.machine_step(&machine) == nil)
+	stored, _ := rv.machine_load(&machine, DATA_PAGE + 0x10, 8)
+	testing.expect_value(t, stored, 0x1234)
+
+	// Undo puts the physical bytes back.
+	testing.expect(t, rv.machine_step_back(&machine))
+	stored, _ = rv.machine_load(&machine, DATA_PAGE + 0x10, 8)
+	testing.expect_value(t, stored, 0)
+}
+
+@(test)
+a_store_to_an_unmapped_page_faults :: proc(t: ^testing.T) {
+	machine := user_program(LD_A0_0_A1, SD_A0_0_A2)
+	defer rv.machine_destroy(&machine)
+	machine.cpu.regs[11] = 0x2008
+	machine.cpu.regs[12] = 0x3000 // a2: nothing mapped there
+	rv.machine_step(&machine) // the load works
+
+	// The store: Store_Page_Fault, with the virtual address in mtval and
+	// the store itself in mepc. Machine mode takes it (no medeleg here).
+	rv.machine_step(&machine)
+	testing.expect_value(t, machine.cpu.csr.mcause, u64(rv.Trap_Cause.Store_Page_Fault))
+	testing.expect_value(t, machine.cpu.csr.mtval, 0x3000)
+	testing.expect_value(t, machine.cpu.csr.mepc, 0x1004)
+	testing.expect_value(t, machine.cpu.privilege, rv.Privilege.Machine)
+}
+
+@(test)
+fetching_needs_a_mapped_executable_page :: proc(t: ^testing.T) {
+	// pc on the unmapped 0x3000: Instruction_Page_Fault, mtval = pc.
+	machine := user_program(LD_A0_0_A1)
+	defer rv.machine_destroy(&machine)
+	machine.cpu.pc = 0x3000
+	rv.machine_step(&machine)
+	testing.expect_value(t, machine.cpu.csr.mcause, u64(rv.Trap_Cause.Instruction_Page_Fault))
+	testing.expect_value(t, machine.cpu.csr.mtval, 0x3000)
+
+	// pc on the data page: mapped, but no X.
+	machine2 := user_program(LD_A0_0_A1)
+	defer rv.machine_destroy(&machine2)
+	machine2.cpu.pc = 0x2000
+	rv.machine_step(&machine2)
+	testing.expect_value(t, machine2.cpu.csr.mcause, u64(rv.Trap_Cause.Instruction_Page_Fault))
+}
+
+@(test)
+an_access_crossing_into_the_next_page_is_misaligned :: proc(t: ^testing.T) {
+	// 8 bytes at 0x2ffc would be 4 on this page and 4 on the next: this
+	// hart calls that misaligned rather than translating twice.
+	machine := user_program(LD_A0_0_A1)
+	defer rv.machine_destroy(&machine)
+	machine.cpu.regs[11] = 0x2ffc
+	rv.machine_step(&machine)
+	testing.expect_value(t, machine.cpu.csr.mcause, u64(rv.Trap_Cause.Load_Address_Misaligned))
+	testing.expect_value(t, machine.cpu.csr.mtval, 0x2ffc)
+}
+
+@(test)
+atomics_go_through_the_page_table :: proc(t: ^testing.T) {
+	machine := user_program(AMOADD_D_A3_A4_A1)
+	defer rv.machine_destroy(&machine)
+	rv.machine_store(&machine, DATA_PAGE + 8, 8, 41)
+	machine.cpu.regs[11] = 0x2008 // a1: the counter's virtual address
+	machine.cpu.regs[14] = 1 // a4
+	testing.expect(t, rv.machine_step(&machine) == nil)
+	testing.expect_value(t, machine.cpu.regs[13], 41) // a3: the old value
+	counter, _ := rv.machine_load(&machine, DATA_PAGE + 8, 8)
+	testing.expect_value(t, counter, 42) // incremented in physical memory
+}
+
+@(test)
+writing_satp_turns_paging_on_for_the_next_fetch :: proc(t: ^testing.T) {
+	// A kernel in supervisor mode, running at physical 0x80000000, turns
+	// paging on. Its next instruction is fetched through the page table at
+	// once, so the table must map the kernel where it already is: an
+	// identity map. Here one 1 GiB superpage at level 2 (VPN[2] = 2:
+	// virtual 0x80000000..0xbfffffff -> the same physical addresses).
+	machine := rv.machine_create(1024 * 1024, 16)
+	defer rv.machine_destroy(&machine)
+	rv.machine_store(&machine, rv.RAM_BASE, 4, u64(CSRW_SATP_T0))
+	rv.machine_store(&machine, rv.RAM_BASE + 4, 4, u64(LI_A0_7))
+	rv.machine_store(&machine, ROOT + 2 * 8, 8, page_entry(rv.RAM_BASE, rv.PTE_R | rv.PTE_W | rv.PTE_X))
+	machine.cpu.privilege = .Supervisor
+	machine.cpu.regs[5] = rv.SATP_MODE_SV39 | ROOT >> 12 // t0
+	machine.cpu.csr.mtvec = rv.RAM_BASE + 0x800
+
+	rv.machine_step(&machine) // csrw satp: paging is on
+	testing.expect(t, rv.paging_on(&machine.cpu))
+	testing.expect(t, rv.machine_step(&machine) == nil) // fetched through the identity map
+	testing.expect_value(t, machine.cpu.regs[10], 7)
+
+	// Without the identity map, the very next fetch has nowhere to go.
+	machine2 := rv.machine_create(1024 * 1024, 16)
+	defer rv.machine_destroy(&machine2)
+	rv.machine_store(&machine2, rv.RAM_BASE, 4, u64(CSRW_SATP_T0))
+	machine2.cpu.privilege = .Supervisor
+	machine2.cpu.regs[5] = rv.SATP_MODE_SV39 | ROOT >> 12
+	machine2.cpu.csr.mtvec = rv.RAM_BASE + 0x800
+	rv.machine_step(&machine2)
+	rv.machine_step(&machine2)
+	testing.expect_value(t, machine2.cpu.csr.mcause, u64(rv.Trap_Cause.Instruction_Page_Fault))
+	testing.expect_value(t, machine2.cpu.csr.mtval, rv.RAM_BASE + 4)
 }

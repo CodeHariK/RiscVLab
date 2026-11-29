@@ -64,7 +64,7 @@ tab_stack :: proc(session: ^state.Session) {
 	access := state.next_memory_access(session)
 	changed: state.Memory_Access
 	if record, has_record := session.last_step.?; has_record && record.memory_changed {
-		changed = {.Store, record.memory_address, record.memory_size}
+		changed = {.Store, record.memory_address, record.memory_size, 0}
 	}
 
 	first := sp - STACK_FREE_ROWS * STACK_WORD
@@ -158,7 +158,7 @@ stack_row :: proc(session: ^state.Session, address: u64, sp: u64, top: u64, acce
 	}
 
 	color := colors.text_dim if free else colors.text
-	word := state.Memory_Access{.Load, address, STACK_WORD}
+	word := state.Memory_Access{.Load, address, STACK_WORD, 0}
 	background := ui.COLOR_NONE
 	if access.kind != .None && overlaps_access(word, access) {
 		color = field_color(.Rs1) if access.kind == .Load else field_color(.Rd)

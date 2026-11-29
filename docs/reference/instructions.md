@@ -763,7 +763,6 @@ csrw mepc, t0
 mret
 ```
 
-
 ## sret - Return from a supervisor-mode trap
 
 *I-type, privileged*
@@ -797,7 +796,6 @@ csrw sepc, t0
 sret
 ```
 
-
 ## wfi - Wait for interrupt
 
 *I-type, privileged*
@@ -818,26 +816,6 @@ Emulator: a nop. Time counts steps here (see emulator-time), so a loop around wf
 Watch out: wfi doesn't turn interrupts on. If none can be taken (mie or mstatus.MIE off), a real hart may sleep for ever, or keep going: code mustn't rely on either.
 
 Related: interrupt, clint, emulator-time, encodings#Fences and system
-
-## sfence.vma - Flush address translations
-
-*R-type, privileged*
-
-Does: tells the hart the page tables have changed, so any translations it remembers must be forgotten. `sfence.vma` alone forgets all of them; `sfence.vma rs1, rs2` only those for the virtual address in rs1 and the address space (ASID) in rs2, where zero (the register x0) means all.
-
-How it works: a hart keeps recent translations in a TLB (translation lookaside buffer) so it doesn't walk the page table on every access. The TLB isn't kept in step with the page tables in memory: after changing an entry, or writing satp, the kernel must run `sfence.vma`, or the hart may keep using the old translation.
-```
- funct7    rs2    rs1    funct3  rd      opcode
- 0001001   asid   addr   000     00000   1110011 (SYSTEM)
-```
-
-For: every page-table change in a kernel: xv6 runs it right after writing satp, and after unmapping pages.
-
-Emulator: no TLB, so nothing is remembered and it does nothing, except the rules about who may run it: user mode may not, and supervisor mode may not while mstatus.TVM is set (Illegal_Instruction). Paging will walk the page table on every access, so stale translations can't happen here; a TLB, if one comes for speed, will make it matter.
-
-Watch out: forgetting it is a classic kernel bug that doesn't show on an emulator without a TLB, only on real hardware.
-
-Related: satp, paging, mstatus, encodings#Fences and system
 
 ## csrrw csrrwi - CSR read and write
 

@@ -97,14 +97,17 @@ exec_lr :: proc(cpu: ^Cpu, bus: ^Bus, instruction: u32, address: u64, size: u64)
 	if address % size != 0 {
 		return trap_make(.Load_Address_Misaligned, address)
 	}
-	if !bus_is_ram(bus, address, size) {
+	// With paging, `address` is virtual: the reservation holds the
+	// physical one, the memory that is really reserved.
+	physical := data_address(cpu, bus, address, size, .Load) or_return
+	if !bus_is_ram(bus, physical, size) {
 		return trap_make(.Load_Access_Fault, address)
 	}
-	value, ok := bus_load(bus, address, size, step_clock(cpu))
+	value, ok := bus_load(bus, physical, size, step_clock(cpu))
 	if !ok {
 		return trap_make(.Load_Access_Fault, address)
 	}
-	reservation_set(cpu, Reservation{valid = true, address = address, size = size})
+	reservation_set(cpu, Reservation{valid = true, address = physical, size = size})
 	reg_write(cpu, rd(instruction), amo_extend(value, size))
 	return nil
 }
@@ -120,15 +123,16 @@ exec_sc :: proc(cpu: ^Cpu, bus: ^Bus, instruction: u32, address: u64, size: u64)
 	if address % size != 0 {
 		return trap_make(.Store_Address_Misaligned, address)
 	}
-	if !bus_is_ram(bus, address, size) {
+	physical := data_address(cpu, bus, address, size, .Store) or_return
+	if !bus_is_ram(bus, physical, size) {
 		return trap_make(.Store_Access_Fault, address)
 	}
 	reservation := cpu.reservation
-	holds := reservation.valid && reservation.address == address && reservation.size == size
+	holds := reservation.valid && reservation.address == physical && reservation.size == size
 	// The store comes before anything else changes: if it faults, the step
 	// must have changed nothing (with no handler, the machine stops and
 	// nothing is recorded for undo).
-	if holds && !amo_store(cpu, bus, address, size, reg_read(cpu, rs2(instruction))) {
+	if holds && !amo_store(cpu, bus, physical, size, reg_read(cpu, rs2(instruction))) {
 		return trap_make(.Store_Access_Fault, address)
 	}
 	// Pass or fail, the reservation is used up.
@@ -150,10 +154,11 @@ exec_read_modify_write :: proc(cpu: ^Cpu, bus: ^Bus, instruction: u32, address: 
 	if address % size != 0 {
 		return trap_make(.Store_Address_Misaligned, address)
 	}
-	if !bus_is_ram(bus, address, size) {
+	physical := data_address(cpu, bus, address, size, .Store) or_return
+	if !bus_is_ram(bus, physical, size) {
 		return trap_make(.Store_Access_Fault, address)
 	}
-	raw, ok := bus_load(bus, address, size, step_clock(cpu))
+	raw, ok := bus_load(bus, physical, size, step_clock(cpu))
 	if !ok {
 		return trap_make(.Store_Access_Fault, address)
 	}
@@ -189,7 +194,7 @@ exec_read_modify_write :: proc(cpu: ^Cpu, bus: ^Bus, instruction: u32, address: 
 	}
 	// Store, then write rd: if the store fails, nothing has changed yet,
 	// so the trap leaves the step with nothing to undo.
-	if !amo_store(cpu, bus, address, size, result) {
+	if !amo_store(cpu, bus, physical, size, result) {
 		return trap_make(.Store_Access_Fault, address)
 	}
 	reg_write(cpu, rd(instruction), old)

@@ -3,9 +3,10 @@ package rv
 // Virtual memory (Sv39, docs: paging): satp says which page table turns
 // supervisor and user mode's virtual addresses into physical ones.
 //
-// So far: the page walk (translate), as a function nothing calls yet,
-// and SFENCE.VMA. Using it for every fetch, load and store, and the A / D
-// bits, come next; until then satp holds only Bare mode (csr.odin).
+// With satp in Sv39 mode, every fetch, load and store in supervisor and
+// user mode goes through the page walk (translate): cpu_step for fetches,
+// data_address for loads, stores and atomics. Machine mode, and Bare
+// mode, use addresses as they are. The A / D bits come next.
 
 // SFENCE.VMA rs1, rs2: "the page tables changed, forget what you
 // remembered of them". R-type: funct7 0001001, funct3 000, rd 0, opcode
@@ -37,6 +38,48 @@ exec_sfence_vma :: proc(cpu: ^Cpu, instruction: u32) -> Step_Result {
 		return illegal_instruction(instruction)
 	}
 	return nil
+}
+
+// True when this hart's addresses go through the page table right now:
+// below machine mode, with satp in Sv39 mode. Checked on every fetch, load
+// and store, so it is two compares.
+paging_on :: #force_inline proc(cpu: ^Cpu) -> bool {
+	return cpu.csr.satp & SATP_MODE == SATP_MODE_SV39 && cpu.privilege != .Machine
+}
+
+// The physical address a load or store (or atomic) of `size` bytes at
+// `virtual` uses: `virtual` itself without paging; otherwise the page
+// walk's answer, or the trap (mtval / stval = the virtual address).
+data_address :: #force_inline proc(cpu: ^Cpu, bus: ^Bus, virtual: u64, size: u64, access: Access_Kind) -> (physical: u64, trap: Step_Result) {
+	if !paging_on(cpu) {
+		return virtual, nil
+	}
+	return data_address_paged(cpu, bus, virtual, size, access)
+}
+
+// Where the instruction at pc really is, with paging on (cpu_step).
+// Never inlined, and returning plain values, not a Step_Result: either
+// one made cpu_step, which runs on every step, heavier even when paging is
+// off (the benchmark was 13% slower; with this, about 3%: the check).
+fetch_address_paged :: #force_no_inline proc(cpu: ^Cpu, bus: ^Bus) -> (physical: u64, fault: Trap_Cause, ok: bool) {
+	translation: Translation
+	translation, fault, ok = translate(cpu, bus, cpu.pc, .Fetch)
+	return translation.physical, fault, ok
+}
+
+// With paging on. An access that runs into the next page would need a
+// second translation (and could fault halfway); the spec lets a hart call
+// it misaligned instead, which this one does. xv6 never does it.
+@(private = "file")
+data_address_paged :: #force_no_inline proc(cpu: ^Cpu, bus: ^Bus, virtual: u64, size: u64, access: Access_Kind) -> (physical: u64, trap: Step_Result) {
+	if virtual & 0xFFF + size > 4096 {
+		return 0, trap_make(.Load_Address_Misaligned if access == .Load else .Store_Address_Misaligned, virtual)
+	}
+	translation, fault, ok := translate(cpu, bus, virtual, access)
+	if !ok {
+		return 0, trap_make(fault, virtual)
+	}
+	return translation.physical, nil
 }
 
 // ------------------------------------------------------------ the page walk

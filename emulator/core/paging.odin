@@ -6,7 +6,8 @@ package rv
 // With satp in Sv39 mode, every fetch, load and store in supervisor and
 // user mode goes through the page walk (translate): cpu_step for fetches,
 // data_address for loads, stores and atomics. Machine mode, and Bare
-// mode, use addresses as they are. The A / D bits come next.
+// mode, use addresses as they are. A step's own accesses then set the A
+// and D bits in the entries they used (pte_mark).
 
 // SFENCE.VMA rs1, rs2: "the page tables changed, forget what you
 // remembered of them". R-type: funct7 0001001, funct3 000, rd 0, opcode
@@ -64,6 +65,9 @@ data_address :: #force_inline proc(cpu: ^Cpu, bus: ^Bus, virtual: u64, size: u64
 fetch_address_paged :: #force_no_inline proc(cpu: ^Cpu, bus: ^Bus) -> (physical: u64, fault: Trap_Cause, ok: bool) {
 	translation: Translation
 	translation, fault, ok = translate(cpu, bus, cpu.pc, .Fetch)
+	if ok {
+		pte_mark(cpu, bus, translation, .Fetch)
+	}
 	return translation.physical, fault, ok
 }
 
@@ -79,7 +83,41 @@ data_address_paged :: #force_no_inline proc(cpu: ^Cpu, bus: ^Bus, virtual: u64, 
 	if !ok {
 		return 0, trap_make(fault, virtual)
 	}
+	pte_mark(cpu, bus, translation, access)
 	return translation.physical, nil
+}
+
+// Sets A ("accessed"), and D ("dirty") for a store, in the leaf entry
+// the walk used, if they aren't set yet: the OS reads them to see which
+// pages were used (to pick ones to evict) and which were written (to
+// write back to disk). The spec lets a hart either set them itself or
+// page-fault so software sets them; xv6 needs the first (its mappages
+// writes entries without A or D, and nothing sets them later).
+//
+// Only the step's real accesses call it, after a walk that didn't fault:
+// the debugger's peeks use translate alone and change nothing. A step
+// marks at most two entries, the fetch's and the data access's (the same
+// one when code and data share a page); undo puts them back
+// (machine_step_back). Usually the bits are already set, and nothing is
+// written.
+//
+// Never inlined: inlined into the two helpers above it made the Bare-mode
+// benchmark 3% slower, though it never runs there (the bigger helpers
+// moved the hot code around).
+@(private = "file")
+pte_mark :: #force_no_inline proc(cpu: ^Cpu, bus: ^Bus, translation: Translation, access: Access_Kind) {
+	wanted := (PTE_A | PTE_D) if access == .Store else PTE_A
+	if translation.pte & wanted == wanted {
+		return
+	}
+	bytes, _ := bus_ram_slice(bus, translation.pte_address, 8) // in RAM: the walk just read it
+	when DEBUG_RECORD_STEPS {
+		undo := &cpu.debug_undo
+		undo.pte_address[undo.pte_changes] = translation.pte_address
+		undo.pte_old[undo.pte_changes] = translation.pte
+		undo.pte_changes += 1
+	}
+	(^u64)(raw_data(bytes))^ = translation.pte | wanted
 }
 
 // ------------------------------------------------------------ the page walk
@@ -150,8 +188,8 @@ Translation :: struct {
 // Translates `virtual` for an access of kind `access` by the hart's
 // current privilege level. ok = false: the access faults, with `fault`:
 // a page fault, or an access fault if a page-table entry isn't in RAM.
-// Reads the page table, changes nothing. (The A and D bits aren't looked
-// at yet.)
+// Reads the page table, changes nothing: the step's own accesses then
+// set A and D (pte_mark), the debugger's peeks don't.
 translate :: proc(cpu: ^Cpu, bus: ^Bus, virtual: u64, access: Access_Kind) -> (translation: Translation, fault: Trap_Cause, ok: bool) {
 	satp := cpu.csr.satp
 	if satp & SATP_MODE != SATP_MODE_SV39 || cpu.privilege == .Machine {

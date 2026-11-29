@@ -70,8 +70,11 @@ machine_destroy :: proc(machine: ^Machine) {
 //
 // If the instruction traps and a handler is set up (mtvec's base != 0),
 // the trap is taken: the hart jumps to the handler, `debug_last_trap` is
-// set and the step counts as done (nil). If there is no handler, nothing changed,
-// so nothing is recorded and the trap is returned: the machine stops.
+// set and the step counts as done (nil). If there is no handler, nothing is
+// recorded and the trap is returned: the machine stops. Nothing changed,
+// except that with paging the fetch may have set A in its page's entry
+// (pte_mark, paging.odin): that stays, as on real hardware, since the
+// fetch did happen.
 //
 // Every step that is done moves mcycle, and so the step clock, on by one
 // (step_clock); minstret counts only the instructions that completed.
@@ -199,6 +202,12 @@ machine_step_back :: proc(machine: ^Machine) -> bool {
 		}
 	} else if record.memory_changed {
 		bus_store(&machine.bus, record.memory_address, record.memory_size, record.memory_old, step_clock(&machine.cpu))
+	}
+	// Page-table entries the walks marked: newest first, after the store
+	// above (which came after them), so the oldest value is what's left.
+	for i := int(record.pte_changes) - 1; i >= 0; i -= 1 {
+		bytes, _ := bus_ram_slice(&machine.bus, record.pte_address[i], 8)
+		(^u64)(raw_data(bytes))^ = record.pte_old[i]
 	}
 	if record.register_changed {
 		machine.cpu.regs[record.register_index] = record.register_old

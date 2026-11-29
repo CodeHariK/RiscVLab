@@ -56,7 +56,7 @@ memset is the same loop with a store and no load. To store 8 bytes at a time, it
 
 For: every program that moves data: copying a string or a struct, a kernel copying a page or a system call's arguments, zeroing a new buffer. xv6 keeps its own memmove and memset simple: one byte per trip (kernel/string.c). Lesson 22 compares the two loops (385 instructions against 49); lesson 23 builds the full memcpy and memset, where 47 bytes with matching alignment cost 111 instructions and with mismatched alignment 342.
 
-Emulator: each load or store is one bus access of 1, 2, 4 or 8 bytes. Misaligned ones just work, as on QEMU (a real chip may be slower, or trap so software does the access in pieces). An instruction stores at most once, 8 bytes at most, which is why one undo record per step can hold what it overwrote.
+Emulator: each load or store is one bus access of 1, 2, 4 or 8 bytes. Misaligned ones just work, as on QEMU (a real chip may be slower, or trap so software does the access in pieces). An instruction stores at most once, 8 bytes at most, which is why one undo record per step can hold what it overwrote. (With paging, a step may also set A and D in up to two page-table entries; the record holds those too: see pte.)
 
 Watch out: memcpy's two ranges must not overlap; copying forwards over itself would overwrite bytes before reading them. memmove handles overlap by copying backwards when dst is after src.
 

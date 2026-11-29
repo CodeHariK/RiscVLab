@@ -124,7 +124,7 @@ What R, W and X mean together:
 
 For: xv6 maps kernel code R X, kernel data R W, and user pages with U (PTE_V, PTE_R, ... in kernel/riscv.h). The OS reads A and D to pick pages to evict and to know which need writing back to disk.
 
-Emulator: PTE_V ... PTE_D (core/paging.odin). A and D are neither checked nor set yet; the spec lets the hart either fault when they need setting, so software sets them, or set them itself. This hart will set them.
+Emulator: PTE_V ... PTE_D (core/paging.odin). Who sets A and D: the spec lets a hart either page-fault when one needs setting, so the kernel sets it, or set it itself. This hart sets them, as QEMU does, and xv6 needs that: its mappages writes entries without A or D, and nothing sets them later. After a walk that didn't fault, the step's access marks the leaf entry (pte_mark): A for every access, A and D for a store (SC and the AMOs count as stores, LR as a load). Pointer entries are never marked. One step can mark two entries, the fetch's and the data access's; undo puts both back, even when they are the same entry. The debugger's peeks walk the table without marking anything. If an instruction faults and there's no handler, the machine stops, and an A the fetch set stays set, as on real hardware.
 
 Related: sv39, paging, Instruction_Page_Fault, mstatus
 

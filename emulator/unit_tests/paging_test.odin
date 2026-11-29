@@ -110,8 +110,8 @@ page_entry :: proc(page: u64, flags: u64) -> u64 {
 }
 
 // A machine in `mode` with satp in Sv39 mode and the example's tables;
-// the last entry gets `flags`. (satp is set directly: the CSR still
-// takes only Bare mode.)
+// the last entry gets `flags`. (satp is set directly, so no instruction
+// is needed.)
 @(private = "file")
 machine_with_page_tables :: proc(mode: rv.Privilege, flags: u64) -> rv.Machine {
 	machine := rv.machine_create(1024 * 1024, 0)
@@ -458,4 +458,117 @@ writing_satp_turns_paging_on_for_the_next_fetch :: proc(t: ^testing.T) {
 	rv.machine_step(&machine2)
 	testing.expect_value(t, machine2.cpu.csr.mcause, u64(rv.Trap_Cause.Instruction_Page_Fault))
 	testing.expect_value(t, machine2.cpu.csr.mtval, rv.RAM_BASE + 4)
+}
+
+// ------------------------------------------------------------ the A and D bits
+
+// Where user_program's two leaf entries are: virtual 0x1000 (code) and
+// 0x2000 (data) are entries 1 and 2 of the level-0 table.
+@(private = "file")
+CODE_ENTRY :: LEVEL0 + 1 * 8
+@(private = "file")
+DATA_ENTRY :: LEVEL0 + 2 * 8
+
+@(private = "file")
+entry_at :: proc(machine: ^rv.Machine, address: u64) -> u64 {
+	value, _ := rv.machine_load(machine, address, 8)
+	return value
+}
+
+@(test)
+a_load_marks_both_its_pages_accessed :: proc(t: ^testing.T) {
+	machine := user_program(LD_A0_0_A1)
+	defer rv.machine_destroy(&machine)
+	machine.cpu.regs[11] = 0x2008 // a1
+	code_before := entry_at(&machine, CODE_ENTRY)
+	data_before := entry_at(&machine, DATA_ENTRY)
+
+	// Peeking (the debugger) walks the table but marks nothing.
+	_, _ = rv.machine_peek_instruction(&machine, 0x1000)
+	_, _, _ = rv.translate(&machine.cpu, &machine.bus, 0x2008, .Load)
+	testing.expect_value(t, entry_at(&machine, CODE_ENTRY), code_before)
+	testing.expect_value(t, entry_at(&machine, DATA_ENTRY), data_before)
+
+	// The step: the fetch sets A in the code page's entry, the load sets
+	// A in the data page's. Neither is written, so no D.
+	testing.expect(t, rv.machine_step(&machine) == nil)
+	testing.expect_value(t, entry_at(&machine, CODE_ENTRY), code_before | rv.PTE_A)
+	testing.expect_value(t, entry_at(&machine, DATA_ENTRY), data_before | rv.PTE_A)
+	testing.expect_value(t, machine.cpu.debug_undo.pte_changes, 2)
+}
+
+@(test)
+a_store_marks_its_page_dirty_and_undo_clears_it :: proc(t: ^testing.T) {
+	machine := user_program(SD_A0_0_A2)
+	defer rv.machine_destroy(&machine)
+	machine.cpu.regs[10] = 0x55 // a0
+	machine.cpu.regs[12] = 0x2010 // a2
+	code_before := entry_at(&machine, CODE_ENTRY)
+	data_before := entry_at(&machine, DATA_ENTRY)
+
+	// The store sets A and D in the data page's entry; the code page
+	// only gets A (it was fetched, not written).
+	testing.expect(t, rv.machine_step(&machine) == nil)
+	testing.expect_value(t, entry_at(&machine, CODE_ENTRY), code_before | rv.PTE_A)
+	testing.expect_value(t, entry_at(&machine, DATA_ENTRY), data_before | rv.PTE_A | rv.PTE_D)
+
+	// Undo puts back the stored bytes and both entries.
+	testing.expect(t, rv.machine_step_back(&machine))
+	stored, _ := rv.machine_load(&machine, DATA_PAGE + 0x10, 8)
+	testing.expect_value(t, stored, 0)
+	testing.expect_value(t, entry_at(&machine, CODE_ENTRY), code_before)
+	testing.expect_value(t, entry_at(&machine, DATA_ENTRY), data_before)
+}
+
+@(test)
+entries_already_marked_are_not_written :: proc(t: ^testing.T) {
+	machine := user_program(SD_A0_0_A2)
+	defer rv.machine_destroy(&machine)
+	machine.cpu.regs[12] = 0x2010 // a2
+	// The OS (or an earlier step) already set them.
+	rv.machine_store(&machine, CODE_ENTRY, 8, entry_at(&machine, CODE_ENTRY) | rv.PTE_A)
+	rv.machine_store(&machine, DATA_ENTRY, 8, entry_at(&machine, DATA_ENTRY) | rv.PTE_A | rv.PTE_D)
+
+	testing.expect(t, rv.machine_step(&machine) == nil)
+	testing.expect_value(t, machine.cpu.debug_undo.pte_changes, 0) // nothing to undo
+}
+
+@(test)
+code_and_data_on_one_page_mark_one_entry_twice :: proc(t: ^testing.T) {
+	machine := user_program(SD_A0_0_A2)
+	defer rv.machine_destroy(&machine)
+	// Make the code page writable too, and store into it at 0x1100.
+	shared := entry_at(&machine, CODE_ENTRY) | rv.PTE_W
+	rv.machine_store(&machine, CODE_ENTRY, 8, shared)
+	machine.cpu.regs[12] = 0x1100 // a2
+
+	// The fetch adds A, then the store adds D, to the same entry.
+	testing.expect(t, rv.machine_step(&machine) == nil)
+	testing.expect_value(t, entry_at(&machine, CODE_ENTRY), shared | rv.PTE_A | rv.PTE_D)
+	undo := machine.cpu.debug_undo
+	testing.expect_value(t, undo.pte_changes, 2)
+	testing.expect_value(t, undo.pte_old[0], shared) // before the fetch
+	testing.expect_value(t, undo.pte_old[1], shared | rv.PTE_A) // before the store
+
+	// Undo goes newest first, so the entry ends as it started.
+	testing.expect(t, rv.machine_step_back(&machine))
+	testing.expect_value(t, entry_at(&machine, CODE_ENTRY), shared)
+}
+
+@(test)
+undo_clears_a_when_the_load_after_the_fetch_faults :: proc(t: ^testing.T) {
+	machine := user_program(LD_A0_0_A1)
+	defer rv.machine_destroy(&machine)
+	machine.cpu.regs[11] = 0x3000 // a1: nothing mapped there
+	code_before := entry_at(&machine, CODE_ENTRY)
+
+	// The fetch worked and set A; then the load page-faulted into the
+	// machine-mode handler.
+	testing.expect(t, rv.machine_step(&machine) == nil)
+	testing.expect_value(t, machine.cpu.csr.mcause, u64(rv.Trap_Cause.Load_Page_Fault))
+	testing.expect_value(t, entry_at(&machine, CODE_ENTRY), code_before | rv.PTE_A)
+
+	// Stepping back over the trap clears A too.
+	testing.expect(t, rv.machine_step_back(&machine))
+	testing.expect_value(t, entry_at(&machine, CODE_ENTRY), code_before)
 }

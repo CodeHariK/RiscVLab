@@ -1,8 +1,8 @@
 package rv
 
 // FENCE and the SYSTEM opcode: ECALL, EBREAK and WFI here; MRET and SRET
-// are in trap_return.odin, and the CSR instructions (also SYSTEM, with
-// funct3 != 0) are in zicsr.odin.
+// are in trap_return.odin, SFENCE.VMA in paging.odin, and the CSR
+// instructions (also SYSTEM, with funct3 != 0) are in zicsr.odin.
 
 ENCODING_ECALL :: u32(0x0000_0073)
 ENCODING_EBREAK :: u32(0x0010_0073)
@@ -28,6 +28,9 @@ exec_system :: proc(cpu: ^Cpu, instruction: u32) -> Step_Result {
 	}
 	if funct3(instruction) != 0 {
 		return exec_zicsr(cpu, instruction)
+	}
+	if is_sfence_vma(instruction) {
+		return exec_sfence_vma(cpu, instruction) // paging.odin
 	}
 	switch instruction {
 	case ENCODING_ECALL:

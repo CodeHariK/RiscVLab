@@ -60,6 +60,8 @@ encoding_of :: proc(instruction: u32) -> Encoding {
 	case rv.OPCODE_SYSTEM:
 		if rv.funct3(instruction) != 0 {
 			csr_type(&encoding, rv.funct3(instruction) & 0b100 != 0)
+		} else if rv.is_sfence_vma(instruction) {
+			sfence_type(&encoding)
 		} else {
 			system_type(&encoding)
 		}
@@ -178,6 +180,8 @@ encoding_summary :: proc(pc: u64, instruction: u32, encoding: Encoding) -> strin
 		return csr_field_text(instruction)
 	case "I-type (system)":
 		return "funct12 picks the instruction: 0x000 ecall, 0x001 ebreak, 0x102 sret, 0x302 mret, 0x105 wfi (rs1 and rd are 0)"
+	case "R-type (sfence.vma)":
+		return "funct7 0001001 picks sfence.vma; rs1 = one virtual address to forget, rs2 = one address space (ASID); zero = all"
 	case "I-type (shift)":
 		return fmt.tprintf("shift amount = %s", value_text(u64((instruction >> 20) & 0x3F)))
 	case "S-type":
@@ -295,6 +299,19 @@ i_type :: proc(encoding: ^Encoding) {
 system_type :: proc(encoding: ^Encoding) {
 	encoding.format = "I-type (system)"
 	add_field(encoding, 31, 20, "funct12", .Funct)
+	add_field(encoding, 19, 15, "rs1", .Rs1)
+	add_field(encoding, 14, 12, "funct3", .Funct)
+	add_field(encoding, 11, 7, "rd", .Rd)
+	add_field(encoding, 6, 0, "opcode", .Opcode)
+}
+
+// sfence.vma: R-type with funct7 = 0001001; rs1 and rs2 say which
+// translations to forget (a virtual address, an address space).
+@(private)
+sfence_type :: proc(encoding: ^Encoding) {
+	encoding.format = "R-type (sfence.vma)"
+	add_field(encoding, 31, 25, "funct7", .Funct)
+	add_field(encoding, 24, 20, "rs2", .Rs2)
 	add_field(encoding, 19, 15, "rs1", .Rs1)
 	add_field(encoding, 14, 12, "funct3", .Funct)
 	add_field(encoding, 11, 7, "rd", .Rd)

@@ -51,14 +51,17 @@ misa_reports_rv64i_and_ignores_writes :: proc(t: ^testing.T) {
 mstatus_keeps_only_implemented_fields :: proc(t: ^testing.T) {
 	cpu: rv.Cpu
 	// Write all ones: only the fields this hart has stick (MIE, MPIE,
-	// MPP = 11, TSR, and the supervisor ones SIE, SPIE, SPP), plus UXL
-	// and SXL, which always read 2 (64-bit); every other bit reads 0.
+	// MPP = 11, TVM, TSR, and the supervisor ones SIE, SPIE, SPP, SUM,
+	// MXR), plus UXL and SXL, which always read 2 (64-bit); every other
+	// bit reads 0.
 	testing.expect(t, rv.csr_write(&cpu, rv.CSR_MSTATUS, ~u64(0)))
 	value, _ := rv.csr_read(&cpu, rv.CSR_MSTATUS)
-	testing.expect_value(t, value, rv.MSTATUS_MIE | rv.MSTATUS_MPIE | rv.MSTATUS_MPP | rv.MSTATUS_TSR | rv.SSTATUS_MASK | rv.MSTATUS_XL_64)
-	// sstatus doesn't show TSR: it is machine mode's setting.
+	testing.expect_value(t, value, rv.MSTATUS_MIE | rv.MSTATUS_MPIE | rv.MSTATUS_MPP | rv.MSTATUS_TVM | rv.MSTATUS_TSR | rv.SSTATUS_MASK | rv.MSTATUS_XL_64)
+	// sstatus shows SUM and MXR (the kernel's own switches), not TVM or
+	// TSR: those are machine mode's settings.
 	sstatus, _ := rv.csr_read(&cpu, rv.CSR_SSTATUS)
-	testing.expect_value(t, sstatus & rv.MSTATUS_TSR, 0)
+	testing.expect_value(t, sstatus & (rv.MSTATUS_SUM | rv.MSTATUS_MXR), rv.MSTATUS_SUM | rv.MSTATUS_MXR)
+	testing.expect_value(t, sstatus & (rv.MSTATUS_TVM | rv.MSTATUS_TSR), 0)
 
 	// Write 0: UXL and SXL can't be written either way, so they stay 2.
 	testing.expect(t, rv.csr_write(&cpu, rv.CSR_MSTATUS, 0))
@@ -254,12 +257,14 @@ sstatus_is_a_view_of_mstatus :: proc(t: ^testing.T) {
 @(test)
 medeleg_holds_only_delegable_causes :: proc(t: ^testing.T) {
 	cpu: rv.Cpu
-	// Write all ones: only causes 0..9 stick (the exceptions this hart
-	// can raise below machine mode). Bit 11, ecall from machine mode, can
-	// never be delegated: a trap never goes down a level.
+	// Write all ones: only causes 0..9 and the page faults (12, 13, 15)
+	// stick: the exceptions this hart can raise below machine mode. Bit
+	// 11, ecall from machine mode, can never be delegated: a trap never
+	// goes down a level. 10 and 14 are reserved.
 	testing.expect(t, rv.csr_write(&cpu, rv.CSR_MEDELEG, ~u64(0)))
 	value, _ := rv.csr_read(&cpu, rv.CSR_MEDELEG)
 	testing.expect_value(t, value, rv.MEDELEG_WRITABLE)
+	testing.expect_value(t, value, 0xb3ff)
 	testing.expect_value(t, value & (1 << 11), 0)
 
 	// A typical kernel setup: user ecalls and illegal instructions go to

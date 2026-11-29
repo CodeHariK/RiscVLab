@@ -15,6 +15,12 @@ Trap_Cause :: enum u64 {
 	Ecall_From_U_Mode              = 8,
 	Ecall_From_S_Mode              = 9,
 	Ecall_From_M_Mode              = 11,
+	// Paging (paging.odin): the page table has no valid entry for the
+	// virtual address, or it forbids this access. mtval / stval = the
+	// virtual address. 14 is reserved.
+	Instruction_Page_Fault         = 12,
+	Load_Page_Fault                = 13,
+	Store_Page_Fault               = 15, // stores and atomics
 	// Interrupts: bit 63, then the interrupt's number (its bit in mie / mip).
 	// Each supervisor one is its machine twin's number minus 2.
 	Supervisor_Software_Interrupt  = INTERRUPT_BIT | 1,

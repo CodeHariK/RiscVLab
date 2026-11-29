@@ -57,15 +57,16 @@ csr_meaning :: proc(session: ^state.Session, address: u32, value: u64) -> string
 			(value & rv.MSTATUS_SIE) >> 1,
 			(value & rv.MSTATUS_SPIE) >> 5,
 			rv.mstatus_spp(value),
-			"  TSR=1" if value & rv.MSTATUS_TSR != 0 else "",
+			set_flags_text(value),
 		)
 	case rv.CSR_SSTATUS:
 		// The same bits as in mstatus: sstatus is a view of it.
 		return fmt.tprintf(
-			"SIE=%d SPIE=%d SPP=%v (mstatus's supervisor fields)",
+			"SIE=%d SPIE=%d SPP=%v%s (mstatus's supervisor fields)",
 			(value & rv.MSTATUS_SIE) >> 1,
 			(value & rv.MSTATUS_SPIE) >> 5,
 			rv.mstatus_spp(value),
+			set_flags_text(value), // only SUM and MXR can show here
 		)
 	case rv.CSR_MTVEC:
 		if rv.mtvec_base(value) == 0 {
@@ -292,5 +293,18 @@ pmp_entry_text :: proc(value: u64) -> string {
 		"w" if config & rv.PMP_W != 0 else "-",
 		"x" if config & rv.PMP_X != 0 else "-",
 		" locked" if config & rv.PMP_L != 0 else "",
+	)
+}
+
+// The mstatus switches that are usually off, named only when on:
+// "  SUM=1 TSR=1". (sstatus shows SUM and MXR the same way.)
+@(private = "file")
+set_flags_text :: proc(value: u64) -> string {
+	return fmt.tprintf(
+		"%s%s%s%s",
+		"  SUM=1" if value & rv.MSTATUS_SUM != 0 else "",
+		"  MXR=1" if value & rv.MSTATUS_MXR != 0 else "",
+		"  TVM=1" if value & rv.MSTATUS_TVM != 0 else "",
+		"  TSR=1" if value & rv.MSTATUS_TSR != 0 else "",
 	)
 }

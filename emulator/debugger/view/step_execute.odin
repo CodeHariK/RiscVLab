@@ -263,7 +263,8 @@ csr_trap_reason :: proc(session: ^state.Session, entry: state.Timeline_Entry) ->
 	return fmt.tprintf("%s can't be accessed this way", name)
 }
 
-// ECALL / EBREAK (trap into the handler) and MRET / SRET (return from it).
+// ECALL / EBREAK (trap into the handler), MRET / SRET (return from it),
+// WFI and SFENCE.VMA.
 @(private)
 system_call_text :: proc(entry: state.Timeline_Entry) -> string {
 	switch entry.instruction {
@@ -271,6 +272,11 @@ system_call_text :: proc(entry: state.Timeline_Entry) -> string {
 		return fmt.tprintf("return from the trap handler: pc = mepc = 0x%x, MIE = MPIE, privilege = MPP", entry.next_pc)
 	case rv.ENCODING_SRET:
 		return fmt.tprintf("return from the supervisor trap handler: pc = sepc = 0x%x, SIE = SPIE, privilege = SPP", entry.next_pc)
+	case rv.ENCODING_WFI:
+		return "wait for interrupt: only a hint, so nothing happens here (time counts steps, so the next interrupt still comes)"
+	}
+	if rv.is_sfence_vma(entry.instruction) && entry.trap == nil {
+		return "the page tables changed: forget remembered translations (no TLB here, so nothing to forget)"
 	}
 	if trap, took_trap := entry.trap.?; took_trap {
 		if entry.stops {

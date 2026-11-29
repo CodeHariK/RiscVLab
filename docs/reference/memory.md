@@ -100,3 +100,24 @@ Emulator: there is no OS yet, so the lessons use fixed buffers in .data instead.
 Watch out: reading malloc memory before writing it gives leftovers, not zeros; and the block header sits just before your pointer, so writing past the end of one block can break the next.
 
 Related: memcpy, stack, memory-map
+
+## paging - Virtual memory (Sv39)
+
+*how supervisor and user mode see memory*
+
+Does: gives each process its own addresses. With paging on, every address supervisor and user mode uses is virtual: the hart looks it up in a page table to find the physical address. The same virtual address can mean different memory in different processes, and memory a process may not touch isn't reachable at all.
+
+How it works: memory is cut into 4 KiB pages. In Sv39, a virtual address has 39 bits that matter: three 9-bit page numbers and a 12-bit offset. Each page number picks one of 512 entries in one level of the page table:
+```
+ | VPN[2] 9 bits | VPN[1] 9 bits | VPN[0] 9 bits | offset 12 bits |
+        |               |               |
+ satp -> level-2 table -> level-1 table -> level-0 table -> the page, + offset
+         (512 PTEs)       (512 PTEs)       (512 PTEs)
+```
+Each page-table entry (PTE) holds a physical page number and flags: V (valid), R, W, X (what the page allows), U (user mode may use it), A and D (accessed, written). An entry with none of R, W, X points to the next level's table; one with any of them is the page itself (at level 1 or 2: a 2 MiB or 1 GiB "superpage"). A missing or forbidden entry raises a page fault.
+
+For: xv6 gives each process its own page table, maps its kernel into all of them, and switches satp on every process switch.
+
+Emulator: in progress. So far: satp (Bare mode only), mstatus SUM, MXR and TVM, the sfence.vma instruction and the page-fault causes. Next: the page walk, then using it for every fetch, load and store in supervisor and user mode, then the A and D bits.
+
+Related: satp, sfence.vma, Instruction_Page_Fault, mstatus, memory-map

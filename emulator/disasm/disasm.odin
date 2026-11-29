@@ -123,6 +123,9 @@ disassemble :: proc(buffer: []u8, pc: u64, instruction: u32) -> string {
 			}
 			return fmt.bprintf(buffer, "%s %s,%s,%s", name, d, csr, s1)
 		}
+		if rv.is_sfence_vma(instruction) {
+			return fmt.bprintf(buffer, "sfence.vma %s,%s", s1, s2)
+		}
 		switch instruction {
 		case rv.ENCODING_ECALL:
 			return fmt.bprintf(buffer, "ecall")

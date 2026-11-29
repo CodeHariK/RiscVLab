@@ -398,3 +398,17 @@ For: system calls: a user program asking the kernel (cause 0x8), or the kernel a
 Watch out: add 4 to mepc before returning, or the `ecall` runs again (lessons 12 and 13).
 
 Related: system-call, ecall, mret, handler, privilege
+
+## Instruction_Page_Fault Load_Page_Fault Store_Page_Fault - Page faults (causes 0xc, 0xd, 0xf)
+
+*exception: a fault*
+
+Does: raised when paging is on and the page table has no valid entry for a virtual address, or the entry forbids the access: a fetch from a page without X, a load without R, a store without W, user mode touching a page without U, supervisor mode touching a user page without SUM. 0xc is a fetch, 0xd a load, 0xf a store or atomic.
+
+How it works: mepc (or sepc) = the instruction, mtval (or stval) = the virtual address that faulted, so the handler knows which page. The handler can map the page and return to the same instruction, which then runs again and succeeds.
+
+For: virtual memory: catching bad pointers in a process, and loading pages only when touched (xv6 uses it for copy-on-write and lazy allocation in its labs). medeleg usually sends them to the kernel.
+
+Emulator: the causes exist and medeleg can delegate them; nothing raises them yet. Paging's page walk will.
+
+Related: paging, medeleg, mtval, trap

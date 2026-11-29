@@ -58,7 +58,7 @@ The major opcodes:
 
 For: reading the Encoding tab, a hex dump or a disassembler's output, and knowing why big constants take two instructions: only 12 bits (I, S) or 20 bits (U) of immediate fit.
 
-Emulator: decode.odin pulls the fields out (opcode, rd, rs1, rs2, funct3, funct7, and imm_i to imm_j, sign-extended); execute.odin picks the group by opcode. `imm` is always sign-extended to 64 bits, and arithmetic wraps modulo 2^64. It runs the RV64I base (all 52 instructions) + M (13) + A (22) + Zifencei + Zicsr + MRET and WFI. 96 in total. Anything else raises Illegal_Instruction. The tables below give each group's opcode and funct values, by the file in emulator/core that runs it.
+Emulator: decode.odin pulls the fields out (opcode, rd, rs1, rs2, funct3, funct7, and imm_i to imm_j, sign-extended); execute.odin picks the group by opcode. `imm` is always sign-extended to 64 bits, and arithmetic wraps modulo 2^64. It runs the RV64I base (all 52 instructions) + M (13) + A (22) + Zifencei + Zicsr + MRET, SRET, WFI and SFENCE.VMA. 98 in total. Anything else raises Illegal_Instruction. The tables below give each group's opcode and funct values, by the file in emulator/core that runs it.
 
 Watch out:
 - immediates are signed: addi's 12 bits go from -2048 to 2047, so 0x800 as an immediate means -2048 (see li, lui).
@@ -70,12 +70,12 @@ Watch out:
 |---|---|---|
 | SRET, supervisor CSRs | Supervisor mode (xv6's kernel runs there) | Supervisor and user modes |
 | `time` CSR (`rdtime`), Sstc's `stimecmp` | xv6's timer | Supervisor and user modes |
-| SFENCE.VMA, `satp` | Paging | Sv39 |
+| `satp` modes other than Bare, the page walk | Paging | Sv39 (in progress: SFENCE.VMA, SUM, MXR, TVM are in) |
 | C (compressed 16-bit instructions) | Optional: smaller code | Maybe later |
 Notes:
 - CSR instructions are I-type whose 12-bit immediate is the CSR address (not sign-extended); the immediate forms put a 5-bit value in the rs1 field.
 - ECALL, EBREAK, MRET and WFI have every field fixed, so the emulator matches the whole 32-bit word.
-- Unprivileged vs privileged: everything here is from the unprivileged spec except MRET and SRET (`trap_return.odin`) and WFI (`rv64i_system.odin`, next to ECALL and EBREAK, which share its opcode). SFENCE.VMA comes with paging.
+- Unprivileged vs privileged: everything here is from the unprivileged spec except MRET and SRET (`trap_return.odin`), WFI (`rv64i_system.odin`, next to ECALL and EBREAK, which share its opcode) and SFENCE.VMA (`paging.odin`).
 
 ### Upper immediates (rv64i_upper.odin)
 
@@ -200,7 +200,7 @@ The A extension: lr, sc and the AMOs. R-type, opcode 0101111 (AMO). funct5 (bits
 | AMOMINU / AMOMAXU | 11000 / 11100 | unsigned min / max |
 Misaligned: LR raises Load_Address_Misaligned, SC and AMOs Store_Address_Misaligned. Outside RAM (nothing there, or a device: atomics work on RAM only): Load_Access_Fault for LR, Store_Access_Fault for SC and AMOs. Trap entry clears the reservation, and undo restores it.
 
-### Fences and system (rv64i_system.odin, trap_return.odin)
+### Fences and system (rv64i_system.odin, trap_return.odin, paging.odin)
 
 The fences, ecall, ebreak, and the privileged mret, sret and wfi.
 | Instruction | Encoding | Effect today |
@@ -211,6 +211,7 @@ The fences, ecall, ebreak, and the privileged mret, sret and wfi.
 | EBREAK | 0x00100073 | trap `Breakpoint`; with no handler set up, the normal way for test programs to stop |
 | MRET (privileged) | 0x30200073 | return from a trap: pc = mepc, privilege = MPP, MIE = MPIE, MPIE = 1 (`trap_return.odin`) |
 | SRET (privileged) | 0x10200073 | return from a supervisor trap: pc = sepc, privilege = SPP, SIE = SPIE, SPIE = 1; illegal in user mode (`trap_return.odin`) |
+| SFENCE.VMA rs1, rs2 (privileged) | funct7 0001001, funct3 000, rd 0 | forget remembered translations: a no-op (no TLB); illegal in user mode, and in supervisor mode with mstatus.TVM (`paging.odin`) |
 | WFI (privileged) | 0x10500073 | no-op: "wait for interrupt" is only a hint, and time here counts steps, so a loop around WFI still reaches its timer interrupt |
 
 ### CSR instructions (Zicsr, zicsr.odin)

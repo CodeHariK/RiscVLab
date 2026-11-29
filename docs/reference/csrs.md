@@ -124,8 +124,8 @@ Does: the hart's global state: whether interrupts are on, and what to restore wh
 
 Fields: one 64-bit register made of small fields; these are the ones this emulator has (the rest read 0):
 ```
-  bit:    63..36 | 35 34 | 33 32 | 31..13 | 12 11 | 10 9 |  8  |  7   | 6 |  5   | 4 |  3  | 2 |  1  | 0
-  field:   (0)   |  SXL  |  UXL  |  (0)   |  MPP  | (0)  | SPP | MPIE | 0 | SPIE | 0 | MIE | 0 | SIE | 0
+  bit:    63..36 | 35 34 | 33 32 | 31..23 | 22  | 21 | 20  | 19  | 18  | 17..13 | 12 11 | 10 9 |  8  |  7   | 6 |  5   | 4 |  3  | 2 |  1  | 0
+  field:   (0)   |  SXL  |  UXL  |  (0)   | TSR | 0  | TVM | MXR | SUM |  (0)   |  MPP  | (0)  | SPP | MPIE | 0 | SPIE | 0 | MIE | 0 | SIE | 0
 
   low 16 bits of mstatus = 0x1880 = binary 0001 1000 1000 0000
                                               ^ ^    ^
@@ -135,6 +135,9 @@ Fields: one 64-bit register made of small fields; these are the ones this emulat
 - MPIE (bit 7): MIE as it was before the last trap. `mret` copies it back into MIE.
 - MPP (bits 12..11): where the next `mret` goes, which is the level the last trap came from: 0b00 user, 0b01 supervisor, 0b11 machine (0b10 is reserved). It is a return slot, not the level the hart runs at: writing it changes nothing until `mret` (see privilege).
 - SIE (bit 1), SPIE (bit 5), SPP (bit 8): supervisor mode's copies of MIE, MPIE and MPP, for traps into supervisor mode. SPP is one bit (0 user, 1 supervisor): a trap into supervisor mode never comes from machine mode. Supervisor mode reaches them through sstatus.
+- SUM (bit 18), "supervisor user memory": while set, supervisor mode may load and store in user pages (page-table entries with U = 1). Off, it may not, so a kernel bug can't quietly read or scribble on a process's memory; the kernel turns it on just around copying to and from a process. It never lets supervisor mode run user code.
+- MXR (bit 19), "make executable readable": while set, loads may read pages marked execute-only.
+- TVM (bit 20), "trap virtual memory": while set, `satp` and `sfence.vma` are illegal in supervisor mode, so machine mode (a hypervisor) handles page-table changes. Machine mode only; sstatus doesn't show it.
 - TSR (bit 22), "trap SRET": while set, `sret` in supervisor mode is an illegal instruction, so it traps to machine mode. For hypervisors, which run a guest kernel in supervisor mode and need to see its returns. Machine mode's own `sret` isn't affected; sstatus doesn't show the bit.
 - UXL (bits 33..32), SXL (bits 35..34): how wide user and supervisor mode are: 1 = 32-bit, 2 = 64-bit, 3 = 128-bit. A hart may let machine mode run a lower mode at 32 bits; this one is RV64 in every mode, so both read 2 and can't be changed. That is why mstatus reads 0xa00001800 at reset, not 0x1800: the 0xa is 0b1010, SXL = 2 and UXL = 2.
 
@@ -148,7 +151,7 @@ Why mret restores it, instead of the handler doing `csrsi mstatus, 8` (MIE = 1) 
 
 For: turning interrupts on and off (`csrsi mstatus, 0x8` / `csrci mstatus, 0x8`), and choosing which mode `mret` enters: an OS sets MPP to user mode, then `mret`s into a user program.
 
-Emulator: all three modes exist, so MPP holds 0b11 (machine), 0b01 (supervisor) or 0b00 (user); writing the reserved 0b10 leaves it as it was (WARL). After `mret`, MPP = 0b00, the least privileged mode. mstatus starts as 0xa00001800 (MPP = machine, UXL = SXL = 2; MSTATUS_RESET, core/privilege.odin). SIE, SPIE and SPP are written by traps delegated to supervisor mode (medeleg) and read back by `sret`. SUM and MXR arrive with paging.
+Emulator: all three modes exist, so MPP holds 0b11 (machine), 0b01 (supervisor) or 0b00 (user); writing the reserved 0b10 leaves it as it was (WARL). After `mret`, MPP = 0b00, the least privileged mode. mstatus starts as 0xa00001800 (MPP = machine, UXL = SXL = 2; MSTATUS_RESET, core/privilege.odin). SIE, SPIE and SPP are written by traps delegated to supervisor mode (medeleg) and read back by `sret`. SUM, MXR and TVM are stored (and TVM already makes `satp` and `sfence.vma` illegal in supervisor mode); SUM and MXR start mattering when paging checks pages.
 
 Watch out: MIE only affects interrupts (the CLINT's timer, lesson 21); exceptions from instructions happen whatever MIE says.
 
@@ -236,7 +239,7 @@ How it works: the exception codes the emulator raises today:
 | 0x8 | Ecall_From_U_Mode | ecall in user mode |
 | 0x9 | Ecall_From_S_Mode | ecall in supervisor mode |
 | 0xb | Ecall_From_M_Mode | ecall in machine mode |
-Page faults (0xc, 0xd, 0xf) come with paging. The interrupts have bit 63 set, then their bit in mip:
+The page faults (0xc fetch, 0xd load, 0xf store) are defined and delegable; paging raises them once it translates addresses. The interrupts have bit 63 set, then their bit in mip:
 | mcause | Cause | When |
 |---|---|---|
 | 0x8000000000000001 | Supervisor_Software_Interrupt | SSIP, not delegated (delegated, it goes to scause) |
@@ -420,7 +423,7 @@ The bits this hart has:
 | 4, 5, 6, 7 | the load and store misaligned and access faults |
 | 8, 9 | ecall from user mode, ecall from supervisor mode |
 | 11 | ecall from machine mode: can never be delegated, always reads 0 |
-| 12, 13, 15 | the page faults (with paging, later) |
+| 12, 13, 15 | the page faults: fetch, load, store (xv6's kernel handles its processes' own) |
 
 For: an OS kernel in supervisor mode handling its own programs' exceptions. Without delegation, every system call and fault from a user program would trap to machine mode (the firmware), which would have to pass it on to the kernel. xv6's firmware stage (start.c) sets medeleg to all ones at boot, so everything that can go to the kernel does. Interrupts have their own register, mideleg.
 

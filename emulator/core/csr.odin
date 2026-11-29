@@ -101,8 +101,8 @@ CSR_INSTRET :: 0xC02
 // fields. The ones this hart has so far (the rest read 0; paging adds
 // SUM and MXR later):
 //
-//   bit:   63..36 | 35 34 | 33 32 | 31..23 | 22  | 21..13 | 12 11 | 10 9 | 8   | 7    | 6 | 5    | 4 | 3   | 2 | 1   | 0
-//   field:  (0)   |  SXL  |  UXL  |  (0)   | TSR |  (0)   |  MPP  | (0)  | SPP | MPIE | 0 | SPIE | 0 | MIE | 0 | SIE | 0
+//   bit:   63..36 | 35 34 | 33 32 | 31..23 | 22  | 21 | 20  | 19  | 18  | 17..13 | 12 11 | 10 9 | 8   | 7    | 6 | 5    | 4 | 3   | 2 | 1   | 0
+//   field:  (0)   |  SXL  |  UXL  |  (0)   | TSR | 0  | TVM | MXR | SUM |  (0)   |  MPP  | (0)  | SPP | MPIE | 0 | SPIE | 0 | MIE | 0 | SIE | 0
 //
 //   MIE   machine interrupts on (only matters in machine mode)
 //   MPIE  what MIE was before the last trap (MRET puts it back)
@@ -113,6 +113,13 @@ CSR_INSTRET :: 0xC02
 //         traps into supervisor mode (SRET returns with them). SPP is
 //         one bit: a trap into supervisor mode can only come from user
 //         (0) or supervisor (1).
+//   SUM   "supervisor user memory": supervisor mode may load and store in
+//         user pages (PTE U = 1); off, it may not, so a kernel bug can't
+//         quietly use a process's memory. Never lets it run user code.
+//   MXR   "make executable readable": loads may read execute-only pages.
+//   TVM   "trap virtual memory": satp and SFENCE.VMA are illegal in
+//         supervisor mode, so machine mode handles page-table changes.
+//         Machine mode only, like TSR.
 //   TSR   "trap SRET": SRET in supervisor mode is illegal, so it traps to
 //         machine mode (exec_sret). Machine mode only: sstatus can't
 //         see it.
@@ -124,6 +131,9 @@ MSTATUS_MIE :: u64(1) << 3
 MSTATUS_SPIE :: u64(1) << 5
 MSTATUS_MPIE :: u64(1) << 7
 MSTATUS_SPP :: u64(1) << 8
+MSTATUS_SUM :: u64(1) << 18
+MSTATUS_MXR :: u64(1) << 19
+MSTATUS_TVM :: u64(1) << 20
 MSTATUS_TSR :: u64(1) << 22
 MSTATUS_UXL :: u64(0b11) << 32
 MSTATUS_SXL :: u64(0b11) << 34
@@ -135,7 +145,7 @@ MSTATUS_XL_64 :: u64(2) << 32 | u64(2) << 34
 // through this mask. Supervisor mode can't use mstatus (0x300 is machine
 // only), so it reads and writes its own fields here, without seeing or
 // changing the machine ones (MIE, MPIE, MPP).
-SSTATUS_MASK :: MSTATUS_SIE | MSTATUS_SPIE | MSTATUS_SPP
+SSTATUS_MASK :: MSTATUS_SIE | MSTATUS_SPIE | MSTATUS_SPP | MSTATUS_SUM | MSTATUS_MXR
 // What a read of sstatus shows: those fields, and UXL (read-only), so
 // supervisor mode can see how wide user mode is. (SXL is machine mode's
 // business: sstatus doesn't show it.)
@@ -156,8 +166,9 @@ MSTATUS_TRAP_FIELDS_S :: MSTATUS_SIE | MSTATUS_SPIE
 // writable: 0 to 9 (misaligned and access faults, illegal instruction,
 // breakpoint, ecall from user and supervisor). Cause 11, ecall from
 // machine mode, can never be delegated, so its bit reads 0; 10 is
-// reserved. The page faults (12, 13, 15) join with paging.
-MEDELEG_WRITABLE :: u64(0b11_1111_1111) // causes 0..9
+// reserved. The page faults (12, 13, 15) can be delegated too: xv6's
+// kernel handles its processes' page faults.
+MEDELEG_WRITABLE :: u64(0b1011_0011_1111_1111) // causes 0..9, 12, 13, 15
 
 // mcounteren / scounteren, counter enable: one bit per counter, at the
 // counter's offset from cycle (0xc00 + n):
@@ -303,7 +314,8 @@ Csr_File :: struct {
 // True if the current privilege level may access the CSR: bits 9:8 of
 // its address are the lowest level allowed (0 user, 1 supervisor,
 // 3 machine). A few CSRs also need machine mode's permission: the
-// counters (counter_allowed) and stimecmp (stimecmp_allowed).
+// counters (counter_allowed), stimecmp (stimecmp_allowed), and satp
+// (mstatus.TVM).
 csr_allowed :: proc(cpu: ^Cpu, address: u32) -> bool {
 	if u32(cpu.privilege) < csr_level(address) {
 		return false
@@ -313,6 +325,9 @@ csr_allowed :: proc(cpu: ^Cpu, address: u32) -> bool {
 		return counter_allowed(cpu, address)
 	case CSR_STIMECMP:
 		return stimecmp_allowed(cpu)
+	case CSR_SATP:
+		// mstatus.TVM: machine mode handles supervisor mode's page tables.
+		return !(cpu.privilege == .Supervisor && cpu.csr.mstatus & MSTATUS_TVM != 0)
 	}
 	return true
 }
@@ -454,7 +469,7 @@ csr_write :: proc(cpu: ^Cpu, address: u32, value: u64) -> (ok: bool) {
 			mpp = mstatus_mpp(csr.mstatus)
 		}
 		// UXL and SXL can't be written: they stay 2 (64-bit).
-		csr.mstatus = mstatus_with_mpp(value & (MSTATUS_MIE | MSTATUS_MPIE | MSTATUS_TSR | SSTATUS_MASK), mpp) | MSTATUS_XL_64
+		csr.mstatus = mstatus_with_mpp(value & (MSTATUS_MIE | MSTATUS_MPIE | MSTATUS_TVM | MSTATUS_TSR | SSTATUS_MASK), mpp) | MSTATUS_XL_64
 	case CSR_SSTATUS:
 		// Only the supervisor fields change; the machine ones stay.
 		csr.mstatus = (csr.mstatus &~ SSTATUS_MASK) | (value & SSTATUS_MASK)

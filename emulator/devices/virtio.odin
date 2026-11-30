@@ -46,7 +46,7 @@ import rv "../core"
 //
 // The registers are 4 bytes, and only 4-byte accesses work on them; the
 // config space takes any size. Other offsets read 0 and ignore writes.
-// Requests (queue notify) come next: for now notify does nothing.
+// What a queue notify does is in virtio_queue.odin.
 
 VIRTIO_MAGIC :: u32(0x7472_6976) // "virt", little-endian
 VIRTIO_VERSION :: u32(2)
@@ -104,8 +104,19 @@ Virtio_Registers :: struct {
 	queue_sel:           u8,
 	queue_ready:         bool,
 	interrupt_status:    u8,
+	// How many available-ring entries the device has done (wrapping at
+	// 65536, like the ring's idx): it isn't a register the driver sees.
+	last_avail:          u16,
 }
-#assert(size_of(Virtio_Registers) <= rv.DEVICE_STATE_SIZE)
+
+// What undo puts back (virtio_save): the registers, and how long the log
+// of overwritten RAM and disk bytes was.
+@(private = "file")
+Virtio_Saved :: struct {
+	registers:  Virtio_Registers,
+	log_length: u64,
+}
+#assert(size_of(Virtio_Saved) <= rv.DEVICE_STATE_SIZE)
 
 Virtio :: struct {
 	registers: Virtio_Registers,
@@ -113,6 +124,11 @@ Virtio :: struct {
 	// never change the file. Empty: no disk, and the device reads as
 	// "nothing here" (device ID 0), as QEMU's empty virtio slots do.
 	disk:      []u8,
+	// The machine's RAM, which requests read and write directly (as DMA).
+	ram:       []u8,
+	// The RAM and disk bytes requests overwrote, for undo
+	// (virtio_queue.odin); empty in builds that don't record steps.
+	undo_log:  [dynamic]u8,
 }
 
 // Creates the virtio device at rv.VIRTIO_BASE with a copy of `image` as
@@ -120,6 +136,7 @@ Virtio :: struct {
 // bus_destroy. nil if the bus has no room.
 virtio_attach :: proc(bus: ^rv.Bus, image: []u8) -> ^Virtio {
 	virtio := new(Virtio)
+	virtio.ram = bus.ram
 	if len(image) > 0 {
 		virtio.disk = make([]u8, len(image))
 		copy(virtio.disk, image)
@@ -228,7 +245,7 @@ virtio_store :: proc(data: rawptr, offset: u64, size: u64, value: u64, _: u64) -
 			registers.queue_ready = word & 1 != 0
 		}
 	case VIRTIO_MMIO_QUEUE_NOTIFY:
-		// Requests come next (V2): nothing to do yet.
+		virtio_notify(virtio, word)
 	case VIRTIO_MMIO_INTERRUPT_ACK:
 		registers.interrupt_status &= ~u8(word)
 	case VIRTIO_MMIO_STATUS:
@@ -287,21 +304,29 @@ set_high_half :: proc(address: ^u64, word: u32, queue_zero: bool) {
 @(private = "file")
 virtio_save :: proc(data: rawptr) -> rv.Device_State {
 	virtio := (^Virtio)(data)
+	saved := Virtio_Saved {
+		registers  = virtio.registers,
+		log_length = u64(len(virtio.undo_log)),
+	}
 	state: rv.Device_State
-	mem.copy(&state, &virtio.registers, size_of(Virtio_Registers))
+	mem.copy(&state, &saved, size_of(saved))
 	return state
 }
 
 @(private = "file")
 virtio_restore :: proc(data: rawptr, state: rv.Device_State) {
 	virtio := (^Virtio)(data)
+	saved: Virtio_Saved
 	state := state
-	mem.copy(&virtio.registers, &state, size_of(Virtio_Registers))
+	mem.copy(&saved, &state, size_of(saved))
+	virtio.registers = saved.registers
+	virtio_undo_writes(virtio, int(saved.log_length))
 }
 
 @(private = "file")
 virtio_destroy :: proc(data: rawptr) {
 	virtio := (^Virtio)(data)
 	delete(virtio.disk)
+	delete(virtio.undo_log)
 	free(virtio)
 }

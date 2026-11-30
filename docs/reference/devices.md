@@ -222,13 +222,31 @@ The setup, step by step, as xv6's virtio_disk_init does it:
   queue num = 8; the three addresses; queue ready = 1
   status |= DRIVER_OK (4)                    ready for requests
 ```
-A request is then three descriptors in RAM (a header with the sector number and read or write, the 512 bytes, a status byte), put on the available ring and announced with queue notify; the device does it, puts it on the used ring and interrupts through the PLIC (source 1).
+Then the requests. The queue is three arrays in RAM that the driver allocated and gave the addresses of:
+```
+  descriptor table   16 bytes each: address u64, length u32, flags u16, next u16
+                     flags: 1 NEXT (the chain goes on at `next`), 2 WRITE (the device writes this buffer)
+  available ring     flags u16, idx u16, ring[8] u16      the driver adds a chain's first descriptor
+  used ring          flags u16, idx u16, ring[8] {id u32, length u32}    the device adds what it finished
+```
+One disk read, as xv6's virtio_disk_rw does it (block 5 is sectors 10 and 11):
+```
+  desc 0  header: type 0 (read), sector 10     16 bytes   NEXT          device reads
+  desc 1  b->data                              1024 bytes NEXT WRITE    device writes
+  desc 2  status byte (xv6 puts 0xff there)    1 byte     WRITE         device writes
+  avail ring[idx % 8] = 0; avail idx += 1; sw 0, queue notify
+  the device: copies sectors 10-11 into b->data, status = 0,
+              used ring[used idx % 8] = {0, 1025}; used idx += 1; interrupt status bit 0 -> PLIC source 1
+  the kernel: devintr claims 1, virtio_disk_intr acks the interrupt, sees used idx moved,
+              reads status 0, wakes the process waiting for the block
+```
+Idx in both rings only counts up (wrapping at 65536); the slot is idx % 8. The device remembers how far it has got in the available ring, so one notify does every request added since the last one. The status byte says how it went: 0 done, 1 I/O error (sectors past the end of the disk), 2 unsupported (any type but read or write).
 
 For: xv6 keeps its whole file system on this disk: every file read or write ends up as a request here. `rvemu --disk fs.img` attaches an image file as the disk.
 
-Emulator: one queue (0) of up to 8 entries, a disk held in memory (the image is copied in; nothing is written back to the file). Only the VERSION_1 feature (bit 32) is offered; a driver asking for anything else gets FEATURES_OK cleared, as the spec says. Without a disk, device ID reads 0 and queue num max 0, like QEMU's empty slots. The registers take 4-byte accesses only, the config space any size; capacity is read-only. Reads change nothing. Undo restores the registers. Requests (queue notify) are coming next: for now a notify does nothing.
+Emulator: one queue (0) of up to 8 entries, a disk held in memory (the image is copied in; nothing is written back to the file). Only the VERSION_1 feature (bit 32) is offered; a driver asking for anything else gets FEATURES_OK cleared, as the spec says. Without a disk, device ID reads 0 and queue num max 0, like QEMU's empty slots. The registers take 4-byte accesses only, the config space any size; capacity is read-only. Reads change nothing. A request is done at once, inside the store to queue notify, and the interrupt is up before the next instruction: the disk takes no time. The driver's NO_INTERRUPT flag (available ring flags bit 0) is obeyed. A request that makes no sense (an address outside RAM, a chain longer than the queue, which means it loops, a header the device would write or a status it would read, a data buffer the wrong way round) sets DEVICE_NEEDS_RESET (64) in status and the queue stops until a reset. The device writes RAM and the disk directly (devices/virtio_queue.odin), so undo can't use the step's own record: the device keeps a log of the bytes it overwrote, and stepping back over a notify puts them back, in RAM and on the disk, along with the used ring and the registers. In the debugger that log only grows (like the Console output).
 
-Watch out: the queue addresses are physical: the device doesn't go through the page table. And the spec has the driver add the status bits in order, with only reset (0) clearing them; the emulator keeps whatever is written, so a driver that skips a step works here and may fail on QEMU.
+Watch out: the queue and buffer addresses are physical: the device doesn't go through the page table, so a kernel with paging on must hand it physical addresses (xv6 maps the kernel at the same addresses, so its pointers already are). Writes by the device don't break an lr / sc reservation here. And the spec has the driver add the status bits in order, with only reset (0) clearing them; the emulator keeps whatever is written, so a driver that skips a step works here and may fail on QEMU.
 
 Related: plic, mmio, memory-map, interrupt
 

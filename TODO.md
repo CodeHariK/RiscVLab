@@ -54,8 +54,9 @@ and, where it teaches something new, a lesson.
       Encoding tab's 16-bit fields) know them; rv64uc passes; lesson 29
 - [x] PLIC (interrupt controller) and UART interrupts: lesson 30; input from
       rvemu --input and lessons' "# Input:" line (typing in the debugger later)
-- [ ] virtio disk (xv6's file system): the registers and rvemu --disk
-      (done); requests on queue notify, the Devices tab, a lesson (next)
+- [ ] virtio disk (xv6's file system): the registers, rvemu --disk and
+      requests on queue notify, with undo (done); the Devices tab, a
+      lesson (next). Later: trim the device's undo log with the history
 - [ ] Boot stock xv6 with one hart (CPUS=1); needs riscv64-elf-gcc
 - [ ] More harts (xv6's default)
 

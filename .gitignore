@@ -22,3 +22,6 @@ bin/
 
 # riscv-tests source (downloaded by tests/riscv-tests/fetch.sh)
 tests/riscv-tests/src/
+
+# xv6 source and its build (downloaded by tests/xv6/fetch.sh)
+tests/xv6/src/

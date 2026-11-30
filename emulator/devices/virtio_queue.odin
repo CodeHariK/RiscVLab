@@ -262,3 +262,83 @@ virtio_undo_writes :: proc(virtio: ^Virtio, length: int) {
 		resize(&virtio.undo_log, start)
 	}
 }
+
+// --- For the debugger: queue 0 as it is in RAM, read without changing
+// anything ---
+
+// What one request asks for: the chain from descriptor `head`, read from
+// RAM now (the driver may have reused it since the device did it).
+Virtio_Request :: struct {
+	head:         u16,
+	descriptors:  int, // in the chain, header and status included
+	type:         u32, // VIRTIO_BLK_T_IN (read), VIRTIO_BLK_T_OUT (write), ...
+	sector:       u64,
+	data_address: u64, // the first data buffer
+	data_length:  u64, // all the data buffers together
+	status:       u8, // the status byte: VIRTIO_BLK_S_*, or 0xff as xv6 leaves it before
+}
+
+// The request whose chain starts at descriptor `head`; ok = false if
+// queue 0 isn't set up or the chain is broken.
+virtio_request_at :: proc(virtio: ^Virtio, head: u16) -> (request: Virtio_Request, ok: bool) {
+	if !virtio.registers.queue_ready || virtio.registers.queue_num == 0 {
+		return {}, false
+	}
+	chain: [VIRTIO_QUEUE_SIZE]Virtq_Desc
+	count := virtio_read_chain(virtio, head, &chain) or_return
+	if count < 2 {
+		return {}, false
+	}
+	request.head = head
+	request.descriptors = count
+	request.type = u32(ram_read(virtio, chain[0].address, 4) or_return)
+	request.sector = ram_read(virtio, chain[0].address + 8, 8) or_return
+	request.status = u8(ram_read(virtio, chain[count - 1].address, 1) or_return)
+	if count > 2 {
+		request.data_address = chain[1].address
+	}
+	for buffer in chain[1:count - 1] {
+		request.data_length += u64(buffer.length)
+	}
+	return request, true
+}
+
+// Descriptor `index` of queue 0's table.
+virtio_descriptor :: proc(virtio: ^Virtio, index: u16) -> (descriptor: Virtq_Desc, ok: bool) {
+	if !virtio.registers.queue_ready || u32(index) >= virtio.registers.queue_num {
+		return {}, false
+	}
+	at := virtio.registers.queue_desc + 16 * u64(index)
+	descriptor.address = ram_read(virtio, at, 8) or_return
+	descriptor.length = u32(ram_read(virtio, at + 8, 4) or_return)
+	descriptor.flags = u16(ram_read(virtio, at + 12, 2) or_return)
+	descriptor.next = u16(ram_read(virtio, at + 14, 2) or_return)
+	return descriptor, true
+}
+
+// The rings' idx counters: how many requests the driver has added, and
+// how many the device has put on the used ring.
+virtio_ring_indexes :: proc(virtio: ^Virtio) -> (avail_idx: u16, used_idx: u16, ok: bool) {
+	if !virtio.registers.queue_ready {
+		return 0, 0, false
+	}
+	avail_idx = u16(ram_read(virtio, virtio.registers.queue_driver + 2, 2) or_return)
+	used_idx = u16(ram_read(virtio, virtio.registers.queue_device + 2, 2) or_return)
+	return avail_idx, used_idx, true
+}
+
+// Slot `slot` of the available ring: the head of a request.
+virtio_avail_entry :: proc(virtio: ^Virtio, slot: u16) -> (head: u16, ok: bool) {
+	num := u64(max(virtio.registers.queue_num, 1))
+	value := ram_read(virtio, virtio.registers.queue_driver + 4 + 2 * (u64(slot) % num), 2) or_return
+	return u16(value), true
+}
+
+// Slot `slot` of the used ring: {head, bytes written}.
+virtio_used_entry :: proc(virtio: ^Virtio, slot: u16) -> (head: u32, written: u32, ok: bool) {
+	num := u64(max(virtio.registers.queue_num, 1))
+	at := virtio.registers.queue_device + 4 + 8 * (u64(slot) % num)
+	head = u32(ram_read(virtio, at, 4) or_return)
+	written = u32(ram_read(virtio, at + 4, 4) or_return)
+	return head, written, true
+}

@@ -9,8 +9,8 @@ import state "../state"
 
 // The Devices tab: the registers of each device on the bus, what their
 // values mean, and which one the next instruction or the last step uses:
-// the CLINT (devices/clint.odin), then the UART (devices/uart.odin). The
-// PLIC will add its own section.
+// the CLINT (devices/clint.odin), the PLIC (devices/plic.odin), the UART
+// (devices/uart.odin) and the virtio disk (tab_devices_virtio.odin).
 //
 // Every register is listed, always in the same order; those DLAB hides
 // at offsets 0 and 1 get a light red background. "#4" in the first
@@ -47,6 +47,9 @@ tab_devices :: proc(session: ^state.Session) {
 	}
 	if session.uart != nil {
 		uart_section(session, next, last)
+	}
+	if session.virtio != nil {
+		virtio_section(session, next, last)
 	}
 }
 

@@ -89,6 +89,9 @@ device_register_name :: proc(session: ^Session, address: u64) -> string {
 		}
 		return intern_name(fmt.tprintf("plic.%s", name))
 	}
+	if device.name == "virtio" {
+		return virtio_register_key(address - device.base)
+	}
 	if device.name != "uart" || session.uart == nil {
 		return ""
 	}
@@ -215,3 +218,26 @@ intern_name :: proc(name: string) -> string {
 	return kept
 }
 
+
+// "virtio.status": the key for a store to the virtio register at
+// `offset`. The two halves of a queue address share one key
+// ("virtio.queue_desc"), the row the Devices tab has; read-only registers
+// get "" (writes to them are ignored).
+@(private = "file")
+virtio_register_key :: proc(offset: u64) -> string {
+	switch devices.virtio_register_name(offset) {
+	case "device_features_sel": return "virtio.device_features_sel"
+	case "driver_features": return "virtio.driver_features"
+	case "driver_features_sel": return "virtio.driver_features_sel"
+	case "queue_sel": return "virtio.queue_sel"
+	case "queue_num": return "virtio.queue_num"
+	case "queue_ready": return "virtio.queue_ready"
+	case "queue_notify": return "virtio.queue_notify"
+	case "interrupt_ack": return "virtio.interrupt_ack"
+	case "status": return "virtio.status"
+	case "queue_desc_low", "queue_desc_high": return "virtio.queue_desc"
+	case "queue_driver_low", "queue_driver_high": return "virtio.queue_driver"
+	case "queue_device_low", "queue_device_high": return "virtio.queue_device"
+	}
+	return ""
+}

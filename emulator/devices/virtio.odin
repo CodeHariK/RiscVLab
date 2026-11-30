@@ -166,6 +166,40 @@ virtio_interrupt :: proc(virtio: ^Virtio) -> bool {
 	return virtio.registers.interrupt_status != 0
 }
 
+// The name of the register at `offset`, for the debugger: "status",
+// "queue_desc_low", "capacity" (the config space's 8 bytes); "" between
+// the registers.
+virtio_register_name :: proc(offset: u64) -> string {
+	switch offset {
+	case VIRTIO_MMIO_MAGIC: return "magic"
+	case VIRTIO_MMIO_VERSION: return "version"
+	case VIRTIO_MMIO_DEVICE_ID: return "device_id"
+	case VIRTIO_MMIO_VENDOR_ID: return "vendor_id"
+	case VIRTIO_MMIO_DEVICE_FEATURES: return "device_features"
+	case VIRTIO_MMIO_DEVICE_FEATURES_SEL: return "device_features_sel"
+	case VIRTIO_MMIO_DRIVER_FEATURES: return "driver_features"
+	case VIRTIO_MMIO_DRIVER_FEATURES_SEL: return "driver_features_sel"
+	case VIRTIO_MMIO_QUEUE_SEL: return "queue_sel"
+	case VIRTIO_MMIO_QUEUE_NUM_MAX: return "queue_num_max"
+	case VIRTIO_MMIO_QUEUE_NUM: return "queue_num"
+	case VIRTIO_MMIO_QUEUE_READY: return "queue_ready"
+	case VIRTIO_MMIO_QUEUE_NOTIFY: return "queue_notify"
+	case VIRTIO_MMIO_INTERRUPT_STATUS: return "interrupt_status"
+	case VIRTIO_MMIO_INTERRUPT_ACK: return "interrupt_ack"
+	case VIRTIO_MMIO_STATUS: return "status"
+	case VIRTIO_MMIO_QUEUE_DESC_LOW: return "queue_desc_low"
+	case VIRTIO_MMIO_QUEUE_DESC_HIGH: return "queue_desc_high"
+	case VIRTIO_MMIO_QUEUE_DRIVER_LOW: return "queue_driver_low"
+	case VIRTIO_MMIO_QUEUE_DRIVER_HIGH: return "queue_driver_high"
+	case VIRTIO_MMIO_QUEUE_DEVICE_LOW: return "queue_device_low"
+	case VIRTIO_MMIO_QUEUE_DEVICE_HIGH: return "queue_device_high"
+	}
+	if offset >= VIRTIO_MMIO_CONFIG && offset < VIRTIO_MMIO_CONFIG + 8 {
+		return "capacity"
+	}
+	return ""
+}
+
 // The disk's size in 512-byte sectors (the config space's capacity).
 virtio_capacity :: proc(virtio: ^Virtio) -> u64 {
 	return u64(len(virtio.disk)) / VIRTIO_SECTOR_SIZE

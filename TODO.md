@@ -43,8 +43,11 @@ and, where it teaches something new, a lesson.
       xv6's shell from rvemu
 - [ ] UART output is kept whole (undo puts back its length); a long xv6
       session will want the oldest output dropped (rvemu has printed it)
-- [ ] Sv39 paging: page tables, page faults, satp, sfence.vma; a debugger
-      view of one address being translated
+- [x] Sv39 paging: the walk for every fetch, load, store and atomic below
+      machine mode (and machine mode with MPRV), page faults, A / D set by
+      the hart, satp, sfence.vma; the debugger follows a virtual pc, a
+      Paging tab shows each walk, the Steps tab explains faults and A / D;
+      lesson 28. Not yet: a TLB (only if xv6 runs too slowly without)
 - [ ] PLIC (interrupt controller)
 - [ ] virtio disk (xv6's file system)
 - [ ] Boot stock xv6 with one hart (CPUS=1); needs riscv64-elf-gcc

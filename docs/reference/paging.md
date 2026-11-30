@@ -32,7 +32,9 @@ The kernel's table maps RAM and the devices at their own addresses (an identity 
 Who uses Bare:
 - machine mode, always: firmware (OpenSBI), xv6's start.c.
 - a kernel's first steps, before its page table exists.
-- bare-metal programs: microcontrollers (many have no paging at all), the lessons here, riscv-tests' `-p-` tests. (Their `-v-` tests run the same tests in user mode under a small kernel with paging on: see sv39.)
+- bare-metal programs: microcontrollers (many have no paging at all), lessons 1 to 27 here, riscv-tests' `-p-` tests. (Their `-v-` tests run the same tests in user mode under a small kernel with paging on: see sv39.)
+
+Lesson 28 is the whole story on one page: a kernel builds a three-level table, turns paging on, runs a program at virtual 0x1000, watches the hart set A and D, and maps a page on demand when the program touches an unmapped one.
 
 For: an OS, once it runs:
 - isolation: a process reaches only the pages its table maps with U, so it can't touch the kernel or other processes.

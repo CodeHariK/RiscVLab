@@ -80,8 +80,17 @@ Fields:
 - LSR bit 5, THRE: THR can take the next byte.
 - LSR bit 6, TEMT: everything has been sent.
 - LCR bit 7, DLAB: offsets 0 and 1 become the divisor latch (DLL, DLM), which sets the baud rate. Drivers set it first, then clear DLAB.
+- IER bit 0: interrupt when a byte is received. IER bit 1: interrupt when THR is empty (ready to send).
 
-Emulator: sending is instant, so THRE is always 1 and the byte appears at once: in the Console tab of the debugger, and on stdout with rvemu. The baud rate changes nothing (there is no wire). Only byte loads and stores are allowed, as on the real chip. Interrupts (IER) are kept but never raised until the PLIC arrives. Received bytes will come from the keyboard when xv6 needs them.
+Interrupts, instead of polling LSR: the UART raises its interrupt line when an enabled event is pending, and ISR says which one to handle:
+| ISR bits 3..0 | Pending | Ends when |
+|---|---|---|
+| 0x04 | received data (IER bit 0) | RBR has been read until empty |
+| 0x02 | THR empty, ready to send (IER bit 1) | ISR is read while it names it, or a byte is sent |
+| 0x01 | nothing | |
+Received data comes first. The THR-empty interrupt is an event: it starts when THR empties, and when IER bit 1 is turned on while THR is empty, which is how a driver asks to be told it may send. xv6 turns both on: received data brings the keyboard in, THR empty tells it to send the next queued byte.
+
+Emulator: sending is instant, so THRE is always 1 and the byte appears at once: in the Console tab of the debugger, and on stdout with rvemu. A THR-empty interrupt therefore starts right after every byte sent. The baud rate changes nothing (there is no wire). Only byte loads and stores are allowed, as on the real chip. The interrupt line (uart_interrupt, devices/uart.odin) goes nowhere yet: the PLIC, next, will pass it to the hart. Undo puts a handled THR-empty interrupt back. Received bytes will come from the keyboard when xv6 needs them.
 
 Watch out: a real UART sends slowly (a byte takes about 87 microseconds at 115200 baud), far slower than the CPU. A program that stores to THR without checking THRE loses bytes on real hardware, even though it works here.
 

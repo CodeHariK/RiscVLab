@@ -18,6 +18,8 @@ import devices "../devices"
 THR :: rv.UART_BASE + 0 // THR (send) when storing; RBR (receive) when loading
 LSR :: rv.UART_BASE + 5 // line status: bit 0 data ready, bit 5 ready to send
 LCR :: rv.UART_BASE + 3 // line control: byte format, and DLAB in bit 7
+IER :: rv.UART_BASE + 1 // interrupt enable: bit 0 received data, bit 1 THR empty
+ISR :: rv.UART_BASE + 2 // interrupt status (read): 0x04 received, 0x02 THR empty, 0x01 none
 
 // A machine with a UART and room for a few undo records. Also returns the
 // UART itself, so a test can look at `output` and give it `input`.
@@ -164,3 +166,93 @@ devices_cannot_overlap :: proc(t: ^testing.T) {
 	// it, and uart_attach returns nil.
 	testing.expect(t, devices.uart_attach(&machine.bus) == nil)
 }
+
+// ------------------------------------------------------------ interrupts
+
+@(test)
+no_interrupt_until_one_is_enabled :: proc(t: ^testing.T) {
+	machine, uart := machine_with_uart()
+	defer rv.machine_destroy(&machine)
+	// A byte waiting and THR empty, but IER = 0: nothing to report.
+	devices.uart_input(uart, {'x'})
+	isr, _ := rv.machine_load(&machine, ISR, 1)
+	testing.expect_value(t, isr, 0x01)
+	testing.expect(t, !devices.uart_interrupt(uart))
+}
+
+@(test)
+a_received_byte_interrupts_until_it_is_read :: proc(t: ^testing.T) {
+	machine, uart := machine_with_uart()
+	defer rv.machine_destroy(&machine)
+	rv.machine_store(&machine, IER, 1, 0x01) // received data only
+	testing.expect(t, !devices.uart_interrupt(uart)) // nothing received yet
+
+	devices.uart_input(uart, {'h', 'i'})
+	isr, _ := rv.machine_load(&machine, ISR, 1)
+	testing.expect_value(t, isr, 0x04) // received data
+	testing.expect(t, devices.uart_interrupt(uart))
+	// Reading ISR doesn't end it; reading RBR until it's empty does.
+	rv.machine_load(&machine, THR, 1) // 'h'
+	testing.expect(t, devices.uart_interrupt(uart)) // 'i' still waits
+	rv.machine_load(&machine, THR, 1) // 'i'
+	testing.expect(t, !devices.uart_interrupt(uart))
+	isr, _ = rv.machine_load(&machine, ISR, 1)
+	testing.expect_value(t, isr, 0x01)
+}
+
+@(test)
+thr_empty_interrupts_once_per_byte :: proc(t: ^testing.T) {
+	machine, uart := machine_with_uart()
+	defer rv.machine_destroy(&machine)
+	// Turning the THR-empty interrupt on while THR is empty raises it.
+	rv.machine_store(&machine, IER, 1, 0x02)
+	testing.expect(t, devices.uart_interrupt(uart))
+	// Peeking (the debugger) leaves it; reading ISR, which names it, ends it.
+	peeked, _ := rv.bus_peek(&machine.bus, ISR, 1, 0)
+	testing.expect_value(t, peeked, 0x02)
+	isr, _ := rv.machine_load(&machine, ISR, 1)
+	testing.expect_value(t, isr, 0x02)
+	testing.expect(t, !devices.uart_interrupt(uart))
+	// Sending a byte empties THR again at once: ready for the next one.
+	rv.machine_store(&machine, THR, 1, 'A')
+	testing.expect(t, devices.uart_interrupt(uart))
+	isr, _ = rv.machine_load(&machine, ISR, 1)
+	testing.expect_value(t, isr, 0x02)
+}
+
+@(test)
+received_data_comes_before_thr_empty :: proc(t: ^testing.T) {
+	machine, uart := machine_with_uart()
+	defer rv.machine_destroy(&machine)
+	rv.machine_store(&machine, IER, 1, 0x03) // both; THR empty is now pending
+	devices.uart_input(uart, {'k'})
+	// Both pending: ISR names received data, and reading it doesn't end
+	// the THR-empty one, which wasn't named.
+	isr, _ := rv.machine_load(&machine, ISR, 1)
+	testing.expect_value(t, isr, 0x04)
+	isr, _ = rv.machine_load(&machine, ISR, 1)
+	testing.expect_value(t, isr, 0x04)
+	rv.machine_load(&machine, THR, 1) // take 'k'
+	isr, _ = rv.machine_load(&machine, ISR, 1)
+	testing.expect_value(t, isr, 0x02) // now THR empty, still there
+}
+
+@(test)
+undo_brings_back_a_handled_interrupt :: proc(t: ^testing.T) {
+	// lbu t1, 2(s0) reads ISR, ending the THR-empty interrupt; stepping
+	// back makes it pending again (the UART's saved registers hold it).
+	machine, uart := machine_with_uart()
+	defer rv.machine_destroy(&machine)
+	LBU_T1_2_S0 :: u32(0x0024_4303)
+	rv.machine_store(&machine, rv.RAM_BASE, 4, u64(LBU_T1_2_S0))
+	machine.cpu.pc = rv.RAM_BASE
+	machine.cpu.regs[8] = rv.UART_BASE // s0
+	rv.machine_store(&machine, IER, 1, 0x02)
+
+	testing.expect(t, rv.machine_step(&machine) == nil) // the lbu runs
+	testing.expect_value(t, machine.cpu.regs[6], 0x02) // t1: THR empty
+	testing.expect(t, !devices.uart_interrupt(uart))
+	testing.expect(t, rv.machine_step_back(&machine))
+	testing.expect(t, devices.uart_interrupt(uart))
+}
+

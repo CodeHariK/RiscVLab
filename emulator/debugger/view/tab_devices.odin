@@ -224,14 +224,15 @@ byte_hex :: proc(value: u64) -> string {
 	return fmt.tprintf("0x%02x", value & 0xFF)
 }
 
-// IER bits 0..3: which events would interrupt (none can yet: no PLIC).
+// IER bits 0..3: which events interrupt. (Line status and modem never
+// happen here: no line errors, no modem.)
 @(private)
 interrupt_enable_text :: proc(ier: u8) -> string {
 	if ier == 0 {
 		return "interrupts: none enabled"
 	}
 	return fmt.tprintf(
-		"interrupts on: received=%d sent=%d line=%d modem=%d (none raised yet: no PLIC)",
+		"interrupts on: received=%d THR empty=%d line=%d modem=%d",
 		ier & 1,
 		(ier >> 1) & 1,
 		(ier >> 2) & 1,
@@ -239,10 +240,18 @@ interrupt_enable_text :: proc(ier: u8) -> string {
 	)
 }
 
+// ISR: the interrupt to handle (bits 3:0), and the FIFO bits (7:6).
 @(private)
 fifo_text :: proc(isr: u64) -> string {
 	fifos := "FIFOs on" if isr & 0xC0 != 0 else "FIFOs off"
-	return fmt.tprintf("interrupt status: none pending; %s", fifos)
+	pending := "none pending"
+	switch isr & 0x0F {
+	case 0x04:
+		pending = "received data (reading RBR ends it)"
+	case 0x02:
+		pending = "THR empty: ready to send (reading ISR or sending ends it)"
+	}
+	return fmt.tprintf("interrupt: %s; %s", pending, fifos)
 }
 
 // LCR: word length (bits 1:0), stop bits (bit 2), parity (bit 3), DLAB

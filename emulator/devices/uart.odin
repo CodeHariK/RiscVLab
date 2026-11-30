@@ -34,14 +34,35 @@ import rv "../core"
 //
 // Only byte accesses are allowed, as on the real chip's 8-bit bus: a
 // wider load or store raises an access fault. Offsets 8..0xff read as 0
-// and ignore writes. Interrupts (IER) are stored but never raised: they
-// arrive with the PLIC.
+// and ignore writes.
+//
+// Interrupts, so a driver needn't keep polling LSR. IER picks which
+// events raise the UART's interrupt line:
+//
+//   IER bit 0  a byte was received (DR)      ISR reads 0x04 ("received data")
+//   IER bit 1  THR is empty: ready to send   ISR reads 0x02 ("THR empty")
+//   neither pending                          ISR reads 0x01 ("none")
+//
+// ISR (offset 2, read) names the one to handle, received data first. The
+// received-data one lasts while a byte waits: reading RBR until it's
+// empty ends it. The THR-empty one is an event, kept in thre_pending: it
+// starts when THR empties (here at once, after every byte sent) and when
+// IER bit 1 is turned on while THR is empty; reading ISR when it names
+// THR empty, or sending another byte, ends it. (The line-status and
+// modem interrupts, IER bits 2 and 3, never happen: no line errors, no
+// modem.) The line goes to the PLIC (uart_interrupt), which tells the
+// hart.
 
 UART_LSR_DATA_READY :: u8(1 << 0)
 UART_LSR_THR_EMPTY :: u8(1 << 5) // THRE: ready for the next byte
 UART_LSR_TRANSMITTER_EMPTY :: u8(1 << 6) // TEMT: nothing left to send
 UART_LCR_DLAB :: u8(1 << 7) // offsets 0 and 1 are the divisor latch
 UART_FCR_CLEAR_RECEIVE :: u8(1 << 1)
+UART_IER_RECEIVED :: u8(1 << 0) // interrupt when a byte arrives
+UART_IER_THR_EMPTY :: u8(1 << 1) // interrupt when ready to send
+UART_ISR_NONE :: u8(0x01) // bit 0: no interrupt pending
+UART_ISR_THR_EMPTY :: u8(0x02)
+UART_ISR_RECEIVED :: u8(0x04)
 
 Uart :: struct {
 	registers:  Uart_Registers,
@@ -56,6 +77,9 @@ Uart :: struct {
 Uart_Registers :: struct {
 	ier, fcr, lcr, mcr, scr: u8,
 	divisor_low, divisor_high: u8,
+	// The THR-empty interrupt has happened and not been handled yet (see
+	// above). Kept with the registers, so undo puts it back too.
+	thre_pending: bool,
 }
 
 // What undo needs to put the UART back: the registers, how much had been
@@ -97,6 +121,26 @@ uart_input :: proc(uart: ^Uart, bytes: []u8) {
 	append(&uart.input, ..bytes)
 }
 
+// The UART's interrupt line: an enabled interrupt is pending (the PLIC's
+// source 10 on QEMU's virt board, which xv6 assumes).
+uart_interrupt :: proc(uart: ^Uart) -> bool {
+	return uart_isr_id(uart) != UART_ISR_NONE
+}
+
+// The interrupt ISR names: received data first, then THR empty, else
+// none (bits 3:0 of ISR).
+@(private = "file")
+uart_isr_id :: proc(uart: ^Uart) -> u8 {
+	registers := &uart.registers
+	if registers.ier & UART_IER_RECEIVED != 0 && uart.input_read < len(uart.input) {
+		return UART_ISR_RECEIVED
+	}
+	if registers.ier & UART_IER_THR_EMPTY != 0 && registers.thre_pending {
+		return UART_ISR_THR_EMPTY
+	}
+	return UART_ISR_NONE
+}
+
 // The name of the register at `offset`, as a load (`writing` = false) or
 // store would see it, for the debugger: "THR", "LSR", "DLL", ...
 uart_register_name :: proc(uart: ^Uart, offset: u64, writing: bool) -> string {
@@ -134,6 +178,11 @@ uart_load :: proc(data: rawptr, offset: u64, size: u64, now: u64) -> (value: u64
 	if offset == 0 && uart.registers.lcr & UART_LCR_DLAB == 0 && uart.input_read < len(uart.input) {
 		uart.input_read += 1
 	}
+	// Reading ISR when it names THR empty is how a driver says "seen":
+	// that interrupt ends. (Received data ends only by reading RBR.)
+	if offset == 2 && u8(value) & 0x0F == UART_ISR_THR_EMPTY {
+		uart.registers.thre_pending = false
+	}
 	return value, true
 }
 
@@ -162,12 +211,12 @@ uart_peek :: proc(data: rawptr, offset: u64, size: u64, _: u64) -> (value: u64, 
 		// DLAB set: the divisor's high byte. Otherwise IER.
 		return u64(registers.divisor_high if divisor else registers.ier), true
 	case 2:
-		// ISR, the interrupt status (FCR is write-only at this offset).
-		// Bit 0 = 1 means "no interrupt pending": this UART never raises
-		// one yet. Bits 7:6 = 11 once FIFOs are on (FCR bit 0), which is
-		// how a driver tells a 16550 from the older, FIFO-less 16450.
+		// ISR, the interrupt status (FCR is write-only at this offset):
+		// which interrupt to handle (uart_isr_id), 0x01 for none. Bits
+		// 7:6 = 11 once FIFOs are on (FCR bit 0), which is how a driver
+		// tells a 16550 from the older, FIFO-less 16450.
 		fifos: u8 = 0xC0 if registers.fcr & 1 != 0 else 0
-		return u64(0x01 | fifos), true
+		return u64(uart_isr_id(uart) | fifos), true
 	case 3:
 		return u64(registers.lcr), true // byte format, and DLAB in bit 7
 	case 4:
@@ -200,11 +249,14 @@ uart_store :: proc(data: rawptr, offset: u64, size: u64, value: u64, _: u64) -> 
 	switch offset {
 	case 0:
 		// DLAB set: the divisor's low byte. Otherwise THR: send the byte,
-		// which lands in `output` at once (no wire to wait for).
+		// which lands in `output` at once (no wire to wait for). Writing
+		// THR ends a THR-empty interrupt, and THR empties again at once,
+		// which starts a new one: ready for the next byte.
 		if divisor {
 			registers.divisor_low = byte_value
 		} else {
 			append(&uart.output, byte_value)
+			registers.thre_pending = true
 		}
 	case 1:
 		// DLAB set: the divisor's high byte. Otherwise IER: only its low
@@ -213,6 +265,12 @@ uart_store :: proc(data: rawptr, offset: u64, size: u64, value: u64, _: u64) -> 
 		if divisor {
 			registers.divisor_high = byte_value
 		} else {
+			// Turning on the THR-empty interrupt while THR is empty (here
+			// always) raises it at once: a driver enables it to be told
+			// it may send.
+			if byte_value & UART_IER_THR_EMPTY != 0 && registers.ier & UART_IER_THR_EMPTY == 0 {
+				registers.thre_pending = true
+			}
 			registers.ier = byte_value & 0x0F
 		}
 	case 2:

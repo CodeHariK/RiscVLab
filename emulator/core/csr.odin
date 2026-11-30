@@ -463,6 +463,16 @@ csr_read :: proc(cpu: ^Cpu, address: u32) -> (value: u64, ok: bool) {
 
 // Writes a CSR, applying its WARL rule. ok = false if it doesn't exist
 // or is read-only.
+// mstatus.SUM and MXR change what a walk allows (a supervisor reading a
+// user page, a load from an execute-only page): if a write changed
+// either, the TLB's entries may allow too much or too little.
+@(private = "file")
+tlb_flush_if_permissions_change :: proc(cpu: ^Cpu, old_mstatus: u64) {
+	if (old_mstatus ~ cpu.csr.mstatus) & (MSTATUS_SUM | MSTATUS_MXR) != 0 {
+		tlb_flush(cpu)
+	}
+}
+
 csr_write :: proc(cpu: ^Cpu, address: u32, value: u64) -> (ok: bool) {
 	if csr_is_read_only(address) {
 		return false
@@ -478,10 +488,14 @@ csr_write :: proc(cpu: ^Cpu, address: u32, value: u64) -> (ok: bool) {
 			mpp = mstatus_mpp(csr.mstatus)
 		}
 		// UXL and SXL can't be written: they stay 2 (64-bit).
+		old := csr.mstatus
 		csr.mstatus = mstatus_with_mpp(value & (MSTATUS_MIE | MSTATUS_MPIE | MSTATUS_MPRV | MSTATUS_TVM | MSTATUS_TSR | SSTATUS_MASK), mpp) | MSTATUS_XL_64
+		tlb_flush_if_permissions_change(cpu, old)
 	case CSR_SSTATUS:
 		// Only the supervisor fields change; the machine ones stay.
+		old := csr.mstatus
 		csr.mstatus = (csr.mstatus &~ SSTATUS_MASK) | (value & SSTATUS_MASK)
+		tlb_flush_if_permissions_change(cpu, old)
 	case CSR_SIE:
 		// sstatus's rule, with mideleg as the mask: only the delegated
 		// enable bits change, the rest of mie stays.
@@ -516,9 +530,13 @@ csr_write :: proc(cpu: ^Cpu, address: u32, value: u64) -> (ok: bool) {
 		// Sv57) is ignored whole, as the spec says, so software can probe
 		// for a mode by writing it and reading it back. Writing it can
 		// turn paging on or off for the very next fetch.
+		// It also empties the TLB: the spec leaves that to sfence.vma,
+		// but forgetting more is never wrong, and a new page table
+		// rarely shares much with the old one.
 		mode := value & SATP_MODE
 		if mode == 0 || mode == SATP_MODE_SV39 {
 			csr.satp = value
+			tlb_flush(cpu)
 		}
 	case CSR_PMPCFG0, CSR_PMPCFG2:
 		pmpcfg_write(csr, pmpcfg_first_entry(address), value)

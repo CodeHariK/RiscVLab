@@ -27,7 +27,7 @@ machine_running :: proc(mode: rv.Privilege, instruction: u32) -> rv.Machine {
 
 @(test)
 sfence_vma_runs_in_machine_and_supervisor_mode :: proc(t: ^testing.T) {
-	// No TLB yet, so there is nothing to forget: it just runs on.
+	// It empties the TLB (tlb_test.odin) and runs on.
 	for mode in ([2]rv.Privilege{.Machine, .Supervisor}) {
 		machine := machine_running(mode, SFENCE_VMA)
 		defer rv.machine_destroy(&machine)

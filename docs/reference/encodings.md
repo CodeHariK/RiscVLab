@@ -239,7 +239,7 @@ The fences, ecall, ebreak, and the privileged mret, sret and wfi.
 | EBREAK | 0x00100073 | trap `Breakpoint`; with no handler set up, the normal way for test programs to stop |
 | MRET (privileged) | 0x30200073 | return from a trap: pc = mepc, privilege = MPP, MIE = MPIE, MPIE = 1 (`trap_return.odin`) |
 | SRET (privileged) | 0x10200073 | return from a supervisor trap: pc = sepc, privilege = SPP, SIE = SPIE, SPIE = 1; illegal in user mode (`trap_return.odin`) |
-| SFENCE.VMA rs1, rs2 (privileged) | funct7 0001001, funct3 000, rd 0 | forget remembered translations: a no-op (no TLB); illegal in user mode, and in supervisor mode with mstatus.TVM (`paging.odin`) |
+| SFENCE.VMA rs1, rs2 (privileged) | funct7 0001001, funct3 000, rd 0 | forget remembered translations: empties the TLB (`tlb.odin`); illegal in user mode, and in supervisor mode with mstatus.TVM (`paging.odin`) |
 | WFI (privileged) | 0x10500073 | no-op: "wait for interrupt" is only a hint, and time here counts steps, so a loop around WFI still reaches its timer interrupt |
 
 ### CSR instructions (Zicsr, zicsr.odin)

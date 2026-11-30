@@ -4,10 +4,11 @@ package rv
 // supervisor and user mode's virtual addresses into physical ones.
 //
 // With satp in Sv39 mode, every fetch, load and store in supervisor and
-// user mode goes through the page walk (translate): cpu_step for fetches,
-// data_address for loads, stores and atomics. Machine mode, and Bare
-// mode, use addresses as they are. A step's own accesses then set the A
-// and D bits in the entries they used (pte_mark).
+// user mode is translated: cpu_step for fetches, data_address for loads,
+// stores and atomics. The TLB (tlb.odin) answers most of them; the rest
+// go through the page walk (translate), and a step's own accesses then
+// set the A and D bits in the entries they used (pte_mark). Machine mode,
+// and Bare mode, use addresses as they are.
 
 // SFENCE.VMA rs1, rs2: "the page tables changed, forget what you
 // remembered of them". R-type: funct7 0001001, funct3 000, rd 0, opcode
@@ -23,13 +24,13 @@ is_sfence_vma :: #force_inline proc(instruction: u32) -> bool {
 	return instruction & SFENCE_VMA_MASK == SFENCE_VMA_MATCH
 }
 
-// Hardware keeps recent translations in a TLB (translation lookaside
-// buffer), so it doesn't walk the page table on every access; after
-// changing a page table the kernel must flush it with SFENCE.VMA. This
-// hart has no TLB yet, so there is nothing to flush: only the rules about
-// who may execute it. User mode may not, and supervisor mode may not
-// while mstatus.TVM is set (machine mode, e.g. a hypervisor, wants to
-// handle page-table changes itself).
+// The hart keeps recent translations in its TLB (tlb.odin), so it
+// doesn't walk the page table on every access; after changing a page
+// table the kernel must flush it with SFENCE.VMA. This one forgets them
+// all, whatever rs1 and rs2 name (allowed: forgetting more is never
+// wrong). User mode may not execute it, and supervisor mode may not while
+// mstatus.TVM is set (machine mode, e.g. a hypervisor, wants to handle
+// page-table changes itself).
 exec_sfence_vma :: proc(cpu: ^Cpu, instruction: u32) -> Step_Result {
 	when DEBUG_RECORD_STEPS {
 		step_path_push(cpu, .Exec_Sfence_Vma)
@@ -38,6 +39,7 @@ exec_sfence_vma :: proc(cpu: ^Cpu, instruction: u32) -> Step_Result {
 	if cpu.privilege == .User || (cpu.privilege == .Supervisor && cpu.csr.mstatus & MSTATUS_TVM != 0) {
 		return illegal_instruction(instruction)
 	}
+	tlb_flush(cpu)
 	return nil
 }
 
@@ -85,10 +87,14 @@ data_address :: #force_inline proc(cpu: ^Cpu, bus: ^Bus, virtual: u64, size: u64
 // `virtual` is the pc, or pc + 2 for the second half of a 4-byte
 // instruction that starts 2 bytes before a page ends (fetch_finish).
 fetch_address_paged :: #force_no_inline proc(cpu: ^Cpu, bus: ^Bus, virtual: u64) -> (physical: u64, fault: Trap_Cause, ok: bool) {
+	if hit_physical, hit := tlb_lookup(cpu, virtual, .Fetch, cpu.privilege); hit {
+		return hit_physical, {}, true
+	}
 	translation: Translation
 	translation, fault, ok = translate(cpu, bus, virtual, .Fetch)
 	if ok {
 		pte_mark(cpu, bus, translation, .Fetch)
+		tlb_insert(cpu, virtual, .Fetch, cpu.privilege, translation.physical)
 	}
 	return translation.physical, fault, ok
 }
@@ -98,17 +104,22 @@ fetch_address_paged :: #force_no_inline proc(cpu: ^Cpu, bus: ^Bus, virtual: u64)
 // it misaligned instead, which this one does. xv6 never does it.
 @(private = "file")
 data_address_paged :: #force_no_inline proc(cpu: ^Cpu, bus: ^Bus, virtual: u64, size: u64, access: Access_Kind) -> (physical: u64, trap: Step_Result) {
-	if access_privilege(cpu, access) == .Machine {
+	privilege := access_privilege(cpu, access)
+	if privilege == .Machine {
 		return virtual, nil // MPRV with MPP = machine: no translation after all
 	}
 	if virtual & 0xFFF + size > 4096 {
 		return 0, trap_make(.Load_Address_Misaligned if access == .Load else .Store_Address_Misaligned, virtual)
+	}
+	if hit_physical, hit := tlb_lookup(cpu, virtual, access, privilege); hit {
+		return hit_physical, nil
 	}
 	translation, fault, ok := translate(cpu, bus, virtual, access)
 	if !ok {
 		return 0, trap_make(fault, virtual)
 	}
 	pte_mark(cpu, bus, translation, access)
+	tlb_insert(cpu, virtual, access, privilege, translation.physical)
 	return translation.physical, nil
 }
 

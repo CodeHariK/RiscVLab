@@ -57,6 +57,9 @@ Cpu :: struct {
 	// The functions this step went through, in call order (step_path.odin),
 	// for the debugger. Cleared at the start of each step.
 	debug_path: Step_Path,
+	// Recent translations, so paging doesn't walk the page table on
+	// every access (tlb.odin).
+	tlb:        Tlb,
 	// Where the time CSR reads the platform's clock (Time_Source). Last:
 	// it is read only by csrr time.
 	time_source: Time_Source,

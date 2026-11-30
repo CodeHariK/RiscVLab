@@ -47,7 +47,7 @@ and, where it teaches something new, a lesson.
       machine mode (and machine mode with MPRV), page faults, A / D set by
       the hart, satp, sfence.vma; the debugger follows a virtual pc, a
       Paging tab shows each walk, the Steps tab explains faults and A / D;
-      lesson 28. Not yet: a TLB (only if xv6 runs too slowly without)
+      lesson 28; a TLB (64 entries each for fetches, loads, stores)
 - [x] C extension (compressed 2-byte instructions), so stock xv6 builds
       (rv64gc minus F and D) run unchanged: the hart expands them; the
       disassembler, --trace and the debugger (listing, step details, the
@@ -57,7 +57,11 @@ and, where it teaches something new, a lesson.
 - [x] virtio disk (xv6's file system): the registers, requests on queue
       notify with undo, the Devices tab; rvemu --disk and lessons' "# Disk:"
       line; lesson 31. Later: trim the device's undo log with the history
-- [ ] Boot stock xv6 with one hart (CPUS=1); needs riscv64-elf-gcc
+- [ ] Boot stock xv6 with one hart (CPUS=1): tests/xv6/fetch.sh and
+      build.sh build it unmodified (done); it reaches the "$ " prompt in
+      under 600M steps. Next: speed with paging on (TLB done; wfi, compressed decode), input after
+      boot (uartinit empties the receive FIFO), an automatic boot check,
+      a live console, xv6 in the debugger
 - [ ] More harts (xv6's default)
 
 ## xv6 in Odin

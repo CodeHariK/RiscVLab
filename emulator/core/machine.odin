@@ -235,6 +235,10 @@ machine_step_back :: proc(machine: ^Machine) -> bool {
 	machine.cpu.privilege = record.privilege
 	machine.cpu.debug_last_write = {}
 	machine.debug_last_trap = nil
+	// The step's walks may have set A / D bits that undo just cleared,
+	// and its CSR write may have changed satp: done again, the step must
+	// walk again (tlb.odin).
+	tlb_flush(&machine.cpu)
 	machine_update_interrupts(machine)
 	return true
 }
@@ -342,6 +346,9 @@ machine_peek_instruction :: proc(machine: ^Machine, pc: u64) -> (peek: Instructi
 machine_store :: proc(machine: ^Machine, address: u64, size: u64, value: u64) -> bool {
 	ok := bus_store(&machine.bus, address, size, value, step_clock(&machine.cpu))
 	after_front_end_access(machine)
+	// A front end (a test, the loader) may have written a page table:
+	// its next steps should see it, without an sfence.vma.
+	tlb_flush(&machine.cpu)
 	return ok
 }
 

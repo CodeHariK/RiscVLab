@@ -149,7 +149,7 @@ How it works: writing a mode the hart doesn't have is ignored whole (WARL). Soft
 
 For: the kernel switches page tables by writing satp, e.g. on every switch to another process.
 
-Emulator: Bare and Sv39 (core/csr.odin): a write with MODE = 0 or 8 is kept, any other is ignored. ASID is stored but not used (there is no TLB to tag; see tlb). With Sv39, every fetch, load, store and atomic in supervisor or user mode is translated (core/paging.odin); machine mode uses physical addresses, except for its loads and stores with mstatus.MPRV. The CSRs tab shows the mode and the root table: "Sv39, root table at 0x80002000".
+Emulator: Bare and Sv39 (core/csr.odin): a write with MODE = 0 or 8 is kept, any other is ignored. ASID is stored but not used: writing satp empties the TLB (see tlb), so entries never need tagging with it. With Sv39, every fetch, load, store and atomic in supervisor or user mode is translated (core/paging.odin); machine mode uses physical addresses, except for its loads and stores with mstatus.MPRV. The CSRs tab shows the mode and the root table: "Sv39, root table at 0x80002000".
 
 Related: paging, sv39, sfence.vma, tlb, csr-addresses, privilege
 
@@ -175,9 +175,9 @@ How it works: a hart keeps recent translations in a TLB (translation lookaside b
 
 For: every page-table change in a kernel: xv6 runs it right after writing satp, and after unmapping pages.
 
-Emulator: no TLB, so nothing is remembered and it does nothing, except the rules about who may run it: user mode may not, and supervisor mode may not while mstatus.TVM is set (Illegal_Instruction). The page table is walked on every access, so stale translations can't happen here; a TLB, if one comes for speed, will make it matter (see tlb).
+Emulator: empties the whole TLB (see tlb), whatever rs1 and rs2 name: forgetting more than asked is always allowed. User mode may not run it, and supervisor mode may not while mstatus.TVM is set (Illegal_Instruction).
 
-Watch out: forgetting it is a classic kernel bug that doesn't show on an emulator without a TLB, only on real hardware.
+Watch out: forgetting it is a classic kernel bug: the old translation is used until the entry happens to be pushed out. Here that is soon (64 entries per kind of access), on real hardware maybe much later.
 
 Related: tlb, satp, paging, mstatus, encodings#Fences and system
 
@@ -218,13 +218,15 @@ The TLB isn't kept in step with memory: changing an entry in RAM doesn't change 
 
 For: speed. Real cores have one, often two levels, with separate ones for fetches and for data.
 
-Emulator: no TLB yet. What paging costs here, on a 500M-step loop:
+Emulator: three direct-mapped tables of 64 entries (core/tlb.odin), one each for fetches, loads and stores. An entry is virtual page -> physical page, tagged with the privilege the access was checked at (user and supervisor mode never share entries; machine mode with MPRV uses MPP's). A walk that allows an access, and has set A (and D for a store), adds an entry; the page's low 6 page-number bits pick the slot, and a newer page with the same bits takes it over. So a hit needs no permission check and no A / D update: a load entry is a readable page, a store entry a writable, dirty one, and a store to a page known only for loads misses and walks to set D. Large pages are kept 4 KiB at a time. The whole TLB is emptied by sfence.vma (whatever rs1 and rs2 say), any satp write, a write to mstatus / sstatus that changes SUM or MXR, stepping back (so a step done again walks and sets A / D again, as the first time), and a store from the front end (a test or the debugger writing memory). ASIDs and G pages aren't used: emptying it on every satp write makes them unnecessary. The debugger's Paging tab and step details still show a full walk: they peek at the page table, they don't use the TLB.
+
+What paging costs here:
 | Case | Cost |
 |---|---|
-| Bare mode (the lessons, riscv-tests) | about 7% slower than before paging: about 3% for the fetch_paging_on check on every step, the rest because cpu_step now holds a call to fetch_address_paged, even though it never runs |
-| paging on (xv6) | every fetch, load and store walks 3 levels; not measured yet |
-A TLB would cut the second, not the first: the check stays.
+| Bare mode (the lessons, riscv-tests), 500M-step loops | about 7% slower than before paging: about 3% for the fetch_paging_on check on every step, the rest because cpu_step holds a call to fetch_address_paged, even though it never runs. The TLB changed nothing here |
+| paging on: xv6 to the shell prompt (600M steps) | 7.9 s without the TLB, 5.6 s with it (the first 550M steps or so are kinit filling RAM with paging still off) |
+| paging on: xv6, 3 billion steps | 66 s without the TLB, 37.5 s with it; the page walk went from half the time to none, and the TLB lookups take about a sixth |
 
-Watch out: once there is a TLB, a missing sfence.vma after changing a page table means old translations keep being used.
+Watch out: a missing sfence.vma after changing a page table means old translations keep being used, here as on real hardware.
 
 Related: sfence.vma, sv39, pte, satp, paging

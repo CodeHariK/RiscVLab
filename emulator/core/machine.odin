@@ -182,7 +182,8 @@ machine_update_interrupts :: proc(machine: ^Machine) {
 		lines |= MIP_STIP
 	}
 	changes_at = min(changes_at, timer_changes_at)
-	cpu.csr.mip = (cpu.csr.mip & mip_software_bits(cpu)) | lines
+	written_seip := MIP_SEIP if cpu.csr.seip_written else 0
+	cpu.csr.mip = (cpu.csr.mip & mip_software_bits(cpu)) | written_seip | lines
 	cpu.interrupts_change_at = changes_at
 }
 

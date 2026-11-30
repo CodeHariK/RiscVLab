@@ -90,11 +90,11 @@ Interrupts, instead of polling LSR: the UART raises its interrupt line when an e
 | 0x01 | nothing | |
 Received data comes first. The THR-empty interrupt is an event: it starts when THR empties, and when IER bit 1 is turned on while THR is empty, which is how a driver asks to be told it may send. xv6 turns both on: received data brings the keyboard in, THR empty tells it to send the next queued byte.
 
-Emulator: sending is instant, so THRE is always 1 and the byte appears at once: in the Console tab of the debugger, and on stdout with rvemu. A THR-empty interrupt therefore starts right after every byte sent. The baud rate changes nothing (there is no wire). Only byte loads and stores are allowed, as on the real chip. The interrupt line (uart_interrupt, devices/uart.odin) goes nowhere yet: the PLIC, next, will pass it to the hart. Undo puts a handled THR-empty interrupt back. Received bytes will come from the keyboard when xv6 needs them.
+Emulator: sending is instant, so THRE is always 1 and the byte appears at once: in the Console tab of the debugger, and on stdout with rvemu. A THR-empty interrupt therefore starts right after every byte sent. The baud rate changes nothing (there is no wire). Only byte loads and stores are allowed, as on the real chip. The interrupt line (uart_interrupt, devices/uart.odin) is the PLIC's source 10 (see plic). Undo puts a handled THR-empty interrupt back. Received bytes will come from the keyboard when xv6 needs them.
 
 Watch out: a real UART sends slowly (a byte takes about 87 microseconds at 115200 baud), far slower than the CPU. A program that stores to THR without checking THRE loses bytes on real hardware, even though it works here.
 
-Related: mmio, polling, interrupt, memory-map
+Related: mmio, polling, interrupt, plic, memory-map
 
 Example:
 ```
@@ -148,6 +148,39 @@ Emulator: msip, mtimecmp and mtime, for one hart; 4- and 8-byte accesses (the 8-
 Watch out: xv6 today doesn't use mtimecmp from its kernel. It uses the Sstc extension: the supervisor-mode kernel sets its own alarm in the stimecmp CSR, and reads the clock with the time CSR (rdtime), which mirrors mtime. Older xv6 set mtimecmp from a small machine-mode handler instead. Either way the clock is the CLINT's mtime.
 
 Related: timebase, emulator-time, interrupt, interrupt-sources, mie mip, mmio, memory-map
+
+## plic - The PLIC (platform-level interrupt controller)
+
+*device at 0x0c000000*
+
+Does: gathers the interrupt lines of every device (the UART, the disk, ...) and passes them to the harts: one interrupt per hart per mode (MEIP for machine mode, SEIP for supervisor mode), and a register that says which device it was.
+
+How it works: each device's line is a numbered source (QEMU's virt board: 1 the virtio disk, 10 the UART). For each source, a priority; for each context (one hart in one mode), which sources it wants, and a threshold:
+| Offset (from 0x0c000000) | Register | What it does |
+|---|---|---|
+| 0x000000 + 4 * source | priority | 0 never interrupts; 1..7, higher first |
+| 0x001000 | pending | a bit per source: its line is high and it isn't being handled (read-only) |
+| 0x002000 + 0x80 * context | enable | a bit per source this context wants |
+| 0x200000 + 0x1000 * context | threshold | only priorities above it interrupt |
+| 0x200004 + 0x1000 * context | claim / complete | read: which source, and it's being handled; write it back: done |
+Context 0 is hart 0 in machine mode (drives MEIP), context 1 hart 0 in supervisor mode (drives SEIP). A context's wire is high while some source is pending, enabled for it, and above its threshold. One interrupt, step by step, as xv6 does it:
+```
+  UART line high (a key arrived)     source 10 pending
+  enabled for context 1, priority 1 > threshold 0      -> SEIP = 1
+  kernel trap, scause = 0x8000000000000009 (supervisor external)
+  irq = lw claim       -> 10; source 10 is in service: not pending, SEIP = 0
+  uartintr(): read the bytes from RBR (the UART's line drops)
+  sw irq, complete     -> 10 is done; if its line were still high, pending again
+```
+Claiming takes the highest-priority source (the lowest number on a tie) out of the pending set until it is completed, so a device can't interrupt its own handler, and each source is handled once per interrupt.
+
+For: every device interrupt in xv6 (the keyboard through the UART, the disk) arrives this way: plicinit sets the priorities, plicinithart enables sources 1 and 10 for the supervisor context with threshold 0, and devintr claims, calls the driver and completes.
+
+Emulator: sources 1..31 (QEMU's virt has more, for PCI), one hart (contexts 0 and 1), 4-byte accesses only, priorities and thresholds of 3 bits. Pending follows each source's line while it isn't in service, so a device's line dropping takes its pending bit with it. Complete is ignored unless the source is enabled for that context, as the spec says. Peeking at claim (the debugger) claims nothing. Undo restores priorities, enables, thresholds and what is in service. The UART is wired to source 10; the virtio disk will be 1. mip.SEIP reads as the PLIC's wire OR what software wrote (see mie mip).
+
+Watch out: a handler that never completes leaves that source in service: the device can interrupt again only after complete. And completing before handling the device just raises the same interrupt again.
+
+Related: uart, clint, interrupt, interrupt-sources, mie mip, mmio, memory-map
 
 ## timebase - Where the clock's ticks come from
 

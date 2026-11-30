@@ -314,7 +314,7 @@ Fields: both registers have the same layout. Bit n is interrupt n, the number th
 | 3 | MSIP | MSIE | machine software | the CLINT's msip register (another hart) |
 | 5 | STIP | STIE | supervisor timer | software: machine mode's `csrs mip`; with Sstc on, the supervisor timer (time >= stimecmp) |
 | 7 | MTIP | MTIE | machine timer | the CLINT, when mtime reaches mtimecmp |
-| 9 | SEIP | SEIE | supervisor external | software: machine mode's `csrs mip` (the PLIC, later) |
+| 9 | SEIP | SEIE | supervisor external | the PLIC (its supervisor context), or software: machine mode's `csrs mip` |
 | 11 | MEIP | MEIE | machine external | the PLIC (later), for the UART, the disk, ... |
 Bits 16 and up are left for platform-specific interrupts. The rest are reserved and read 0.
 
@@ -353,7 +353,7 @@ Emulator: mie keeps the six bits that exist (INTERRUPT_BITS, interrupts.odin: 0x
 
 mip has two owners, and each may change only its own bits:
 ```
-   devices (the CLINT; the PLIC later)      software (csrw / csrs / csrc mip)
+   devices (the CLINT, the PLIC)            software (csrw / csrs / csrc mip)
                   |                                       |
      machine bits 11, 7, 3 = 0x888           supervisor bits 9, 5, 1 = 0x222
      MEIP, MTIP, MSIP                        SEIP, STIP, SSIP
@@ -363,7 +363,7 @@ mip has two owners, and each may change only its own bits:
 | | Machine bits | Supervisor bits |
 |---|---|---|
 | Mask (interrupts.odin) | MACHINE_INTERRUPT_BITS = 0x888 | SUPERVISOR_INTERRUPT_BITS = 0x222 |
-| Owner | the devices: MTIP and MSIP from the CLINT (MEIP waits for the PLIC) | software |
+| Owner | the devices: MTIP and MSIP from the CLINT, MEIP from the PLIC | software (and SEIP the PLIC too: see below) |
 | A write to mip | ignored | takes the written value |
 | Undo | not recorded: worked out again from the devices after every step back | restored like any CSR write |
 
@@ -392,9 +392,16 @@ Without the "keeps" half, a write would wipe out the timer's MTIP, and the next 
 With Sstc on (menvcfg.STCE = 1), STIP changes sides: the supervisor timer drives it, 1 while time >= stimecmp, so it joins the wired bits:
 | | Wired (worked out, not written) | Software's (mip_software_bits) |
 |---|---|---|
-| Sstc off | MEIP, MTIP, MSIP | SEIP, STIP, SSIP (0x222) |
-| Sstc on | MEIP, MTIP, MSIP, STIP | SEIP, SSIP (0x202) |
+| Sstc off | MEIP, MTIP, MSIP (and SEIP: below) | STIP, SSIP (0x022) (and SEIP: below) |
+| Sstc on | MEIP, MTIP, MSIP, STIP (and SEIP) | SSIP (0x002) (and SEIP) |
 The same two merges keep the sides apart; only the masks change.
+
+SEIP belongs to both: software may write it (a firmware passing an external interrupt down by hand), and the PLIC's supervisor context drives it as a wire. The spec says it reads as the written bit OR the wire, and neither can clear the other: writing 0 leaves SEIP at 1 while the PLIC holds it up, and the PLIC dropping its wire leaves a written 1. So SEIP is on neither side of the table above: the written bit is kept apart (Csr_File.seip_written) and ORed in whenever mip is worked out:
+```
+csr.mip = (csr.mip &~ (software | SEIP)) | (value & software) | written SEIP   // program writes
+csr.mip = (csr.mip & software)           | written SEIP | lines             // device changes
+```
+where software = SSIP, STIP (0x022), or just SSIP with Sstc on (mip_software_bits), and lines includes the PLIC's SEIP. Undo puts back the written bit, not the value mip read (csr_undo_value, core/csr.odin).
 
 A supervisor bit that is pending and enabled is taken like any interrupt: by supervisor mode if mideleg delegates it, by machine mode otherwise (see interrupt). The CSRs tab spells out both modes: "M software=0 timer=1 external=0, S software=0 timer=0 external=0".
 

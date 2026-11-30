@@ -12,10 +12,12 @@ import loader "../../loader"
 // three actions below, which match the three controls: Reset, Prev, Next.
 Session :: struct {
 	machine:      rv.Machine,
-	// The machine's UART: what the program printed (Console tab), and its
-	// CLINT (the timer). The bus owns both.
+	// The machine's UART: what the program printed (Console tab), its
+	// CLINT (the timer) and its PLIC (interrupt controller). The bus owns
+	// them.
 	uart:         ^devices.Uart,
 	clint:        ^devices.Clint,
+	plic:         ^devices.Plic,
 	// The program's bytes, kept so Reset can reload a fresh copy.
 	image:        []u8,
 	// Where the program starts and where its code is (from the loader).
@@ -110,7 +112,9 @@ session_reset :: proc(session: ^Session) {
 	rv.machine_destroy(&session.machine)
 	session.machine = rv.machine_create(rv.RAM_SIZE_DEFAULT, rv.HISTORY_CAPACITY_DEFAULT)
 	session.clint = devices.clint_attach(&session.machine)
+	session.plic = devices.plic_attach(&session.machine.bus)
 	session.uart = devices.uart_attach(&session.machine.bus)
+	devices.plic_connect_uart(session.plic, session.uart)
 	// session_open checked that the program loads, so it loads again here.
 	session.program, _ = loader.load_program(&session.machine, session.image)
 	code_starts_build(session)

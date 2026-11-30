@@ -37,7 +37,9 @@ run :: proc() -> int {
 	defer rv.machine_destroy(&machine)
 	// The devices of QEMU's virt board that exist so far.
 	devices.clint_attach(&machine)
+	plic := devices.plic_attach(&machine.bus)
 	uart := devices.uart_attach(&machine.bus)
+	devices.plic_connect_uart(plic, uart)
 
 	program, load_error := loader.load_program(&machine, image)
 	if load_error != nil {

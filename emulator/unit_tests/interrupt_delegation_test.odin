@@ -48,6 +48,9 @@ machine_with_interrupts :: proc(mode: rv.Privilege, delegated, enabled, pending:
 	machine.cpu.csr.mideleg = delegated
 	machine.cpu.csr.mie = enabled
 	machine.cpu.csr.mip = pending
+	// SEIP as software would set it (csrw mip): kept as the written bit,
+	// so it survives the next look at the wires (there is no PLIC here).
+	machine.cpu.csr.seip_written = pending & rv.MIP_SEIP != 0
 	return machine
 }
 

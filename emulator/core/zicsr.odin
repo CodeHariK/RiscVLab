@@ -84,7 +84,7 @@ exec_zicsr :: proc(cpu: ^Cpu, instruction: u32) -> Step_Result {
 		when DEBUG_RECORD_STEPS {
 			cpu.debug_undo.csr_changed = true
 			cpu.debug_undo.csr_address = address
-			cpu.debug_undo.csr_old = old
+			cpu.debug_undo.csr_old = csr_undo_value(cpu, address, old)
 		}
 		if !csr_write(cpu, address, new_value) {
 			when DEBUG_RECORD_STEPS {

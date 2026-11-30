@@ -2,9 +2,9 @@ package rv
 
 // Interrupts: devices asking for the hart's attention (docs: interrupt).
 //
-// Each device drives some of mip's machine bits, like wires
-// (Device.interrupts): the CLINT drives MTIP (timer) and MSIP (software),
-// the PLIC will drive MEIP. The machine reads them whenever they can have
+// Each device drives some of mip's bits, like wires (Device.interrupts):
+// the CLINT drives MTIP (timer) and MSIP (software), the PLIC MEIP and
+// SEIP (the other devices' lines, gathered). The machine reads them whenever they can have
 // changed: after a step that loaded from or stored to a device, after a
 // step back, and when the step clock reaches the time a device said they
 // would change (the CLINT's alarm). So mip always shows what the devices
@@ -38,17 +38,22 @@ package rv
 // (it too is bit 3, by chance): the one switch for all of them.
 MIP_MSIP :: u64(1) << 3 // machine software interrupt pending (the CLINT's msip)
 MIP_MTIP :: u64(1) << 7 // machine timer interrupt pending (the CLINT's alarm)
-MIP_MEIP :: u64(1) << 11 // machine external interrupt pending (the PLIC, later)
+MIP_MEIP :: u64(1) << 11 // machine external interrupt pending (the PLIC's context 0)
 MIP_SSIP :: u64(1) << 1 // supervisor software interrupt pending
 MIP_STIP :: u64(1) << 5 // supervisor timer interrupt pending
 MIP_SEIP :: u64(1) << 9 // supervisor external interrupt pending
 
-// The interrupt bits mie and mip have for machine mode. Devices can only
-// drive these in mip, and software can't write them there.
+// The interrupt bits mie and mip have for machine mode. Devices drive
+// these in mip, and software can't write them there.
 MACHINE_INTERRUPT_BITS :: MIP_MSIP | MIP_MTIP | MIP_MEIP
 // And for supervisor mode: in mip, written by software (machine mode for
 // now). They are also the interrupts mideleg can hand to supervisor mode.
 SUPERVISOR_INTERRUPT_BITS :: MIP_SSIP | MIP_STIP | MIP_SEIP
+// The bits devices drive: the machine ones, and SEIP from the PLIC's
+// supervisor context. mip.SEIP reads as that wire OR the bit software
+// wrote (machine_update_interrupts keeps the written one). STIP comes
+// from the supervisor timer (Sstc), not a device.
+DEVICE_INTERRUPT_BITS :: MACHINE_INTERRUPT_BITS | MIP_SEIP
 // Every bit mie can hold.
 INTERRUPT_BITS :: MACHINE_INTERRUPT_BITS | SUPERVISOR_INTERRUPT_BITS
 
@@ -65,7 +70,7 @@ bus_interrupt_lines :: proc(bus: ^Bus, now: u64) -> (lines: u64, changes_at: u64
 			changes_at = min(changes_at, device_changes_at)
 		}
 	}
-	return lines & MACHINE_INTERRUPT_BITS, changes_at
+	return lines & DEVICE_INTERRUPT_BITS, changes_at
 }
 
 // The order interrupts are taken in when several are ready (the spec's):
@@ -141,14 +146,16 @@ interrupts_allowed :: proc(cpu: ^Cpu, target: Privilege) -> bool {
 	}
 }
 
-// The mip bits software writes (csrw mip; undo restores them): the
-// supervisor ones, except STIP while Sstc is on (the supervisor timer
-// drives it then).
+// The mip bits only software sets (csrw mip; undo restores them): SSIP,
+// and STIP unless Sstc is on (the supervisor timer drives it then).
+// Software writes SEIP too, but the PLIC also drives it, and the two
+// mustn't mix: the written bit is kept apart (Csr_File.seip_written) and
+// ORed with the PLIC's wire (machine_update_interrupts).
 mip_software_bits :: proc(cpu: ^Cpu) -> u64 {
 	if cpu.csr.menvcfg & MENVCFG_STCE != 0 {
-		return SUPERVISOR_INTERRUPT_BITS &~ MIP_STIP
+		return MIP_SSIP
 	}
-	return SUPERVISOR_INTERRUPT_BITS
+	return MIP_SSIP | MIP_STIP
 }
 
 // The supervisor timer (Sstc), as the CLINT's alarm is for MTIP: while

@@ -4,7 +4,7 @@ package rv
 //
 // It matches QEMU's `virt` machine, so the same binaries (and later xv6)
 // run unchanged on both QEMU and this emulator. Device addresses are
-// added here as each device is implemented (UART so far; CLINT, PLIC and
+// added here as each device is implemented (CLINT, PLIC and UART so far;
 // virtio to come). Anything that isn't RAM or a device is empty: an
 // access there faults.
 
@@ -12,6 +12,12 @@ package rv
 // between harts). devices/clint.odin.
 CLINT_BASE :: u64(0x0200_0000)
 CLINT_SIZE :: u64(0x1_0000)
+
+// The PLIC (platform-level interrupt controller: devices' interrupt lines
+// to the hart's MEIP and SEIP), 64 MiB as xv6 maps it, for one hart.
+// devices/plic.odin.
+PLIC_BASE :: u64(0x0c00_0000)
+PLIC_SIZE :: u64(0x400_0000)
 
 // The UART (serial port, an NS16550A as on QEMU): 8 byte-wide registers
 // at the start of a 256-byte range. devices/uart.odin.

@@ -279,6 +279,10 @@ Csr_File :: struct {
 	mcause:   u64,
 	mtval:    u64,
 	mip:      u64,
+	// The SEIP bit software wrote (csrw mip). mip.SEIP reads as this OR
+	// the PLIC's supervisor wire, so it is kept apart from mip, where the
+	// two are mixed (machine_update_interrupts).
+	seip_written: bool,
 	// The two counters every RISC-V hart has, for programs to measure
 	// themselves with (lesson 11). Each is one counter at two CSR
 	// addresses: the m... one for machine mode, read / write, and a
@@ -549,9 +553,14 @@ csr_write :: proc(cpu: ^Cpu, address: u32, value: u64) -> (ok: bool) {
 		// machine_update_interrupts (machine.odin), which keeps the
 		// supervisor bits and takes the machine ones (docs: mie mip).
 		// With Sstc on, STIP is the supervisor timer's (interrupts.odin):
-		// mip_software_bits leaves it out.
+		// mip_software_bits leaves it out. SEIP is software's and the
+		// PLIC's: the written bit is kept apart and ORed with the wire,
+		// worked out again at the end of this step ("look now").
 		software := mip_software_bits(cpu)
-		csr.mip = (csr.mip &~ software) | (value & software)
+		csr.seip_written = value & MIP_SEIP != 0
+		written_seip := MIP_SEIP if csr.seip_written else 0
+		csr.mip = (csr.mip &~ (software | MIP_SEIP)) | (value & software) | written_seip
+		cpu.interrupts_change_at = 0
 	case CSR_MCYCLE:
 		// step_clock = mcycle + step_clock_offset, and the step clock must
 		// go up by exactly 1 each step, even when software writes mcycle
@@ -585,6 +594,17 @@ csr_write :: proc(cpu: ^Cpu, address: u32, value: u64) -> (ok: bool) {
 		return false
 	}
 	return true
+}
+
+// What the undo record keeps for a CSR a step wrote: the value read, so
+// putting it back undoes the write. Except mip, whose SEIP reads as the
+// written bit OR the PLIC's wire: the record keeps the written bit, which
+// is what undo must put back (the wire follows the PLIC).
+csr_undo_value :: proc(cpu: ^Cpu, address: u32, read: u64) -> u64 {
+	if address == CSR_MIP {
+		return (read &~ MIP_SEIP) | (MIP_SEIP if cpu.csr.seip_written else 0)
+	}
+	return read
 }
 
 // Puts back a value read earlier from this CSR, exactly, with no WARL
@@ -643,9 +663,12 @@ csr_restore :: proc(cpu: ^Cpu, address: u32, value: u64) {
 	case CSR_MIP:
 		// Only the software bits: the machine bits follow the devices,
 		// and STIP the supervisor timer when Sstc is on; they are worked
-		// out again after a step back.
+		// out again after a step back. The record's SEIP is the bit
+		// software had written (csr_undo_value), not the read value.
 		software := mip_software_bits(cpu)
-		csr.mip = (csr.mip &~ software) | (value & software)
+		csr.seip_written = value & MIP_SEIP != 0
+		written_seip := MIP_SEIP if csr.seip_written else 0
+		csr.mip = (csr.mip &~ (software | MIP_SEIP)) | (value & software) | written_seip
 	case CSR_MCYCLE:
 		// Undoing a write to mcycle: the offset goes back too. The step
 		// being undone moved the clock on by one, so before it the clock

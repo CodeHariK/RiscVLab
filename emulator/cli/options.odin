@@ -19,9 +19,12 @@ Options :: struct {
 	mode:         Mode,
 	trace:        bool,
 	max_steps:    u64,
+	// Bytes waiting in the UART when the program starts, as if typed
+	// (--input; lessons' "# Input:" line).
+	input:        string,
 }
 
-// Parses: rvemu <program> [--trace] [--disasm] [--check-undo] [--max-steps N]
+// Parses: rvemu <program> [--trace] [--disasm] [--check-undo] [--max-steps N] [--input TEXT]
 parse_options :: proc(args: []string) -> (options: Options, ok: bool) {
 	options.max_steps = MAX_STEPS_DEFAULT
 
@@ -34,6 +37,13 @@ parse_options :: proc(args: []string) -> (options: Options, ok: bool) {
 			options.mode = .Disassemble
 		case "--check-undo":
 			options.mode = .Check_Undo
+		case "--input":
+			i += 1
+			if i >= len(args) {
+				fmt.eprintln("error: --input needs the text to type")
+				return options, false
+			}
+			options.input = args[i]
 		case "--max-steps":
 			i += 1
 			if i >= len(args) {
@@ -68,6 +78,7 @@ print_usage :: proc() {
 	fmt.eprintln("  --disasm         print the program's disassembly instead of running it")
 	fmt.eprintln("  --check-undo     run, then undo every step and check the state matches the start")
 	fmt.eprintln("  --max-steps N    stop after N instructions (0 = no limit)")
+	fmt.eprintln("  --input TEXT     bytes waiting in the UART at the start, as if typed")
 }
 
 // False (with a message) if the options need something this build left

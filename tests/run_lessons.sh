@@ -2,8 +2,10 @@
 # Runs every lesson program and checks the exit code its header promises
 # ("# Expect: exit N"), and what it prints, if its header says
 # ("# Expect output: text": the program's stdout, without the final
-# newline), so the lessons keep working as the emulator grows. Also checks
-# that every lesson can be stepped all the way back (undo).
+# newline), so the lessons keep working as the emulator grows. A lesson
+# that reads the UART says what is typed for it ("# Input: text"), given
+# to it with --input. Also checks that every lesson can be stepped all the
+# way back (undo).
 #
 #   run_lessons.sh <rvemu> <lessons source dir> <lessons build dir> [<rvemu for --check-undo>]
 #
@@ -20,10 +22,11 @@ for source in "$sources"/*.s; do
     name=$(basename "$source" .s)
     expected=$(sed -n 's/^# Expect: exit \([0-9]*\).*/\1/p' "$source")
     expected_output=$(sed -n 's/^# Expect output: //p' "$source")
-    output=$("$emulator" "$build/$name.elf" 2> /dev/null)
+    input=$(sed -n 's/^# Input: //p' "$source")
+    output=$("$emulator" "$build/$name.elf" --input "$input" 2> /dev/null)
     actual=$?
     # (A lesson without the line must print nothing: both are empty.)
-    if [ "$actual" = "$expected" ] && [ "$output" = "$expected_output" ] && "$checker" "$build/$name.elf" --check-undo > /dev/null 2>&1; then
+    if [ "$actual" = "$expected" ] && [ "$output" = "$expected_output" ] && "$checker" "$build/$name.elf" --input "$input" --check-undo > /dev/null 2>&1; then
         echo "PASS lesson $name"
     else
         echo "FAIL lesson $name (exit $actual, expected $expected; printed \"$output\", expected \"$expected_output\"; or undo check failed)"

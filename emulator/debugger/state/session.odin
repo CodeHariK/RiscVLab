@@ -118,6 +118,12 @@ session_reset :: proc(session: ^Session) {
 	// session_open checked that the program loads, so it loads again here.
 	session.program, _ = loader.load_program(&session.machine, session.image)
 	code_starts_build(session)
+	// A lesson that reads the UART says what is typed for it: waiting in
+	// the UART from the start, as with rvemu --input.
+	if input := lesson_input(session); input != "" {
+		devices.uart_input(session.uart, transmute([]u8)input)
+		rv.machine_update_interrupts(&session.machine)
+	}
 	session.stopped = nil
 	session.exited = nil
 	session.last_step = nil
@@ -289,3 +295,21 @@ code_start_index :: proc(session: ^Session, address: u64) -> (index: int, found:
 	}
 	return low, low < len(session.code_starts) && session.code_starts[low] == address
 }
+
+// The text a lesson's header says is typed for it ("# Input: hi"), or "".
+// Only the header (the comment lines at the top) is looked at.
+lesson_input :: proc(session: ^Session) -> string {
+	if !session.has_source {
+		return ""
+	}
+	for line in session.source.lines {
+		if !strings.has_prefix(line, "#") {
+			break // past the header
+		}
+		if strings.has_prefix(line, "# Input: ") {
+			return line[len("# Input: "):]
+		}
+	}
+	return ""
+}
+

@@ -35,6 +35,7 @@ The lessons:
 | 27 | the supervisor timer (Sstc): stimecmp against time, the kernel's own tick, and setting the next alarm |
 | 28 | paging: the kernel builds a page table, turns on Sv39 with satp and runs a program at virtual addresses; the hart sets A and D; a page fault answered by mapping a page on demand |
 | 29 | compressed instructions (the C extension): the same function in 4-byte and 2-byte instructions, how to read a 16-bit encoding, and which registers the short forms reach |
+| 30 | a key press through the PLIC: the UART's line, the PLIC's pending, enable, threshold, claim and complete, and the kernel's supervisor external interrupt, as xv6's console does it |
 
 For: anyone new to RISC-V, to assembly, or to how an operating system works with the hardware underneath it. No assembly is needed to start; some C helps.
 

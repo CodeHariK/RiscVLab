@@ -46,6 +46,10 @@ run :: proc() -> int {
 		print_load_error(options.program_path, load_error)
 		return 1
 	}
+	if options.input != "" {
+		devices.uart_input(uart, transmute([]u8)options.input)
+		rv.machine_update_interrupts(&machine) // the UART may now raise its line
+	}
 
 	switch options.mode {
 	case .Run:

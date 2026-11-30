@@ -20,7 +20,7 @@ tab_path :: proc(session: ^state.Session) {
 		return
 	}
 	buffer: [disasm.BUFFER_SIZE]u8
-	text := disasm.disassemble(buffer[:], entry.pc, entry.instruction)
+	text := disasm.disassemble(buffer[:], entry.pc, entry.raw)
 	wrapped_text(fmt.tprintf("Next: %08x  %s", entry.pc, text), ui.text_config(.Code_Small, colors.text_dim))
 	if clay.UI()({layout = {sizing = {height = clay.SizingFixed(6)}}}) {}
 	for line in strings.split_lines(path_text(entry), context.temp_allocator) {

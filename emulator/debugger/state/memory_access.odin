@@ -27,11 +27,11 @@ Memory_Access :: struct {
 // The load or store the instruction at the PC is about to do, if any.
 next_memory_access :: proc(session: ^Session) -> Memory_Access {
 	cpu := &session.machine.cpu
-	raw, ok := rv.machine_peek_instruction(&session.machine, cpu.pc)
+	peek, ok := rv.machine_peek_instruction(&session.machine, cpu.pc)
 	if !ok {
 		return {}
 	}
-	instruction := u32(raw)
+	instruction := peek.instruction // a compressed one expanded: its fields
 	base := rv.reg_read(cpu, rv.rs1(instruction))
 	size := u64(1) << (rv.funct3(instruction) & 0b11)
 	access: Memory_Access

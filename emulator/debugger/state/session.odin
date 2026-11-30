@@ -20,6 +20,9 @@ Session :: struct {
 	image:        []u8,
 	// Where the program starts and where its code is (from the loader).
 	program:      loader.Program,
+	// Where each instruction in the code starts (code_starts_build), for
+	// the Disassembly tab: instructions are 2 or 4 bytes.
+	code_starts:  [dynamic]u64,
 	// The program's source and line table, if the build made one.
 	source:       Source_Map,
 	has_source:   bool,
@@ -95,6 +98,7 @@ session_destroy :: proc(session: ^Session) {
 	delete(session.image)
 	delete(session.access_trail)
 	delete(session.timeline)
+	delete(session.code_starts)
 	delete(session.program_path)
 	last_writes_destroy(&session.last_writes)
 	source_destroy(&session.source)
@@ -109,6 +113,7 @@ session_reset :: proc(session: ^Session) {
 	session.uart = devices.uart_attach(&session.machine.bus)
 	// session_open checked that the program loads, so it loads again here.
 	session.program, _ = loader.load_program(&session.machine, session.image)
+	code_starts_build(session)
 	session.stopped = nil
 	session.exited = nil
 	session.last_step = nil
@@ -127,8 +132,8 @@ session_next :: proc(session: ^Session) {
 	}
 	access := next_memory_access(session)
 	pc := session.machine.cpu.pc
-	instruction, _ := rv.machine_peek_instruction(&session.machine, pc)
-	inputs := step_inputs_capture(session, u32(instruction))
+	peek, _ := rv.machine_peek_instruction(&session.machine, pc)
+	inputs := step_inputs_capture(session, peek.instruction)
 	// Named before the step: a store to LCR can change what offset 0 is.
 	device_register := ""
 	if access.kind == .Store {
@@ -142,7 +147,7 @@ session_next :: proc(session: ^Session) {
 		return
 	}
 	session.last_step = session.machine.cpu.debug_undo
-	timeline_record(session, pc, u32(instruction), inputs)
+	timeline_record(session, pc, peek, inputs)
 	entry := &session.timeline[len(session.timeline) - 1]
 	last_writes_record(session, session.timeline_dropped + len(session.timeline), entry.record, device_register, &entry.writes)
 	append(&session.access_trail, session.last_access)
@@ -215,19 +220,19 @@ session_update_preview :: proc(session: ^Session) {
 	}
 	machine := &session.machine
 	pc := machine.cpu.pc
-	raw, fetched := rv.machine_peek_instruction(machine, pc)
+	peek, fetched := rv.machine_peek_instruction(machine, pc)
 	if !fetched {
 		return
 	}
-	instruction := u32(raw)
-	inputs := step_inputs_capture(session, instruction)
+	inputs := step_inputs_capture(session, peek.instruction)
 	oldest := rv.history_save_oldest(&machine.debug_history)
 	defer rv.history_restore_oldest(&machine.debug_history, oldest)
 	if trap, stops := rv.machine_step(machine).?; stops {
 		// No handler: the step changed nothing, so there is nothing to undo.
 		session.preview = Timeline_Entry {
 			pc          = pc,
-			instruction = instruction,
+			instruction = peek.instruction,
+			raw         = peek.raw,
 			next_pc     = pc,
 			trap        = trap,
 			path        = machine.cpu.debug_path, // as far as it got: the trap with no handler
@@ -236,11 +241,47 @@ session_update_preview :: proc(session: ^Session) {
 		}
 		return
 	}
-	session.preview = timeline_entry_make(session, pc, instruction, inputs)
+	session.preview = timeline_entry_make(session, pc, peek, inputs)
 	rv.machine_step_back(machine)
 }
 
 // The program's code: [start, end).
 session_code_range :: proc(session: ^Session) -> (start: u64, end: u64) {
 	return session.program.code_start, session.program.code_end
+}
+
+// Works out where each instruction in the code starts, into
+// session.code_starts. Instructions are 2 or 4 bytes (the C extension),
+// each one's low 2 bits saying which, so the listing walks the code from
+// its start rather than counting in 4s. `sync`, if it is in the code, is
+// made one of the starts: data inside code can put the walk out of step,
+// and the pc's line must be there (the Disassembly tab asks again with
+// the pc when it isn't).
+code_starts_build :: proc(session: ^Session, sync: u64 = 0) {
+	clear(&session.code_starts)
+	start, end := session_code_range(session)
+	for address := start; address + 2 <= end; {
+		append(&session.code_starts, address)
+		low, _ := rv.machine_peek(&session.machine, address, 2)
+		next := address + rv.instruction_size(u32(low))
+		if address < sync && sync < next {
+			next = sync // back in step with the pc
+		}
+		address = next
+	}
+}
+
+// The index of `address` in session.code_starts, if an instruction starts
+// there (a binary search: they are in order).
+code_start_index :: proc(session: ^Session, address: u64) -> (index: int, found: bool) {
+	low, high := 0, len(session.code_starts)
+	for low < high {
+		middle := (low + high) / 2
+		if session.code_starts[middle] < address {
+			low = middle + 1
+		} else {
+			high = middle
+		}
+	}
+	return low, low < len(session.code_starts) && session.code_starts[low] == address
 }

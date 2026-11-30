@@ -80,12 +80,12 @@ next_step_text :: proc(session: ^state.Session, number: int) -> string {
 		return timeline_text(session, number, entry, coming = true)
 	}
 	pc := session.machine.cpu.pc
-	raw, ok := rv.machine_peek_instruction(&session.machine, pc)
+	peek, ok := rv.machine_peek_instruction(&session.machine, pc)
 	if !ok {
 		return fmt.tprintf("next: pc 0x%x is outside memory", pc)
 	}
 	buffer: [disasm.BUFFER_SIZE]u8
-	text := disasm.disassemble(buffer[:], pc, u32(raw))
+	text := disasm.disassemble(buffer[:], pc, peek.raw)
 	return fmt.tprintf(">%-4d %08x  %-24s (next: press Next to run it)", number, pc, text)
 }
 
@@ -136,7 +136,7 @@ step_block :: proc(session: ^state.Session, number: int, entry: state.Timeline_E
 		cornerRadius = clay.CornerRadiusAll(3),
 	}) {
 		buffer: [disasm.BUFFER_SIZE]u8
-		text := disasm.disassemble(buffer[:], entry.pc, entry.instruction)
+		text := disasm.disassemble(buffer[:], entry.pc, entry.raw)
 		marker := ">" if coming else "#"
 		note := "  (next: press Next to run it)" if coming else ""
 		heading := fmt.tprintf("%s%-4d %08x  %s%s", marker, number, entry.pc, text, note)

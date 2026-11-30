@@ -200,8 +200,8 @@ docs_content :: proc(session: ^state.Session) {
 // CSR instruction.
 @(private)
 next_csr_name :: proc(session: ^state.Session) -> string {
-	raw, ok := rv.machine_peek_instruction(&session.machine, session.machine.cpu.pc)
-	instruction := u32(raw)
+	peek, ok := rv.machine_peek_instruction(&session.machine, session.machine.cpu.pc)
+	instruction := peek.instruction
 	if !ok || rv.opcode(instruction) != rv.OPCODE_SYSTEM || rv.funct3(instruction) == 0 {
 		return ""
 	}
@@ -252,15 +252,17 @@ source_word :: proc(session: ^state.Session) -> string {
 }
 
 // The mnemonic of the instruction at the PC, e.g. "lw"; "" outside memory.
+// For a compressed one, the instruction it stands for (c.lw: "lw"): the
+// docs have an entry for each 4-byte instruction, not for the c. forms.
 @(private)
 next_mnemonic :: proc(session: ^state.Session) -> string {
 	pc := session.machine.cpu.pc
-	raw, ok := rv.machine_peek_instruction(&session.machine, pc)
+	peek, ok := rv.machine_peek_instruction(&session.machine, pc)
 	if !ok {
 		return ""
 	}
 	buffer: [disasm.BUFFER_SIZE]u8
-	text := disasm.disassemble(buffer[:], pc, u32(raw))
+	text := disasm.disassemble(buffer[:], pc, peek.instruction)
 	// Atomics carry their ordering bits in the name (amoswap.w.aq); the
 	// docs list them without.
 	mnemonic := first_word(text)

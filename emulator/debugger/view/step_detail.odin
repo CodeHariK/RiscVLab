@@ -94,17 +94,31 @@ step_detail :: proc(session: ^state.Session, entry: state.Timeline_Entry) -> Ste
 }
 
 // "mem[pc 0x80000010] -> 0x0002a383"; with paging, the physical address
-// too, and the A bit the fetch sets, if it does.
+// too, and the A bit the fetch sets, if it does. A compressed instruction
+// is 2 bytes, and says what it stands for:
+//
+//   mem[pc 0x80000004] -> 0x0505: 2 bytes, compressed: c.addi a0,1 = addi a0,a0,1
 @(private)
 fetch_text :: proc(entry: state.Timeline_Entry) -> string {
-	if entry.fetch_physical == 0 || entry.fetch_physical == entry.pc {
-		return fmt.tprintf("mem[pc 0x%x] -> 0x%08x", entry.pc, entry.instruction)
+	at := fmt.tprintf("pc 0x%x", entry.pc)
+	if entry.fetch_physical != 0 && entry.fetch_physical != entry.pc {
+		at = fmt.tprintf("pc 0x%x, physical 0x%x", entry.pc, entry.fetch_physical)
+	}
+	bits := fmt.tprintf("0x%08x", entry.instruction)
+	if state.entry_size(entry) == 2 {
+		short_buffer, full_buffer: [disasm.BUFFER_SIZE]u8
+		bits = fmt.tprintf(
+			"0x%04x: 2 bytes, compressed: %s = %s",
+			entry.raw & 0xFFFF,
+			disasm.disassemble(short_buffer[:], entry.pc, entry.raw),
+			disasm.disassemble(full_buffer[:], entry.pc, entry.instruction),
+		)
 	}
 	marks := ""
 	if entry.fetch_marks_a && entry.record.pte_changes > 0 {
 		marks = fmt.tprintf("\nsets A in its page's entry at 0x%x", entry.record.pte_address[0])
 	}
-	return fmt.tprintf("mem[pc 0x%x, physical 0x%x] -> 0x%08x%s", entry.pc, entry.fetch_physical, entry.instruction, marks)
+	return fmt.tprintf("mem[%s] -> %s%s", at, bits, marks)
 }
 
 // The A / D bits a load or store set in its page's entry, on a line of
@@ -220,7 +234,8 @@ stage_color :: proc(stage: Stage) -> clay.Color {
 	return colors.text_dim if stage == .Path else colors.text
 }
 
-// The instruction's mnemonic, e.g. "lw".
+// The instruction's mnemonic, e.g. "lw" (for a compressed one, the
+// instruction it stands for: c.lw's is "lw").
 step_mnemonic :: proc(entry: state.Timeline_Entry) -> string {
 	buffer: [disasm.BUFFER_SIZE]u8
 	text := disasm.disassemble(buffer[:], entry.pc, entry.instruction)

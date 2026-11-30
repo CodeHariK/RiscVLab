@@ -307,13 +307,35 @@ machine_fetch_address :: proc(machine: ^Machine, pc: u64) -> (physical: u64, ok:
 	return translation.physical, translated
 }
 
+// An instruction as the hart would fetch it (machine_peek_instruction).
+Instruction_Peek :: struct {
+	// What the hart runs: a compressed one expanded to the 4-byte one it
+	// stands for (rv64c.odin); 0 for an invalid compressed one.
+	instruction: u32,
+	// As stored in memory: 2 bytes (in the low half) or 4.
+	raw:         u32,
+	size:        u64, // 2 or 4
+}
+
 // The instruction at `pc` as the hart would fetch it now: through the
-// page table when paging is on, so a virtual pc shows the right
-// instruction. No side effects; for the debugger.
-machine_peek_instruction :: proc(machine: ^Machine, pc: u64) -> (instruction: u32, ok: bool) {
-	address := machine_fetch_address(machine, pc) or_return
-	raw := machine_peek(machine, address, 4) or_return
-	return u32(raw), true
+// page table when paging is on, so a virtual pc shows the right one; a
+// 4-byte one starting 2 bytes before a page ends gets its second half
+// through that page's own entry, as the fetch does. No side effects (no
+// A bit set); for the debugger and --trace.
+machine_peek_instruction :: proc(machine: ^Machine, pc: u64) -> (peek: Instruction_Peek, ok: bool) {
+	physical := machine_fetch_address(machine, pc) or_return
+	low := u32(machine_peek(machine, physical, 2) or_return)
+	if low & 0b11 != 0b11 {
+		full, _ := expand_compressed(low)
+		return {instruction = full, raw = low, size = 2}, true
+	}
+	second := physical + 2
+	if fetch_paging_on(&machine.cpu) && pc & 0xFFF == 0xFFE {
+		second = machine_fetch_address(machine, pc + 2) or_return
+	}
+	high := u32(machine_peek(machine, second, 2) or_return)
+	raw := low | high << 16
+	return {instruction = raw, raw = raw, size = 4}, true
 }
 
 machine_store :: proc(machine: ^Machine, address: u64, size: u64, value: u64) -> bool {

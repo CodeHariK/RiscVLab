@@ -35,7 +35,7 @@ execute_text :: proc(session: ^state.Session, entry: state.Timeline_Entry) -> st
 			signed_text(i64(offset)),
 			pc + offset,
 			state.symbol_label(session, pc + offset),
-			return_address_text(instruction, pc),
+			return_address_text(instruction, pc, state.entry_size(entry)),
 		)
 	case rv.OPCODE_JALR:
 		target := (a + rv.imm_i(instruction)) & ~u64(1)
@@ -46,7 +46,7 @@ execute_text :: proc(session: ^state.Session, entry: state.Timeline_Entry) -> st
 			signed_text(i64(rv.imm_i(instruction))),
 			target,
 			state.symbol_label(session, target),
-			return_address_text(instruction, pc),
+			return_address_text(instruction, pc, state.entry_size(entry)),
 		)
 	case rv.OPCODE_BRANCH:
 		comparison, taken := branch_comparison(mnemonic, a, b)
@@ -108,14 +108,15 @@ execute_text :: proc(session: ^state.Session, entry: state.Timeline_Entry) -> st
 	return "?"
 }
 
-// "; return address = pc + 4 = 0x...", or that there is none: with
-// rd = zero (j, ret) the jump keeps no way back.
+// "; return address = pc + 4 = 0x...", the next instruction (pc + 2
+// after a compressed one, c.jalr), or that there is none: with rd = zero
+// (j, ret) the jump keeps no way back.
 @(private)
-return_address_text :: proc(instruction: u32, pc: u64) -> string {
+return_address_text :: proc(instruction: u32, pc: u64, size: u64) -> string {
 	if rv.rd(instruction) == 0 {
 		return "; rd is zero, so no return address is kept"
 	}
-	return fmt.tprintf("; return address = pc + 4 = 0x%x", pc + rv.INSTRUCTION_SIZE)
+	return fmt.tprintf("; return address = pc + %d = 0x%x", size, pc + size)
 }
 
 // LR / SC / AMO: the address (rs1, no offset), and for SC whether the

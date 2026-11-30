@@ -30,6 +30,10 @@ Encoding_Field :: struct {
 	low:   u32, // lowest bit
 	label: string,
 	kind:  Field_Kind,
+	// What it means, when the bits alone don't say: a compressed
+	// instruction's 3-bit register (x8 + the field), or its quadrant.
+	// "" for the usual reading (field_value_text).
+	note:  string,
 }
 
 MAX_FIELDS :: 8
@@ -129,6 +133,9 @@ field_bits_text :: proc(instruction: u32, field: Encoding_Field) -> string {
 
 // What the field means: register name, opcode name, or the number.
 field_value_text :: proc(instruction: u32, field: Encoding_Field) -> string {
+	if field.note != "" {
+		return field.note
+	}
 	value := field_value(instruction, field)
 	switch field.kind {
 	case .Opcode:
@@ -260,8 +267,8 @@ csr_field_text :: proc(instruction: u32) -> string {
 // ------------------------------------------------------------- builders
 
 @(private)
-add_field :: proc(encoding: ^Encoding, high: u32, low: u32, label: string, kind: Field_Kind) {
-	encoding.fields[encoding.field_count] = Encoding_Field{high, low, label, kind}
+add_field :: proc(encoding: ^Encoding, high: u32, low: u32, label: string, kind: Field_Kind, note := "") {
+	encoding.fields[encoding.field_count] = Encoding_Field{high, low, label, kind, note}
 	encoding.field_count += 1
 }
 

@@ -10,6 +10,8 @@ import state "../state"
 // The Disassembly tab: the instructions decoded from memory, with labels.
 
 // Disassembly of the instructions around the PC, current one highlighted.
+// Instructions are 2 or 4 bytes (the C extension), so the listing goes by
+// session.code_starts, where each one begins, rather than counting in 4s.
 @(private)
 tab_disassembly :: proc(session: ^state.Session) {
 	colors := ui.palette()
@@ -22,19 +24,28 @@ tab_disassembly :: proc(session: ^state.Session) {
 		lines -= 1
 	}
 	code_start, end := state.session_code_range(session)
-	first := code_start
+	total := len(session.code_starts)
+	first := 0
+	pc_index := -1
 	if pc >= code_start && pc < end {
-		pc_index := int((pc - code_start) / rv.INSTRUCTION_SIZE)
-		total := int((end - code_start) / rv.INSTRUCTION_SIZE)
-		first = code_start + u64(first_visible_index(pc_index, lines, total)) * rv.INSTRUCTION_SIZE
+		index, found := state.code_start_index(session, pc)
+		if !found {
+			// Data in the code put the walk out of step with the pc:
+			// walk again, making the pc one of the starts.
+			state.code_starts_build(session, pc)
+			total = len(session.code_starts)
+			index, found = state.code_start_index(session, pc)
+		}
+		pc_index = index
+		first = first_visible_index(pc_index, lines, total)
 		// first_visible_index counts instructions, but labels take lines
 		// too: start later until the pc's line is back above the bottom
 		// third. (Not while scrolled with the wheel: then the pc may be
 		// out of view on purpose.)
 		if display.code_scroll == 0 {
 			keep_below := lines / 3
-			for first < pc && disassembly_lines(session, first, pc) > lines - keep_below {
-				first += rv.INSTRUCTION_SIZE
+			for first < pc_index && disassembly_lines(session, first, pc_index) > lines - keep_below {
+				first += 1
 			}
 		}
 	}
@@ -43,11 +54,9 @@ tab_disassembly :: proc(session: ^state.Session) {
 	// lines drawn rather than instructions.
 	buffer: [disasm.BUFFER_SIZE]u8
 	drawn := 0
-	for line := 0; drawn < lines; line += 1 {
-		address := first + u64(line) * rv.INSTRUCTION_SIZE
-		if address + rv.INSTRUCTION_SIZE > end {
-			break
-		}
+	for index := first; index < total && drawn < lines; index += 1 {
+		address := session.code_starts[index]
+		line := index - first
 		if label := state.symbol_names_at(session, address); label != "" {
 			if clay.UI(clay.ID("CodeLabel", u32(line)))({layout = {padding = {6, 6, 4, 0}}}) {
 				clay.TextDynamic(fmt.tprintf("%s:", label), ui.text_config(.Code, colors.title))
@@ -57,14 +66,17 @@ tab_disassembly :: proc(session: ^state.Session) {
 		drawn += 1
 		raw, _ := rv.machine_peek(&session.machine, address, 4)
 		instruction := u32(raw)
+		// A compressed instruction: its 2 bytes, padded so the text lines up.
+		bits := fmt.tprintf("%04x    ", instruction & 0xFFFF) if rv.instruction_size(instruction) == 2 else fmt.tprintf("%08x", instruction)
+		current := index == pc_index
 		text := fmt.tprintf(
-			"%s %08x  %08x  %s",
-			">" if address == pc else " ",
+			"%s %08x  %s  %s",
+			">" if current else " ",
 			address,
-			instruction,
+			bits,
 			disasm.disassemble(buffer[:], address, instruction),
 		)
-		highlight := colors.current_line if address == pc else ui.COLOR_NONE
+		highlight := colors.current_line if current else ui.COLOR_NONE
 		if clay.UI(clay.ID("CodeLine", u32(line)))({
 			layout = {sizing = {width = clay.SizingGrow()}, padding = {6, 6, 2, 2}},
 			backgroundColor = highlight,
@@ -75,14 +87,15 @@ tab_disassembly :: proc(session: ^state.Session) {
 	}
 }
 
-// Lines the listing takes from `first` up to and including the
-// instruction at `last`: one per instruction, one per label line.
+// Lines the listing takes from instruction `first` up to and including
+// instruction `last` (indices into session.code_starts): one per
+// instruction, one per label line.
 @(private)
-disassembly_lines :: proc(session: ^state.Session, first: u64, last: u64) -> int {
+disassembly_lines :: proc(session: ^state.Session, first: int, last: int) -> int {
 	count := 0
-	for address := first; address <= last; address += rv.INSTRUCTION_SIZE {
+	for index in first ..= last {
 		count += 1
-		if state.symbol_names_at(session, address) != "" {
+		if state.symbol_names_at(session, session.code_starts[index]) != "" {
 			count += 1
 		}
 	}

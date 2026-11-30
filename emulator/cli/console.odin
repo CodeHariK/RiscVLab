@@ -31,9 +31,9 @@ run_with_console :: proc(machine: ^rv.Machine, uart: ^devices.Uart, max_steps: u
 			// (mret, a trap, csrw satp), and then the pc could mean
 			// another address.
 			pc := machine.cpu.pc
-			instruction, _ := rv.machine_peek_instruction(machine, pc)
+			peek, _ := rv.machine_peek_instruction(machine, pc)
 			result = rv.machine_run(machine, chunk)
-			print_trace_line(machine, pc, instruction, step_result(result))
+			print_trace_line(machine, pc, peek.raw, step_result(result))
 		} else {
 			result = rv.machine_run(machine, chunk)
 		}

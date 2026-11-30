@@ -27,16 +27,17 @@ tab_registers :: proc(session: ^state.Session) {
 	if record, has_record := session.last_step.?; has_record && record.register_changed {
 		changed_index = int(record.register_index)
 	}
-	next_instruction, fetched := rv.machine_peek_instruction(&session.machine, cpu.pc)
+	next, fetched := rv.machine_peek_instruction(&session.machine, cpu.pc)
 
 	rows := make([dynamic]ui.Table_Row, 0, rv.REGISTER_COUNT + 1, context.temp_allocator)
 	// The pc is not one of x0-x31: no instruction names it as rd/rs1/rs2,
-	// it just moves on by 4 (or jumps) after every instruction.
+	// it just moves on by 4, or 2 after a compressed one (or jumps), after
+	// every instruction.
 	append(&rows, ui.Table_Row{cells = ui.cells({}, {text = "pc"}, {}, {text = register_value_text(cpu.pc)}), color = colors.accent})
 	for index in 0 ..< rv.REGISTER_COUNT {
 		use := Register_Use.None
 		if fetched {
-			use = register_use(u32(next_instruction), u32(index))
+			use = register_use(next.instruction, u32(index)) // compressed: the registers of what it stands for
 		}
 		tag, tag_color := register_use_tag(use)
 		append(&rows, ui.Table_Row{

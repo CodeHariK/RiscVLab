@@ -13,7 +13,7 @@ import state "../state"
 // `coming` marks the preview of the step Next will run (">" for "#").
 timeline_text :: proc(session: ^state.Session, number: int, entry: state.Timeline_Entry, coming := false) -> string {
 	buffer: [disasm.BUFFER_SIZE]u8
-	text := disasm.disassemble(buffer[:], entry.pc, entry.instruction)
+	text := disasm.disassemble(buffer[:], entry.pc, entry.raw) // as written: c.addi for a compressed one
 	marker := ">" if coming else "#"
 	return fmt.tprintf("%s%-4d %08x  %-24s %s", marker, number, entry.pc, text, timeline_effect(session, entry))
 }
@@ -46,7 +46,7 @@ timeline_effect :: proc(session: ^state.Session, entry: state.Timeline_Entry) ->
 	if record.csr_changed {
 		append_part(&builder, fmt.tprintf("%s <- %s", disasm.csr_name(record.csr_address), value_text(entry.csr_new)))
 	}
-	if entry.next_pc != entry.pc + rv.INSTRUCTION_SIZE {
+	if entry.next_pc != entry.pc + state.entry_size(entry) {
 		append_part(&builder, fmt.tprintf("jumped to 0x%x", entry.next_pc))
 	} else if rv.opcode(entry.instruction) == rv.OPCODE_BRANCH {
 		append_part(&builder, "branch not taken")

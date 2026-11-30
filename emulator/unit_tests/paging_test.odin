@@ -345,9 +345,9 @@ a_user_program_runs_through_the_page_table :: proc(t: ^testing.T) {
 	machine.cpu.regs[12] = 0x2010 // a2
 
 	// The debugger's peek goes through the page table like a fetch.
-	instruction, ok := rv.machine_peek_instruction(&machine, 0x1000)
+	peek, ok := rv.machine_peek_instruction(&machine, 0x1000)
 	testing.expect(t, ok)
-	testing.expect_value(t, instruction, LD_A0_0_A1)
+	testing.expect_value(t, peek.instruction, LD_A0_0_A1)
 
 	// Step 1: fetched from physical 0x80020000; loads virtual 0x2008 =
 	// physical 0x80021008.

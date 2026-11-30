@@ -1,6 +1,8 @@
 package view
 
+import "core:fmt"
 import clay "../../vendor/clay-odin"
+import disasm "../../disasm"
 import rv "../../core"
 import ui "../ui"
 import state "../state"
@@ -15,14 +17,19 @@ import state "../state"
 tab_encoding :: proc(session: ^state.Session) {
 	colors := ui.palette()
 	pc := session.machine.cpu.pc
-	raw, ok := rv.machine_peek_instruction(&session.machine, pc)
+	peek, ok := rv.machine_peek_instruction(&session.machine, pc)
 	if !ok {
 		// Not mapped (paging on), or not in RAM.
 		note := state.pc_note(session)
 		clay.TextDynamic(note if note != "" else "pc is outside memory", ui.text_config(.Text, colors.text_dim))
 		return
 	}
-	instruction := u32(raw)
+	// A compressed instruction: its own 16 bits first, in its format, then
+	// the 4-byte instruction it stands for (what runs), as for any other.
+	if peek.size == 2 {
+		compressed_encoding_strip(pc, peek)
+	}
+	instruction := peek.instruction
 	encoding := encoding_of(instruction)
 
 	if clay.UI(clay.ID("EncodingFields"))({layout = {childGap = 16, padding = {top = 4, bottom = 6}}}) {
@@ -90,3 +97,37 @@ detail_line :: proc(label: string, text: string, color: clay.Color) {
 		}
 	}
 }
+
+// A compressed instruction's 16 bits, field by field (compressed_encoding.odin),
+// and the line that leads to the 4-byte instruction it stands for:
+//
+//   010      1          01001    11111      01
+//   funct3   imm[5]     rd       imm[4:0]   op
+//   0x2      0x1        s1 (x9)  0x1f       quadrant 1
+//   CI-type, compressed: c.li s1,-1 stands for addi s1,zero,-1:
+@(private = "file")
+compressed_encoding_strip :: proc(pc: u64, peek: rv.Instruction_Peek) {
+	colors := ui.palette()
+	short_buffer, full_buffer: [disasm.BUFFER_SIZE]u8
+	short_text := disasm.disassemble(short_buffer[:], pc, peek.raw)
+	encoding, ok := compressed_encoding_of(peek.raw)
+	if !ok {
+		wrapped_text(fmt.tprintf("0x%04x: not a valid compressed instruction (Illegal_Instruction)", peek.raw), ui.text_config(.Text, colors.text))
+		return
+	}
+	if clay.UI(clay.ID("CompressedFields"))({layout = {childGap = 16, padding = {top = 4, bottom = 6}}}) {
+		for field, index in encoding.fields[:encoding.field_count] {
+			encoding_field(peek.raw, field, u32(index) + 100) // ids apart from the 4-byte strip's
+		}
+	}
+	wrapped_text(
+		fmt.tprintf(
+			"%s, compressed (2 bytes): %s stands for %s, below:",
+			encoding.format,
+			short_text,
+			disasm.disassemble(full_buffer[:], pc, peek.instruction),
+		),
+		ui.text_config(.Text, colors.accent),
+	)
+}
+

@@ -42,7 +42,12 @@ Step_Paging :: struct {
 
 Timeline_Entry :: struct {
 	pc:           u64,
+	// What ran: a compressed instruction expanded to the 4-byte one it
+	// stands for, so everything that reads its fields works the same.
 	instruction:  u32,
+	// As stored: 2 bytes (low half) or 4. For showing it (its c. name, its
+	// bits) and its size.
+	raw:          u32,
 	next_pc:      u64, // where execution went: shows jumps and taken branches
 	record:       rv.Undo_Record, // what changed (old values)
 	trap:         Maybe(rv.Trap), // a trap taken into a handler
@@ -139,18 +144,24 @@ walk_fault_note :: proc(paging: ^Step_Paging, trace: rv.Walk_Trace, fetch: bool)
 }
 
 // Adds the step that just ran from `pc`.
-timeline_record :: proc(session: ^Session, pc: u64, instruction: u32, inputs: Step_Inputs) {
-	append(&session.timeline, timeline_entry_make(session, pc, instruction, inputs))
+timeline_record :: proc(session: ^Session, pc: u64, peek: rv.Instruction_Peek, inputs: Step_Inputs) {
+	append(&session.timeline, timeline_entry_make(session, pc, peek, inputs))
+}
+
+// The entry's instruction size: 2 for a compressed one, else 4.
+entry_size :: proc(entry: Timeline_Entry) -> u64 {
+	return rv.instruction_size(entry.raw)
 }
 
 // The entry for the step that just ran from `pc`: what it read (`inputs`,
 // captured before it ran), what it changed and where it went.
-timeline_entry_make :: proc(session: ^Session, pc: u64, instruction: u32, inputs: Step_Inputs) -> Timeline_Entry {
+timeline_entry_make :: proc(session: ^Session, pc: u64, peek: rv.Instruction_Peek, inputs: Step_Inputs) -> Timeline_Entry {
 	machine := &session.machine
 	record := machine.cpu.debug_undo
 	entry := Timeline_Entry {
 		pc          = pc,
-		instruction = instruction,
+		instruction = peek.instruction,
+		raw         = peek.raw,
 		next_pc     = machine.cpu.pc,
 		record      = record,
 		trap        = machine.debug_last_trap,

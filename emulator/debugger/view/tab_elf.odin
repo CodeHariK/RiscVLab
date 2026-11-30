@@ -14,7 +14,7 @@ tab_elf :: proc(session: ^state.Session) {
 	{
 		program := session.program
 		format := "ELF" if program.format == .Elf else "raw binary"
-		instruction_count := (program.code_end - program.code_start) / rv.INSTRUCTION_SIZE
+		instruction_count := len(session.code_starts) // 2 or 4 bytes each
 		tohost := "not present"
 		if address, has_tohost := program.tohost.?; has_tohost {
 			value, _ := rv.machine_peek(&session.machine, address, 8)

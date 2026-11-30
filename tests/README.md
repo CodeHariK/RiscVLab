@@ -17,6 +17,6 @@
   | 21 | a timer interrupt from the CLINT |
 
 - `programs/`: our own small bare-metal test programs (assembly, self-checking; see each `.s` file). Built and run by `make test` in `emulator/`. `link.ld` is the linker script for every program here.
-- `riscv-tests/`: the official RISC-V test suites: rv64ui (every RV64I instruction), rv64um (M), rv64ua (A), rv64mi and rv64si (machine and supervisor mode). Two environments: "-p" (physical: no paging, machine mode) and "-v" (rv64ui / um / ua again, in user mode under a small kernel that turns on Sv39 paging and maps pages on demand). `./fetch.sh` downloads them once, then `make riscv-tests` in `emulator/` builds and runs them; the -v tests need `brew install riscv64-elf-gcc`. Each test reports pass / fail through its `tohost` variable.
+- `riscv-tests/`: the official RISC-V test suites: rv64ui (every RV64I instruction), rv64um (M), rv64ua (A), rv64uc (C, compressed instructions), rv64mi and rv64si (machine and supervisor mode). Two environments: "-p" (physical: no paging, machine mode) and "-v" (rv64ui / um / ua / uc again, in user mode under a small kernel that turns on Sv39 paging and maps pages on demand). `./fetch.sh` downloads them once, then `make riscv-tests` in `emulator/` builds and runs them; the -v tests need `brew install riscv64-elf-gcc`. Each test reports pass / fail through its `tohost` variable.
 - `run_lessons.sh`: runs every lesson and checks its `# Expect` lines (part of `make test`).
 - `compare_disasm.sh`: compares the emulator's disassembler with objdump for one program.

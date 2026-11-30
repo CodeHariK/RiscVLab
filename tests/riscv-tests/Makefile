@@ -4,11 +4,12 @@
 #   make              build every test into build/
 #
 # rv64ui = 64-bit user-level integer instructions, rv64um = multiply and
-# divide (the M extension), rv64ua = atomics (the A extension), rv64mi /
+# divide (the M extension), rv64ua = atomics (the A extension), rv64uc =
+# compressed instructions (the C extension, assembled with C), rv64mi /
 # rv64si = machine / supervisor mode. Two environments:
 #
 #   -p   "physical": no virtual memory, the test runs in machine mode.
-#   -v   "virtual": the same rv64ui / rv64um / rv64ua tests run in user
+#   -v   "virtual": the same rv64ui / rv64um / rv64ua / rv64uc tests run in user
 #        mode under a small kernel (env/v/vm.c) that turns on Sv39 and
 #        maps each page only when the test first touches it (a page
 #        fault). When the test ends, it checks A is set on every page
@@ -41,11 +42,13 @@ LINK    := $(SRC)/env/p/link.ld
 -include $(SRC)/isa/rv64ui/Makefrag
 -include $(SRC)/isa/rv64um/Makefrag
 -include $(SRC)/isa/rv64ua/Makefrag
+-include $(SRC)/isa/rv64uc/Makefrag
 -include $(SRC)/isa/rv64mi/Makefrag
 -include $(SRC)/isa/rv64si/Makefrag
 TESTS := $(addprefix $(BUILD)/rv64ui-p-,$(rv64ui_sc_tests)) \
          $(addprefix $(BUILD)/rv64um-p-,$(rv64um_sc_tests)) \
          $(addprefix $(BUILD)/rv64ua-p-,$(rv64ua_sc_tests)) \
+         $(addprefix $(BUILD)/rv64uc-p-,$(rv64uc_sc_tests)) \
          $(addprefix $(BUILD)/rv64mi-p-,$(rv64mi_sc_tests)) \
          $(addprefix $(BUILD)/rv64si-p-,$(rv64si_sc_tests))
 LINES := $(addsuffix .lines,$(TESTS))
@@ -53,7 +56,7 @@ LINES := $(addsuffix .lines,$(TESTS))
 # The -v tests, if RISC-V GCC is here. Flags as upstream's isa/Makefile,
 # but for this hart: no F, D or C (rv64g would assume them).
 GCC     := $(CROSS)gcc
-V_TESTS := $(if $(shell command -v $(GCC)),$(addprefix $(BUILD)/,$(rv64ui_v_tests) $(rv64um_v_tests) $(rv64ua_v_tests)))
+V_TESTS := $(if $(shell command -v $(GCC)),$(addprefix $(BUILD)/,$(rv64ui_v_tests) $(rv64um_v_tests) $(rv64ua_v_tests) $(rv64uc_v_tests)))
 # -ffreestanding and libc/: Homebrew's GCC has no C library; the kernel
 # needs only a few declarations (libc/string.h) and defines the functions
 # itself (env/v/string.c).
@@ -64,7 +67,7 @@ V_TESTS := $(if $(shell command -v $(GCC)),$(addprefix $(BUILD)/,$(rv64ui_v_test
 # FP instruction; fssr itself is a write to the fcsr CSR). The upstream
 # link.ld puts everything in one segment, hence --no-warn-rwx-segments.
 V_ARCH  := -march=rv64imaf_zicsr_zifencei -mabi=lp64
-V_FLAGS := $(V_ARCH) -static -mcmodel=medany -fvisibility=hidden -nostdlib -nostartfiles -std=gnu99 -O2 -ffreestanding -Ilibc \
+V_FLAGS := -static -mcmodel=medany -fvisibility=hidden -nostdlib -nostartfiles -std=gnu99 -O2 -ffreestanding -Ilibc \
            -Wl,--no-warn-rwx-segments
 
 .PHONY: all clean check-source
@@ -87,6 +90,12 @@ $(BUILD)/rv64um-p-%: $(SRC)/isa/rv64um/%.S
 $(BUILD)/rv64ua-p-%: $(SRC)/isa/rv64ua/%.S
 	$(call build_test,rv64ua-$*)
 
+# rv64uc is about compressed instructions, so its tests are assembled with
+# C (the others stay without it, as the lessons are).
+$(BUILD)/rv64uc-p-%: ARCH := -march=rv64imac_zicsr_zifencei -mabi=lp64
+$(BUILD)/rv64uc-p-%: $(SRC)/isa/rv64uc/%.S
+	$(call build_test,rv64uc-$*)
+
 $(BUILD)/rv64mi-p-%: $(SRC)/isa/rv64mi/%.S
 	$(call build_test,rv64mi-$*)
 
@@ -102,13 +111,17 @@ $(BUILD)/rv64um-v-%: $(SRC)/isa/rv64um/%.S
 $(BUILD)/rv64ua-v-%: $(SRC)/isa/rv64ua/%.S
 	$(call build_v_test)
 
+$(BUILD)/rv64uc-v-%: V_ARCH := -march=rv64imafc_zicsr_zifencei -mabi=lp64
+$(BUILD)/rv64uc-v-%: $(SRC)/isa/rv64uc/%.S
+	$(call build_v_test)
+
 # A -v test: the kernel (env/v: entry.S, vm.c, string.c) and the test in
 # one ELF. ENTROPY seeds the kernel's choice of physical pages, different
 # for each test, as upstream (which uses md5sum; cksum is everywhere).
 # No .lines map: most of the program is the kernel's C.
 define build_v_test
 	@mkdir -p $(BUILD)
-	$(GCC) $(V_FLAGS) -DENTROPY=0x$(shell printf %s $(@F) | cksum | cut -c 1-7) \
+	$(GCC) $(V_ARCH) $(V_FLAGS) -DENTROPY=0x$(shell printf %s $(@F) | cksum | cut -c 1-7) \
 	  -I$(SRC)/env/v -I$(SRC)/isa/macros/scalar -T$(SRC)/env/v/link.ld \
 	  $(SRC)/env/v/entry.S $(SRC)/env/v/*.c $< -o $@
 	$(CROSS)objdump -d -M no-aliases $@ > $@.dis
@@ -134,6 +147,9 @@ $(BUILD)/rv64um-p-%.lines: $(BUILD)/rv64um-p-%
 
 $(BUILD)/rv64ua-p-%.lines: $(BUILD)/rv64ua-p-%
 	$(call line_map,rv64ua-$*)
+
+$(BUILD)/rv64uc-p-%.lines: $(BUILD)/rv64uc-p-%
+	$(call line_map,rv64uc-$*)
 
 $(BUILD)/rv64mi-p-%.lines: $(BUILD)/rv64mi-p-%
 	$(call line_map,rv64mi-$*)

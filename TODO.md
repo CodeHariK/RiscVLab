@@ -11,7 +11,7 @@ and, where it teaches something new, a lesson.
 - [x] A extension: lr / sc and the AMOs (lessons 16-18, rv64ua tests)
 - [x] ELF and raw binary loading, tohost, riscv-tests (rv64ui, rv64um, rv64ua: 86 pass)
 - [x] riscv-tests under paging: the 86 again as -v (user mode, Sv39, pages mapped on
-      demand); 195 pass in all
+      demand); with rv64uc (compressed, -p and -v) 197 pass in all
 - [x] Undo history (step back), disassembler matching objdump
 - [x] Debugger: source / disassembly / steps (compact and detailed), encoding,
       registers, CSRs, memory, stack, ELF tabs; Programs and Docs windows with

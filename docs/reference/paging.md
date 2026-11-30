@@ -87,7 +87,7 @@ From user mode the same load faults: that last entry has no U, so the page is th
 
 For: why three levels: one flat table for all 2^27 pages would take 1 GiB per process. With levels, a table exists only for the parts of the address space in use, so a small process needs just 3 tables (12 KiB).
 
-Emulator: translate (core/paging.odin) does the walk. It only reads the tables; a table outside RAM is an access fault. The debugger's Paging tab uses translate_traced, the same walk built a second time with tracing on (a compile-time switch, so the hart's copy has none of it): each entry read, and why it stopped (Walk_Fault). Tests: unit_tests/paging_test.odin (the worked example, each fault, superpages, and small programs run in user mode), and riscv-tests: dirty, icache-alias, and the 86 `-v` tests, which run in user mode under a small kernel (env/v/vm.c) that maps every page on first touch and checks A and D at the end.
+Emulator: translate (core/paging.odin) does the walk. It only reads the tables; a table outside RAM is an access fault. The debugger's Paging tab uses translate_traced, the same walk built a second time with tracing on (a compile-time switch, so the hart's copy has none of it): each entry read, and why it stopped (Walk_Fault). Tests: unit_tests/paging_test.odin (the worked example, each fault, superpages, and small programs run in user mode), and riscv-tests: dirty, icache-alias, and the 87 `-v` tests, which run in user mode under a small kernel (env/v/vm.c) that maps every page on first touch and checks A and D at the end.
 
 Related: paging, pte, satp, Instruction_Page_Fault
 

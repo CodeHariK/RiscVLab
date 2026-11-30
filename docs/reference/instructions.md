@@ -800,7 +800,7 @@ sret
 
 *I-type, privileged*
 
-Does: tells the hart it has nothing to do until an interrupt arrives. On real hardware the hart can stop and save power; the next interrupt (even one that is pending but not enabled) wakes it, and it carries on after the wfi.
+Does: tells the hart it has nothing to do until an interrupt arrives. On real hardware the hart can stop and save power; an interrupt that is pending and enabled in mie wakes it (even with mstatus.MIE / SIE off, which only decide whether it is then taken), and it carries on after the wfi.
 
 How it works: wfi is only a hint. The spec allows a hart to treat it as a nop, and then the software's own loop does the waiting:
 ```
@@ -811,7 +811,13 @@ j     idle               # (an interrupt handler ran; look for work again)
 
 For: an OS's idle loop: xv6's scheduler runs wfi when no process is ready, instead of spinning at full power.
 
-Emulator: a nop. Time counts steps here (see emulator-time), so a loop around wfi still reaches its timer interrupt. Jumping the clock ahead to the next alarm instead can come later, as a speed-up.
+Emulator: time counts steps here (see emulator-time), so a hart that really waited would never see its alarm. Instead wfi jumps the clock forward to the next time an interrupt line changes by itself (the CLINT's mtimecmp, or stimecmp with Sstc), less its own tick, so the step after it finds the timer interrupt pending, as if the hart had slept until then:
+```
+  step clock 427,955,769   wfi: nothing pending, the next alarm is at 428,548,427
+                           -> the clock jumps 592,657 ticks
+  step clock 428,548,427   STIP = 1: the timer interrupt is taken
+```
+No jump when an interrupt is already pending and enabled in mie (wfi wakes at once), or when no alarm is set (only a device could wake the hart; it then acts as a nop). The clock jumps, mcycle doesn't: the sleeping isn't counted as cycles. Undo takes the jump back. The step details say how far it jumped ("the clock jumps 592657 ticks forward, to the next timer alarm"). With xv6 idle, each timer tick now costs about 24,000 steps (the interrupt, yield, one pass of the scheduler) instead of the 1,000,000 a spinning wait took.
 
 Watch out: wfi doesn't turn interrupts on. If none can be taken (mie or mstatus.MIE off), a real hart may sleep for ever, or keep going: code mustn't rely on either.
 

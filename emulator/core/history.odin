@@ -33,6 +33,9 @@ Undo_Record :: struct {
 	pc:               u64,
 	minstret:         u64,
 	mcycle:           u64,
+	// How far a wfi moved the step clock forward (0: it didn't), taken
+	// off the clock's offset again (rv64i_system.odin).
+	clock_jump:       u64,
 	privilege:        Privilege,
 	// The register the step overwrote, if any.
 	register_old:     u64,
@@ -78,8 +81,8 @@ Undo_Record :: struct {
 	trap_tval:          u64,
 }
 
-// Default number of steps that can be undone. Each record is 280 bytes
-// (64 of them a device's saved state), so this is about 70 MiB, taken
+// Default number of steps that can be undone. Each record is 288 bytes
+// (64 of them a device's saved state), so this is about 72 MiB, taken
 // from the OS only as it is used. When full, the oldest steps are
 // forgotten.
 HISTORY_CAPACITY_DEFAULT :: 256 * 1024

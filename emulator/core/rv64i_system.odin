@@ -42,12 +42,40 @@ exec_system :: proc(cpu: ^Cpu, instruction: u32) -> Step_Result {
 	case ENCODING_SRET:
 		return exec_sret(cpu, instruction)
 	case ENCODING_WFI:
-		// "Wait for interrupt": a hint that the hart has nothing to do
-		// until one arrives. The spec allows doing nothing, and here time
-		// is counted in steps (docs: emulator-time), so a program
-		// that loops on wfi still reaches its timer interrupt. Skipping
-		// ahead to the next alarm can come later, as a speed-up.
+		wfi_skip_ahead(cpu)
 		return nil
 	}
 	return illegal_instruction(instruction)
+}
+
+// WFI, "wait for interrupt": the hart has nothing to do until one
+// arrives. Time here counts steps (docs: emulator-time), so a real wait
+// would never end; instead the clock jumps forward to the next time an
+// interrupt line changes by itself (the CLINT's alarm, the supervisor
+// timer: interrupts_change_at), less this step's own tick. The step
+// after it then finds the interrupt pending, as if the hart had slept
+// until then. xv6's scheduler runs wfi when no process is runnable, so
+// an idle xv6 costs a few steps per timer tick instead of a million.
+//
+// No jump when an interrupt is already pending and enabled in mie (wfi
+// wakes on those whatever mstatus.MIE says, and the step after it takes
+// or skips it), or when nothing will change by itself (only a device
+// can wake the hart: there is nothing to jump to). The jump moves the
+// clock, not mcycle: the cycles a real hart would sleep through aren't
+// counted. Undo takes the jump back (clock_jump in the undo record).
+@(private = "file")
+wfi_skip_ahead :: proc(cpu: ^Cpu) {
+	if cpu.csr.mip & cpu.csr.mie != 0 {
+		return
+	}
+	now := step_clock(cpu)
+	wake := cpu.interrupts_change_at
+	if wake == max(u64) || wake <= now + 1 {
+		return // nothing coming, or it comes with the next step anyway
+	}
+	jump := wake - now - 1 // + this step's tick = wake
+	cpu.step_clock_offset += jump
+	when DEBUG_RECORD_STEPS {
+		cpu.debug_undo.clock_jump = jump
+	}
 }

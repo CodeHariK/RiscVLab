@@ -232,6 +232,7 @@ machine_step_back :: proc(machine: ^Machine) -> bool {
 	machine.cpu.pc = record.pc
 	machine.cpu.csr.minstret = record.minstret
 	machine.cpu.csr.mcycle = record.mcycle
+	machine.cpu.step_clock_offset -= record.clock_jump
 	machine.cpu.privilege = record.privilege
 	machine.cpu.debug_last_write = {}
 	machine.debug_last_trap = nil

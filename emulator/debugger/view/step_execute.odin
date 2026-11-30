@@ -274,10 +274,13 @@ system_call_text :: proc(entry: state.Timeline_Entry) -> string {
 	case rv.ENCODING_SRET:
 		return fmt.tprintf("return from the supervisor trap handler: pc = sepc = 0x%x, SIE = SPIE, privilege = SPP", entry.next_pc)
 	case rv.ENCODING_WFI:
-		return "wait for interrupt: only a hint, so nothing happens here (time counts steps, so the next interrupt still comes)"
+		if jump := entry.record.clock_jump; jump != 0 {
+			return fmt.tprintf("wait for interrupt: nothing pending, so the clock jumps %d ticks forward, to the next timer alarm (time counts steps: a real wait would never end)", jump)
+		}
+		return "wait for interrupt: one is already pending, or none will come by itself (only a device), so the clock doesn't jump"
 	}
 	if rv.is_sfence_vma(entry.instruction) && entry.trap == nil {
-		return "the page tables changed: forget remembered translations (no TLB here, so nothing to forget)"
+		return "the page tables changed: forget remembered translations (the TLB is emptied)"
 	}
 	if trap, took_trap := entry.trap.?; took_trap {
 		if entry.stops {

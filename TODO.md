@@ -39,8 +39,8 @@ and, where it teaches something new, a lesson.
 - [x] rv64mi / rv64si tests (UXL / SXL, TSR, satp in Bare mode, the PMP
       CSRs without checks; breakpoint skipped: debug triggers; dirty and
       icache-alias run with paging)
-- [ ] Time: wfi jumps the clock to the next alarm; a host clock for running
-      xv6's shell from rvemu
+- [ ] Time: wfi jumps the clock to the next alarm (done); a host clock for
+      running xv6's shell from rvemu
 - [ ] UART output is kept whole (undo puts back its length); a long xv6
       session will want the oldest output dropped (rvemu has printed it)
 - [x] Sv39 paging: the walk for every fetch, load, store and atomic below
@@ -59,7 +59,7 @@ and, where it teaches something new, a lesson.
       line; lesson 31. Later: trim the device's undo log with the history
 - [ ] Boot stock xv6 with one hart (CPUS=1): tests/xv6/fetch.sh and
       build.sh build it unmodified (done); it reaches the "$ " prompt in
-      under 600M steps. Next: speed with paging on (TLB done; wfi, compressed decode), input after
+      under 600M steps. Next: speed with paging on (TLB, wfi jumping to the next alarm: done; compressed decode), input after
       boot (uartinit empties the receive FIFO), an automatic boot check,
       a live console, xv6 in the debugger
 - [ ] More harts (xv6's default)

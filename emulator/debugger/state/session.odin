@@ -116,14 +116,24 @@ session_reset :: proc(session: ^Session) {
 	session.plic = devices.plic_attach(&session.machine.bus)
 	session.uart = devices.uart_attach(&session.machine.bus)
 	devices.plic_connect_uart(session.plic, session.uart)
-	session.virtio = devices.virtio_attach(&session.machine.bus, nil) // no disk yet
+	// A lesson that uses the disk names its image ("# Disk:
+	// disks/31_virtio_disk.img", beside the lesson's .elf), as rvemu
+	// --disk does. The device copies it, so every reset starts from the
+	// disk as the file has it.
+	disk: []u8
+	if name := lesson_header(session, "Disk"); name != "" {
+		path, _ := filepath.join({filepath.dir(session.program_path), name}, context.temp_allocator)
+		disk, _ = read_program(path)
+	}
+	session.virtio = devices.virtio_attach(&session.machine.bus, disk)
+	delete(disk)
 	devices.plic_connect_virtio(session.plic, session.virtio)
 	// session_open checked that the program loads, so it loads again here.
 	session.program, _ = loader.load_program(&session.machine, session.image)
 	code_starts_build(session)
 	// A lesson that reads the UART says what is typed for it: waiting in
 	// the UART from the start, as with rvemu --input.
-	if input := lesson_input(session); input != "" {
+	if input := lesson_header(session, "Input"); input != "" {
 		devices.uart_input(session.uart, transmute([]u8)input)
 		rv.machine_update_interrupts(&session.machine)
 	}
@@ -299,9 +309,11 @@ code_start_index :: proc(session: ^Session, address: u64) -> (index: int, found:
 	return low, low < len(session.code_starts) && session.code_starts[low] == address
 }
 
-// The text a lesson's header says is typed for it ("# Input: hi"), or "".
-// Only the header (the comment lines at the top) is looked at.
-lesson_input :: proc(session: ^Session) -> string {
+// A line of the lesson's header: for "Input", the text after "# Input: "
+// (what is typed for it); for "Disk", its disk image. "" if the header
+// has no such line. Only the header (the comment lines at the top) is
+// looked at.
+lesson_header :: proc(session: ^Session, key: string) -> string {
 	if !session.has_source {
 		return ""
 	}
@@ -309,8 +321,9 @@ lesson_input :: proc(session: ^Session) -> string {
 		if !strings.has_prefix(line, "#") {
 			break // past the header
 		}
-		if strings.has_prefix(line, "# Input: ") {
-			return line[len("# Input: "):]
+		prefix := fmt.tprintf("# %s: ", key)
+		if strings.has_prefix(line, prefix) {
+			return line[len(prefix):]
 		}
 	}
 	return ""

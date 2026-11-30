@@ -25,6 +25,10 @@ $(BUILD)/rvc_check.o $(BUILD)/trap_check.o $(BUILD)/lessons/29_compressed.o: ARC
 SOURCES := $(wildcard *.s) $(wildcard lessons/*.s)
 BINARIES := $(patsubst %.s,$(BUILD)/%.bin,$(SOURCES))
 LINES    := $(patsubst %.s,$(BUILD)/%.lines,$(SOURCES))
+# Disk images for the lessons that use the virtio disk ("# Disk:" in
+# their header): each lessons/disks/*.s holds only data, the disk's
+# bytes from sector 0 on.
+DISKS    := $(patsubst %.s,$(BUILD)/%.img,$(wildcard lessons/disks/*.s))
 
 .PHONY: all clean
 
@@ -32,7 +36,7 @@ LINES    := $(patsubst %.s,$(BUILD)/%.lines,$(SOURCES))
 # intermediates. The .elf files are needed for ELF loading and debugging.
 .SECONDARY:
 
-all: $(BINARIES) $(LINES)
+all: $(BINARIES) $(LINES) $(DISKS)
 
 $(BUILD)/%.o: %.s
 	@mkdir -p $(dir $@)
@@ -55,6 +59,13 @@ $(BUILD)/%.lines: $(BUILD)/%.elf
 	@echo "source $(abspath $*.s)" > $@
 	@$(CROSS)objdump --dwarf=decodedline $< | \
 	  awk '$$2 ~ /^[0-9]+$$/ && $$3 ~ /^0x/ { sub(/^0x/, "", $$3); print $$3, $$2 }' >> $@
+
+# A disk image: the .data section's bytes, nothing else (no ELF headers,
+# no linking: the disk has no addresses, only sectors).
+$(BUILD)/lessons/disks/%.img: lessons/disks/%.s
+	@mkdir -p $(dir $@)
+	$(CROSS)as $< -o $(BUILD)/lessons/disks/$*.o
+	$(CROSS)objcopy -O binary -j .data $(BUILD)/lessons/disks/$*.o $@
 
 clean:
 	rm -rf $(BUILD)

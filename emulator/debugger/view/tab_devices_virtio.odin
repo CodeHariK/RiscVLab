@@ -152,7 +152,7 @@ virtio_queue_view :: proc(session: ^state.Session, avail_idx: u16, used_idx: u16
 			cells = ui.cells(
 				{text = fmt.tprintf("desc %d", index), color = colors.text_dim},
 				{text = fmt.tprintf("0x%x", descriptor.address)},
-				{text = fmt.tprintf("%d bytes", descriptor.length)},
+				{text = fmt.tprintf("%d byte%s", descriptor.length, "" if descriptor.length == 1 else "s")},
 				{text = flags},
 				{text = next_text},
 			),

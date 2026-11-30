@@ -32,6 +32,14 @@ import rv "../core"
 // bytes come from `input` (uart_input); LSR bit 0 (DR, "data ready") says
 // one is waiting.
 //
+// Input is typed for a program that is listening. rvemu --input and a
+// lesson's "# Input:" line give the bytes before the program starts, but
+// a real driver begins by emptying the receive FIFO (xv6's uartinit
+// does), which would throw them away. So they count as still being typed
+// until the program first shows it listens: it turns on the received-data
+// interrupt (IER bit 0), or reads LSR (a polling driver). From then on
+// every byte given is in the FIFO at once (`listening`).
+//
 // Only byte accesses are allowed, as on the real chip's 8-bit bus: a
 // wider load or store raises an access fault. Offsets 8..0xff read as 0
 // and ignore writes.
@@ -80,6 +88,9 @@ Uart_Registers :: struct {
 	// The THR-empty interrupt has happened and not been handled yet (see
 	// above). Kept with the registers, so undo puts it back too.
 	thre_pending: bool,
+	// The program has turned on the received-data interrupt or read LSR:
+	// the bytes typed for it have arrived (see above). Undo puts it back.
+	listening:    bool,
 }
 
 // What undo needs to put the UART back: the registers, how much had been
@@ -116,9 +127,25 @@ uart_attach :: proc(bus: ^rv.Bus) -> ^Uart {
 	return uart
 }
 
-// Bytes for the program to read, e.g. keys typed in a console.
+// Bytes for the program to read, e.g. keys typed in a console. They
+// arrive once the program listens (see above).
 uart_input :: proc(uart: ^Uart, bytes: []u8) {
 	append(&uart.input, ..bytes)
+}
+
+// How many received bytes wait in the FIFO, unread; and how many more are
+// typed but haven't arrived, because the program isn't listening yet.
+uart_waiting :: proc(uart: ^Uart) -> (waiting: int, still_typed: int) {
+	if uart.registers.listening {
+		return len(uart.input) - uart.input_read, 0
+	}
+	return 0, len(uart.input) - uart.input_read
+}
+
+// A received byte waits in RBR.
+@(private = "file")
+uart_has_byte :: #force_inline proc(uart: ^Uart) -> bool {
+	return uart.registers.listening && uart.input_read < len(uart.input)
 }
 
 // The UART's interrupt line: an enabled interrupt is pending (the PLIC's
@@ -132,7 +159,7 @@ uart_interrupt :: proc(uart: ^Uart) -> bool {
 @(private = "file")
 uart_isr_id :: proc(uart: ^Uart) -> u8 {
 	registers := &uart.registers
-	if registers.ier & UART_IER_RECEIVED != 0 && uart.input_read < len(uart.input) {
+	if registers.ier & UART_IER_RECEIVED != 0 && uart_has_byte(uart) {
 		return UART_ISR_RECEIVED
 	}
 	if registers.ier & UART_IER_THR_EMPTY != 0 && registers.thre_pending {
@@ -175,8 +202,13 @@ uart_load :: proc(data: rawptr, offset: u64, size: u64, now: u64) -> (value: u64
 	uart := (^Uart)(data)
 	value = uart_peek(data, offset, size, now) or_return
 	// Reading RBR takes the byte: the next read gets the one after it.
-	if offset == 0 && uart.registers.lcr & UART_LCR_DLAB == 0 && uart.input_read < len(uart.input) {
+	if offset == 0 && uart.registers.lcr & UART_LCR_DLAB == 0 && uart_has_byte(uart) {
 		uart.input_read += 1
+	}
+	// Reading LSR: a polling driver listening. The typed bytes arrive
+	// (this read still shows the line as it was).
+	if offset == 5 {
+		uart.registers.listening = true
 	}
 	// Reading ISR when it names THR empty is how a driver says "seen":
 	// that interrupt ends. (Received data ends only by reading RBR.)
@@ -203,7 +235,7 @@ uart_peek :: proc(data: rawptr, offset: u64, size: u64, _: u64) -> (value: u64, 
 		if divisor {
 			return u64(registers.divisor_low), true
 		}
-		if uart.input_read < len(uart.input) {
+		if uart_has_byte(uart) {
 			return u64(uart.input[uart.input_read]), true
 		}
 		return 0, true
@@ -226,7 +258,7 @@ uart_peek :: proc(data: rawptr, offset: u64, size: u64, _: u64) -> (value: u64, 
 		// empty (bit 5, THRE) and nothing is being sent (bit 6, TEMT).
 		// Bit 0 (DR) when a received byte is waiting in RBR.
 		status := UART_LSR_THR_EMPTY | UART_LSR_TRANSMITTER_EMPTY
-		if uart.input_read < len(uart.input) {
+		if uart_has_byte(uart) {
 			status |= UART_LSR_DATA_READY
 		}
 		return u64(status), true
@@ -272,14 +304,17 @@ uart_store :: proc(data: rawptr, offset: u64, size: u64, value: u64, _: u64) -> 
 				registers.thre_pending = true
 			}
 			registers.ier = byte_value & 0x0F
+			if byte_value & UART_IER_RECEIVED != 0 {
+				registers.listening = true // the typed bytes arrive
+			}
 		}
 	case 2:
 		// FCR: bit 0 turns the FIFOs on (ISR shows it); bit 1 empties the
 		// receive FIFO. (Bit 2, clearing the transmit FIFO, has nothing to
 		// clear: sending is instant.)
 		registers.fcr = byte_value
-		if byte_value & UART_FCR_CLEAR_RECEIVE != 0 {
-			uart.input_read = len(uart.input) // drop what wasn't read
+		if byte_value & UART_FCR_CLEAR_RECEIVE != 0 && registers.listening {
+			uart.input_read = len(uart.input) // drop what arrived and wasn't read
 		}
 	case 3:
 		registers.lcr = byte_value

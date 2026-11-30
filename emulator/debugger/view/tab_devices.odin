@@ -212,12 +212,14 @@ uart_section :: proc(session: ^state.Session, next: state.Memory_Access, last: s
 	// registers each, picked by LCR's DLAB bit: the ones DLAB hides right
 	// now get a light red background, with their values kept (IER doesn't lose its value
 	// while DLAB is on), and loads and stores don't reach them.
-	waiting := len(uart.input) - uart.input_read
+	waiting, still_typed := devices.uart_waiting(uart)
 	received := "nothing received (a load reads 0)"
 	rbr: u64 = 0
 	if waiting > 0 {
 		rbr = u64(uart.input[uart.input_read])
 		received = fmt.tprintf("next received byte: %s (%d waiting)", byte_text(rbr), waiting)
+	} else if still_typed > 0 {
+		received = fmt.tprintf("nothing received yet: %d typed, arriving once the program listens (IER bit 0, or a read of LSR)", still_typed)
 	}
 	sent := "nothing sent yet"
 	if count := len(uart.output); count > 0 {

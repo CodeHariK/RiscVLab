@@ -9,6 +9,7 @@
 #   make docs-check   check the docs: every Related item and lesson # Docs: name is an entry, plain ASCII
 #   make run PROGRAM=path/to/program.bin [ARGS=--trace]   (uses build/rvemu-check)
 #   make riscv-tests  build and run the official rv64ui, rv64um, rv64ua, rv64mi and rv64si tests (run ../tests/riscv-tests/fetch.sh once first)
+#   make xv6          build stock xv6, boot it, run ls and echo in its shell (run ../tests/xv6/fetch.sh once first)
 #   make debugger     build the step debugger -> build/rvdbg
 #   make debug-ui     open the debugger with the lessons and tests listed
 #                     (UI_PROGRAM=path/to/program to open a specific one)
@@ -35,7 +36,7 @@ PROGRAMS_DIR := ../tests/programs
 PROGRAMS_BIN := $(PROGRAMS_DIR)/build
 PROGRAM      ?= $(PROGRAMS_BIN)/sum.elf
 
-.PHONY: all check-build debug run programs test unit docs-check riscv-tests clean debugger debug-ui
+.PHONY: all check-build debug run programs test unit docs-check riscv-tests xv6 clean debugger debug-ui
 
 all: $(BINARY)
 
@@ -111,6 +112,10 @@ test: unit docs-check $(BINARY) $(CHECK_BIN) programs
 riscv-tests: $(BINARY)
 	$(MAKE) -C ../tests/riscv-tests
 	sh ../tests/riscv-tests/run.sh ./$(BINARY) ../tests/riscv-tests/build
+
+xv6: $(BINARY)
+	sh ../tests/xv6/build.sh
+	sh ../tests/xv6/run.sh $(abspath $(BINARY))
 
 clean:
 	rm -rf $(BUILD_DIR)

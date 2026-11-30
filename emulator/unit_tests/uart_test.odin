@@ -61,6 +61,7 @@ reading_rbr_takes_the_byte_but_peeking_doesnt :: proc(t: ^testing.T) {
 	machine, uart := machine_with_uart()
 	defer rv.machine_destroy(&machine)
 	devices.uart_input(uart, {'a', 'b'})
+	rv.machine_load(&machine, LSR, 1) // the program listens: the bytes arrive
 	// A peek (the debugger looking) shows the next byte without taking it.
 	peeked, _ := rv.machine_peek(&machine, THR, 1)
 	testing.expect_value(t, peeked, 'a')
@@ -133,6 +134,7 @@ undo_gives_a_read_byte_back :: proc(t: ^testing.T) {
 	machine.cpu.pc = rv.RAM_BASE
 	machine.cpu.regs[8] = rv.UART_BASE // s0
 	devices.uart_input(uart, {'k'})
+	rv.machine_load(&machine, LSR, 1) // the program listens: 'k' arrives
 
 	testing.expect(t, rv.machine_step(&machine) == nil) // the lbu runs
 	testing.expect_value(t, machine.cpu.regs[6], 'k') // t1
@@ -256,3 +258,65 @@ undo_brings_back_a_handled_interrupt :: proc(t: ^testing.T) {
 	testing.expect(t, devices.uart_interrupt(uart))
 }
 
+
+// ------------------------------------------------------------ typed input
+
+@(test)
+typed_bytes_wait_until_the_program_listens :: proc(t: ^testing.T) {
+	// Bytes given before the program starts (rvemu --input) are still
+	// being typed: a driver's first FIFO clear doesn't drop them, and they
+	// arrive when it turns on the received-data interrupt, as xv6's
+	// uartinit does.
+	machine, uart := machine_with_uart()
+	defer rv.machine_destroy(&machine)
+	devices.uart_input(uart, {'l', 's'})
+	peeked, _ := rv.machine_peek(&machine, LSR, 1)
+	testing.expect_value(t, peeked, 0x60) // DR = 0: nothing arrived
+	waiting, typed := devices.uart_waiting(uart)
+	testing.expect_value(t, waiting, 0)
+	testing.expect_value(t, typed, 2)
+	rv.machine_store(&machine, ISR, 1, 0x07) // FCR: FIFOs on, both cleared
+	rv.machine_store(&machine, IER, 1, 0x01) // listening: they arrive
+	testing.expect(t, devices.uart_interrupt(uart))
+	first, _ := rv.machine_load(&machine, THR, 1)
+	testing.expect_value(t, first, 'l')
+	// Typed while listening: arrives at once.
+	devices.uart_input(uart, {'\n'})
+	waiting, typed = devices.uart_waiting(uart)
+	testing.expect_value(t, waiting, 2) // 's', '\n'
+	testing.expect_value(t, typed, 0)
+}
+
+@(test)
+a_polling_program_listens_by_reading_lsr :: proc(t: ^testing.T) {
+	// No interrupts: the first LSR read is the program listening. That
+	// read shows the line as it was (DR = 0); the next one sees the byte.
+	machine, uart := machine_with_uart()
+	defer rv.machine_destroy(&machine)
+	devices.uart_input(uart, {'x'})
+	status, _ := rv.machine_load(&machine, LSR, 1)
+	testing.expect_value(t, status, 0x60)
+	status, _ = rv.machine_load(&machine, LSR, 1)
+	testing.expect_value(t, status, 0x61)
+	// Once listening, a FIFO clear drops what arrived.
+	rv.machine_store(&machine, ISR, 1, 0x03)
+	status, _ = rv.machine_load(&machine, LSR, 1)
+	testing.expect_value(t, status, 0x60)
+}
+
+@(test)
+undo_stops_listening_again :: proc(t: ^testing.T) {
+	// lbu t1, 5(s0) reads LSR: listening. Stepping back puts the bytes
+	// back to "still typed".
+	machine, uart := machine_with_uart()
+	defer rv.machine_destroy(&machine)
+	LBU_T1_5_S0 :: u32(0x0054_4303)
+	rv.machine_store(&machine, rv.RAM_BASE, 4, u64(LBU_T1_5_S0))
+	machine.cpu.pc = rv.RAM_BASE
+	machine.cpu.regs[8] = rv.UART_BASE // s0
+	devices.uart_input(uart, {'k'})
+	testing.expect(t, rv.machine_step(&machine) == nil)
+	testing.expect(t, uart.registers.listening)
+	testing.expect(t, rv.machine_step_back(&machine))
+	testing.expect(t, !uart.registers.listening)
+}

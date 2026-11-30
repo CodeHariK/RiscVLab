@@ -29,9 +29,10 @@
 # interrupt brings both: the handler reads until LSR says empty, not just
 # one byte. That is why a driver loops there.
 #
-# The bytes come from the "# Input:" line above: rvemu --input "hi" puts
-# them in the UART before the program starts, and so does the debugger
-# when it opens this lesson. The kernel echoes each one to THR, so the
+# The bytes come from the "# Input:" line above: rvemu --input "hi" types
+# them, and so does the debugger when it opens this lesson. They arrive
+# in the UART when the kernel starts listening (the sb to IER below; see
+# the uart docs), so both are waiting from then on. The kernel echoes each one to THR, so the
 # Console tab shows "hi".
 #
 # Registers: s1 bytes received, s2 the scause the kernel saw, s3 what

@@ -48,6 +48,10 @@ and, where it teaches something new, a lesson.
       the hart, satp, sfence.vma; the debugger follows a virtual pc, a
       Paging tab shows each walk, the Steps tab explains faults and A / D;
       lesson 28. Not yet: a TLB (only if xv6 runs too slowly without)
+- [x] C extension (compressed 2-byte instructions), so stock xv6 builds
+      (rv64gc minus F and D) run unchanged: the hart expands them; the
+      disassembler, --trace and the debugger (listing, step details, the
+      Encoding tab's 16-bit fields) know them; rv64uc passes; lesson 29
 - [ ] PLIC (interrupt controller)
 - [ ] virtio disk (xv6's file system)
 - [ ] Boot stock xv6 with one hart (CPUS=1); needs riscv64-elf-gcc

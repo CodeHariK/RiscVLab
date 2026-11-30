@@ -13,12 +13,13 @@ ASFLAGS   := -g
 LINK      := link.ld
 BUILD     := build
 
-# Assembled with C (compressed instructions): rvc_check tests them, and
-# trap_check jumps to a 2-byte aligned c.nop. objdump decodes 2-byte
-# instructions only in programs assembled with C, so these need it for
-# the disassembly check too. trap_check keeps its own code 4-byte
-# (.option norvc). Everything else, the lessons included, is without C.
-$(BUILD)/rvc_check.o $(BUILD)/trap_check.o: ARCH := -march=rv64imac_zicsr -mabi=lp64
+# Assembled with C (compressed instructions): rvc_check tests them,
+# trap_check jumps to a 2-byte aligned c.nop, and lesson 29 is about them.
+# objdump decodes 2-byte instructions only in programs assembled with C,
+# so these need it for the disassembly check too. trap_check and lesson
+# 29 keep their own code 4-byte where they want (.option norvc).
+# Everything else, the other lessons included, is without C.
+$(BUILD)/rvc_check.o $(BUILD)/trap_check.o $(BUILD)/lessons/29_compressed.o: ARCH := -march=rv64imac_zicsr -mabi=lp64
 
 # Test programs (*.s) and lessons for the debugger (lessons/*.s).
 SOURCES := $(wildcard *.s) $(wildcard lessons/*.s)

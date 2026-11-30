@@ -250,3 +250,29 @@ a_missing_second_page_faults_at_pc_plus_2 :: proc(t: ^testing.T) {
 	testing.expect_value(t, machine.cpu.csr.mepc, 0x1ffe)
 	testing.expect_value(t, machine.cpu.csr.mtval, 0x2000)
 }
+
+@(test)
+the_table_holds_every_expansion :: proc(t: ^testing.T) {
+	// The hart runs compressed instructions from compressed_table, built
+	// at startup: for all 65536 two-byte values it must say what
+	// expand_compressed says, 0 for an illegal one, and 0 for values
+	// ending in 11 (not compressed).
+	mismatches := 0
+	for c in u32(0) ..< 65536 {
+		want: u32
+		if c & 0b11 != 0b11 {
+			if full, ok := rv.expand_compressed(c); ok {
+				want = full
+			}
+		}
+		if rv.compressed_expansion(c) != want {
+			mismatches += 1
+		}
+	}
+	testing.expect_value(t, mismatches, 0)
+	// The expansions the vector table above checks, through the table too.
+	for vector in EXPANSIONS {
+		testing.expect_value(t, rv.compressed_expansion(vector.compressed), vector.full)
+	}
+	testing.expect_value(t, rv.compressed_expansion(0), 0) // all zeros: illegal
+}

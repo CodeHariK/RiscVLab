@@ -1,5 +1,7 @@
 package rv
 
+import "base:runtime"
+
 // The C extension: compressed instructions, 2 bytes instead of 4.
 //
 // Each one is a short form of an ordinary instruction: fewer registers
@@ -17,7 +19,9 @@ package rv
 // This hart expands each one to the 4-byte instruction it stands for
 // (expand_compressed) and runs that, so nothing else needs to know. The
 // one difference is the size: pc moves on by 2, and a jump links to
-// pc + 2 (cpu_step sets next_pc; jal / jalr link to it).
+// pc + 2 (cpu_step sets next_pc; jal / jalr link to it). There are only
+// 65536 two-byte values, so every one is expanded once, at startup, into
+// a table (compressed_table): running one is then a single read.
 //
 // RV64C's integer instructions, by quadrant and funct3 (r' = x8 + 3 bits):
 //
@@ -35,6 +39,34 @@ package rv
 // The floating-point ones (c.fld, c.fsd, c.fldsp, c.fsdsp) need the D
 // extension, which this hart doesn't have: they are illegal, like the
 // reserved encodings (all zeros, c.addi4spn with 0, c.lui with 0, ...).
+
+// Every 2-byte value's expansion, indexed by the value: the 4-byte
+// instruction, or 0 if it is reserved or illegal here (an expansion is
+// never 0: its low 2 bits are 11). Values ending in 11 aren't compressed
+// and stay 0, unused. 256 KiB, filled before main runs; xv6's hot code
+// uses only a few thousand of the entries, which stay in the cache.
+compressed_table: [65536]u32
+
+@(init, private = "file")
+compressed_table_build :: proc "contextless" () {
+	context = runtime.default_context() // init procedures start without one
+	for c in u32(0) ..< 65536 {
+		if c & 0b11 == 0b11 {
+			continue
+		}
+		if full, ok := expand_compressed(c); ok {
+			compressed_table[c] = full
+		}
+	}
+}
+
+// The 4-byte instruction the compressed one `c` (its low 16 bits) stands
+// for, from the table; 0 if illegal.
+compressed_expansion :: #force_inline proc "contextless" (c: u32) -> u32 {
+	#no_bounds_check {
+		return compressed_table[c & 0xFFFF]
+	}
+}
 
 // How long the instruction starting with `raw` (its first 2 bytes, or
 // more) is: 2 for a compressed one (low 2 bits not 11), else 4.
@@ -291,8 +323,8 @@ fetch_finish :: #force_no_inline proc(
 		low = half
 	}
 	if low & 0b11 != 0b11 {
-		full, legal := expand_compressed(low)
-		if !legal {
+		full := compressed_expansion(low)
+		if full == 0 {
 			return 0, 0, .Illegal_Instruction, u64(low), false
 		}
 		return full, 2, {}, 0, true

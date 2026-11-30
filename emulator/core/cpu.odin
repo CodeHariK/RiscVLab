@@ -187,15 +187,24 @@ cpu_step :: proc(cpu: ^Cpu, bus: ^Bus) -> Step_Result {
 	// Marked unlikely, with its size kept inside: written plainly, this
 	// made every step 3.5% slower, even though plain runs never come here.
 	if intrinsics.expect(!fetched || instruction & 0b11 != 0b11, false) {
-		fault: Trap_Cause
-		fault_value: u64
-		ok: bool
-		size: u64
-		instruction, size, fault, fault_value, ok = fetch_finish(cpu, bus, fetch_address, instruction, fetched)
-		if !ok {
-			return trap_make(fault, fault_value)
+		// A compressed instruction read whole: its expansion from the
+		// table (rv64c.odin), right here. Everything else (an illegal one,
+		// a fetch that needs halves) goes to fetch_finish.
+		expanded := compressed_expansion(instruction)
+		if fetched && expanded != 0 {
+			instruction = expanded
+			cpu.next_pc = cpu.pc + 2
+		} else {
+			fault: Trap_Cause
+			fault_value: u64
+			ok: bool
+			size: u64
+			instruction, size, fault, fault_value, ok = fetch_finish(cpu, bus, fetch_address, instruction, fetched)
+			if !ok {
+				return trap_make(fault, fault_value)
+			}
+			cpu.next_pc = cpu.pc + size
 		}
-		cpu.next_pc = cpu.pc + size
 	}
 
 

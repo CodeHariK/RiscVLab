@@ -22,6 +22,8 @@ device_place :: proc(session: ^state.Session, address: u64, writing: bool) -> (t
 		if session.uart != nil {
 			name = devices.uart_register_name(session.uart, offset, writing)
 		}
+	case "plic":
+		name = devices.plic_register_name(offset, writing)
 	case "clint":
 		switch {
 		case offset >= devices.CLINT_MSIP && offset < devices.CLINT_MSIP + 4: name = "msip"

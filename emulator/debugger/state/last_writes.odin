@@ -1,5 +1,7 @@
 package state
 
+import "core:fmt"
+import "core:strings"
 import rv "../../core"
 import devices "../../devices"
 
@@ -77,6 +79,15 @@ device_register_name :: proc(session: ^Session, address: u64) -> string {
 		case offset >= devices.CLINT_MTIME && offset < devices.CLINT_MTIME + 8: return "clint.mtime"
 		}
 		return ""
+	}
+	if device.name == "plic" {
+		// The claim register is named for its load: a store to it
+		// (complete) marks "plic.claim[1]" too, the row the Devices tab has.
+		name := devices.plic_register_name(address - device.base, false)
+		if name == "" || name == "pending" {
+			return ""
+		}
+		return intern_name(fmt.tprintf("plic.%s", name))
 	}
 	if device.name != "uart" || session.uart == nil {
 		return ""
@@ -186,3 +197,21 @@ last_writes_destroy :: proc(last: ^Last_Writes) {
 	delete(last.csrs)
 	delete(last.device_registers)
 }
+
+// A lasting copy of `name`, the same one every time: device_register_name
+// builds the PLIC's names ("plic.priority[10]"), and they are kept as map
+// keys and in the timeline, long after this frame's temporary memory is
+// reused. There are only a few dozen, so they are kept for good.
+@(private = "file")
+interned_names: map[string]string
+
+@(private = "file")
+intern_name :: proc(name: string) -> string {
+	if kept, found := interned_names[name]; found {
+		return kept
+	}
+	kept := strings.clone(name)
+	interned_names[kept] = kept
+	return kept
+}
+

@@ -1,5 +1,6 @@
 package devices
 
+import "core:fmt"
 import "core:mem"
 import rv "../core"
 
@@ -111,6 +112,46 @@ plic_connect_uart :: proc(plic: ^Plic, uart: ^Uart) {
 	plic_connect(plic, PLIC_SOURCE_UART, uart, proc(data: rawptr) -> bool {
 		return uart_interrupt((^Uart)(data))
 	})
+}
+
+// The name of the register at `offset`, for the debugger: "priority[10]",
+// "pending", "enable[1]", "threshold[1]", and "claim[1]" (a load) or
+// "complete[1]" (a store); "" between the registers. The number in
+// brackets is the source, or the context.
+plic_register_name :: proc(offset: u64, writing: bool) -> string {
+	switch {
+	case offset < PLIC_PENDING:
+		if offset % 4 == 0 && offset / 4 > 0 && offset / 4 < PLIC_SOURCES {
+			return fmt.tprintf("priority[%d]", offset / 4)
+		}
+	case offset == PLIC_PENDING:
+		return "pending"
+	case offset >= PLIC_ENABLE && offset < PLIC_ENABLE + PLIC_ENABLE_STRIDE * PLIC_CONTEXTS:
+		if (offset - PLIC_ENABLE) % PLIC_ENABLE_STRIDE == 0 {
+			return fmt.tprintf("enable[%d]", (offset - PLIC_ENABLE) / PLIC_ENABLE_STRIDE)
+		}
+	case:
+		if context_id, register, in_context := plic_context_register(offset); in_context {
+			switch register {
+			case 0:
+				return fmt.tprintf("threshold[%d]", context_id)
+			case PLIC_CLAIM:
+				return fmt.tprintf("%s[%d]", "complete" if writing else "claim", context_id)
+			}
+		}
+	}
+	return ""
+}
+
+// The name of the device on source `id` ("uart"), or "" if none is wired.
+plic_source_name :: proc(id: int) -> string {
+	switch id {
+	case PLIC_SOURCE_UART:
+		return "uart"
+	case PLIC_SOURCE_VIRTIO:
+		return "virtio"
+	}
+	return ""
 }
 
 // Source `id`'s device holds its line high.

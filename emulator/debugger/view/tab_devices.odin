@@ -42,6 +42,9 @@ tab_devices :: proc(session: ^state.Session) {
 	if session.clint != nil {
 		clint_section(session, next, last)
 	}
+	if session.plic != nil {
+		plic_section(session, next, last)
+	}
 	if session.uart != nil {
 		uart_section(session, next, last)
 	}
@@ -80,6 +83,112 @@ clint_section :: proc(session: ^state.Session, next: state.Memory_Access, last: 
 	options := tab_table()
 	options.min_columns = {"#99"}
 	ui.table(clay.ID("ClintTable"), rows[:], options)
+}
+
+// The PLIC: each source that is wired or set up (its priority register,
+// with what the source is doing), the pending bits, and for each context
+// its enables, threshold and claim, with what a claim would return and
+// whether the context's wire (MEIP / SEIP) is high:
+//
+//   priority[10]  0x0c000028  +0x28  0x1
+//   uart: line high, pending; enabled for S; priority 1
+//   claim[1]      0x0c201004  +0x201004  10
+//   a claim returns 10 (uart): SEIP = 1
+@(private)
+plic_section :: proc(session: ^state.Session, next: state.Memory_Access, last: state.Memory_Access) {
+	colors := ui.palette()
+	plic := session.plic
+	wrapped_text(
+		fmt.tprintf("plic at 0x%x: device interrupt lines to the hart (context 0: MEIP, 1: SEIP). 4-byte registers.", rv.PLIC_BASE),
+		ui.text_config(.Code_Small, colors.accent),
+	)
+	rows := make([dynamic]ui.Table_Row, context.temp_allocator)
+	CONTEXT_NAMES := [devices.PLIC_CONTEXTS]string{"M", "S"}
+	WIRES := [devices.PLIC_CONTEXTS]string{"MEIP", "SEIP"}
+
+	for id in 1 ..< devices.PLIC_SOURCES {
+		wired := plic.sources[id].line != nil
+		enabled_for := ""
+		for context_id in 0 ..< devices.PLIC_CONTEXTS {
+			if plic.enable[context_id] & (u32(1) << uint(id)) != 0 {
+				enabled_for = fmt.tprintf("%s%s%s", enabled_for, " " if enabled_for != "" else "", CONTEXT_NAMES[context_id])
+			}
+		}
+		in_service := plic.claimed & (u32(1) << uint(id)) != 0
+		if !wired && plic.priority[id] == 0 && enabled_for == "" && !in_service {
+			continue // nothing there, nothing set up
+		}
+		name := devices.plic_source_name(id)
+		state_text := "line low"
+		switch {
+		case in_service:
+			state_text = "in service (claimed, not completed)"
+		case devices.plic_pending(plic, id):
+			state_text = "line high, pending"
+		case !wired:
+			state_text = "nothing wired"
+		}
+		meaning := fmt.tprintf(
+			"%s: %s; enabled for %s; priority %d%s",
+			name if name != "" else fmt.tprintf("source %d", id),
+			state_text,
+			enabled_for if enabled_for != "" else "none",
+			plic.priority[id],
+			" (never interrupts)" if plic.priority[id] == 0 else "",
+		)
+		offset := devices.PLIC_PRIORITY + 4 * u64(id)
+		add_register(&rows, session, "plic", rv.PLIC_BASE, 4, devices.plic_register_name(offset, false), offset, .Both, true,
+			fmt.tprintf("0x%x", plic.priority[id]), meaning, next, last)
+	}
+
+	pending, _ := rv.machine_peek(&session.machine, rv.PLIC_BASE + devices.PLIC_PENDING, 4)
+	add_register(&rows, session, "plic", rv.PLIC_BASE, 4, "pending", devices.PLIC_PENDING, .Load, true,
+		fmt.tprintf("0x%x", pending), fmt.tprintf("sources pending: %s", source_list(u32(pending))), next, last)
+
+	for context_id in 0 ..< devices.PLIC_CONTEXTS {
+		mode := "machine" if context_id == 0 else "supervisor"
+		enable_offset := devices.PLIC_ENABLE + devices.PLIC_ENABLE_STRIDE * u64(context_id)
+		add_register(&rows, session, "plic", rv.PLIC_BASE, 4, devices.plic_register_name(enable_offset, false), enable_offset, .Both, true,
+			fmt.tprintf("0x%x", plic.enable[context_id]),
+			fmt.tprintf("context %d (hart 0, %s mode) wants: %s", context_id, mode, source_list(plic.enable[context_id])), next, last)
+		threshold_offset := devices.PLIC_CONTEXT + devices.PLIC_CONTEXT_STRIDE * u64(context_id)
+		add_register(&rows, session, "plic", rv.PLIC_BASE, 4, devices.plic_register_name(threshold_offset, false), threshold_offset, .Both, true,
+			fmt.tprintf("0x%x", plic.threshold[context_id]),
+			fmt.tprintf("only priorities above %d interrupt", plic.threshold[context_id]), next, last)
+		best := devices.plic_best(plic, context_id)
+		claim_text := fmt.tprintf("nothing to claim: %s = 0", WIRES[context_id])
+		if best != 0 {
+			claim_text = fmt.tprintf("a claim returns %s: %s = 1", source_text(best), WIRES[context_id])
+		}
+		claim_offset := threshold_offset + devices.PLIC_CLAIM
+		add_register(&rows, session, "plic", rv.PLIC_BASE, 4, devices.plic_register_name(claim_offset, false), claim_offset, .Both, true,
+			fmt.tprintf("%d", best), claim_text, next, last)
+	}
+
+	options := tab_table()
+	options.min_columns = {"#99"}
+	ui.table(clay.ID("PlicTable"), rows[:], options)
+}
+
+// "10 (uart), 5": the sources whose bits are set; "none".
+@(private = "file")
+source_list :: proc(bits: u32) -> string {
+	text := ""
+	for id in 1 ..< devices.PLIC_SOURCES {
+		if bits & (u32(1) << uint(id)) != 0 {
+			text = fmt.tprintf("%s%s%s", text, ", " if text != "" else "", source_text(id))
+		}
+	}
+	return text if text != "" else "none"
+}
+
+// "10 (uart)", or "5" for a source with nothing wired.
+@(private = "file")
+source_text :: proc(id: int) -> string {
+	if name := devices.plic_source_name(id); name != "" {
+		return fmt.tprintf("%d (%s)", id, name)
+	}
+	return fmt.tprintf("%d", id)
 }
 
 // The UART: every register, decoded.

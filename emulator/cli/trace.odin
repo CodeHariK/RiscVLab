@@ -23,22 +23,24 @@ import disasm "../disasm"
 print_trace_line :: proc(machine: ^rv.Machine, pc: u64, instruction: u32, result: rv.Step_Result) {
 	buffer: [disasm.BUFFER_SIZE]u8
 	text := disasm.disassemble(buffer[:], pc, instruction)
+	// A compressed instruction is 2 bytes: 4 hex digits, padded so the
+	// columns stay lined up.
+	bits := fmt.tprintf("%04x    ", instruction & 0xFFFF) if rv.instruction_size(instruction) == 2 else fmt.tprintf("%08x", instruction)
 
 	if trap, has_trap := result.?; has_trap {
 		if rv.trap_is_interrupt(trap.cause) {
-			fmt.eprintfln("%016x  %08x  %-28s interrupt %v before this instruction, no handler", pc, instruction, text, trap.cause)
+			fmt.eprintfln("%016x  %s  %-28s interrupt %v before this instruction, no handler", pc, bits, text, trap.cause)
 			return
 		}
-		fmt.eprintfln("%016x  %08x  %-28s trap %v value=%016x", pc, instruction, text, trap.cause, trap.value)
+		fmt.eprintfln("%016x  %s  %-28s trap %v value=%016x", pc, bits, text, trap.cause, trap.value)
 		return
 	}
 
 	if trap, took_trap := machine.debug_last_trap.?; took_trap {
 		if rv.trap_is_interrupt(trap.cause) {
 			fmt.eprintfln(
-				"%016x  %08x  %-28s interrupt %v before this instruction -> handler %016x",
-				pc,
-				instruction,
+				"%016x  %s  %-28s interrupt %v before this instruction -> handler %016x",
+				pc, bits,
 				text,
 				trap.cause,
 				machine.cpu.pc,
@@ -46,9 +48,8 @@ print_trace_line :: proc(machine: ^rv.Machine, pc: u64, instruction: u32, result
 			return
 		}
 		fmt.eprintfln(
-			"%016x  %08x  %-28s trap %v value=%x -> handler %016x",
-			pc,
-			instruction,
+			"%016x  %s  %-28s trap %v value=%x -> handler %016x",
+			pc, bits,
 			text,
 			trap.cause,
 			trap.value,
@@ -59,8 +60,8 @@ print_trace_line :: proc(machine: ^rv.Machine, pc: u64, instruction: u32, result
 
 	write := machine.cpu.debug_last_write
 	if write.valid {
-		fmt.eprintfln("%016x  %08x  %-28s %s <- %016x", pc, instruction, text, disasm.register_name(write.index), write.value)
+		fmt.eprintfln("%016x  %s  %-28s %s <- %016x", pc, bits, text, disasm.register_name(write.index), write.value)
 	} else {
-		fmt.eprintfln("%016x  %08x  %s", pc, instruction, text)
+		fmt.eprintfln("%016x  %s  %s", pc, bits, text)
 	}
 }

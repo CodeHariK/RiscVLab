@@ -14,12 +14,18 @@ import rv "../core"
 //   - branch and jump targets: absolute address in hex    bne t2,t3,80000154
 //   - CSRs by name, or in hex if unnamed here             csrrs t0,mhartid,zero
 //   - anything that isn't a valid instruction: raw data   .word 0xffffffff
+//   - compressed (2-byte) instructions: their c. form      c.addi a0,1
+//     (compressed.odin); `instruction` then holds them in its low 16
+//     bits (whatever is above is the next instruction, and is ignored)
 //
 // The text is written into `buffer`; the returned string points into it.
 // 64 bytes is always enough.
 BUFFER_SIZE :: 64
 
 disassemble :: proc(buffer: []u8, pc: u64, instruction: u32) -> string {
+	if instruction & 0b11 != 0b11 {
+		return disassemble_compressed(buffer, pc, instruction & 0xFFFF)
+	}
 	d := register_name(rv.rd(instruction))
 	s1 := register_name(rv.rs1(instruction))
 	s2 := register_name(rv.rs2(instruction))

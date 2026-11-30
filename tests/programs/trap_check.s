@@ -8,6 +8,8 @@
 # Exit code: 0 = all passed, otherwise the number of the first failing check.
 
     .section .text
+    .option norvc               # assembled with C (Makefile), but kept 4-byte:
+                                # the handler skips mepc + 4
     .globl _start
 _start:
     la   t0, handler
@@ -74,8 +76,11 @@ fail:
     ebreak
 
 half_target:
-    .half 0x0000                # never run
-    .half 0x0001                # c.nop, at half_target + 2
+    .option push
+    .option rvc
+    c.nop                       # never run
+    c.nop                       # half_target + 2: the jump lands here
+    .option pop
     j    half_back
 
 # The trap handler. Must be 4-byte aligned (mtvec drops the low bits).

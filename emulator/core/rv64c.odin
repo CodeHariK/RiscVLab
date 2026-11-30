@@ -36,6 +36,12 @@ package rv
 // extension, which this hart doesn't have: they are illegal, like the
 // reserved encodings (all zeros, c.addi4spn with 0, c.lui with 0, ...).
 
+// How long the instruction starting with `raw` (its first 2 bytes, or
+// more) is: 2 for a compressed one (low 2 bits not 11), else 4.
+instruction_size :: #force_inline proc(raw: u32) -> u64 {
+	return 2 if raw & 0b11 != 0b11 else 4
+}
+
 // The 4-byte instruction a compressed one stands for. ok = false: the
 // encoding is reserved or needs an extension this hart lacks (an
 // Illegal_Instruction, with the 2-byte value as mtval).

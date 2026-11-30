@@ -11,9 +11,21 @@ import loader "../loader"
 // diff it against objdump's listing of the same program.
 print_disassembly :: proc(machine: ^rv.Machine, program: loader.Program) {
 	buffer: [disasm.BUFFER_SIZE]u8
-	for pc := program.code_start; pc + 4 <= program.code_end; pc += 4 {
+	// Instructions are 2 or 4 bytes (the C extension): each one's low 2
+	// bits say which, so the listing walks them one by one.
+	for pc := program.code_start; pc + 2 <= program.code_end; {
 		raw, _ := rv.machine_peek(machine, pc, 4)
 		instruction := u32(raw)
-		fmt.printfln("%x %08x %s", pc, instruction, disasm.disassemble(buffer[:], pc, instruction))
+		size := rv.instruction_size(instruction)
+		if pc + size > program.code_end {
+			break
+		}
+		text := disasm.disassemble(buffer[:], pc, instruction)
+		if size == 2 {
+			fmt.printfln("%x %04x %s", pc, instruction & 0xFFFF, text)
+		} else {
+			fmt.printfln("%x %08x %s", pc, instruction, text)
+		}
+		pc += size
 	}
 }

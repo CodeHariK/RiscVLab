@@ -129,7 +129,7 @@ Rules the bus applies to every device: instructions are fetched from RAM only, a
 - The bus owns address checks. Handlers never index RAM directly. A new device is a Device in emulator/devices, attached by the front end; the core doesn't change.
 - Big buffers come straight from the OS. RAM and the undo history are mapped with mmap (zeroed_pages.odin), so pages read as zero and take physical memory only once written: a small program costs a few pages, not 128 MiB. (WebAssembly falls back to a normal allocation.)
 - Little-endian host assumed. RISC-V is little-endian, and so are Apple Silicon and x86, so multi-byte accesses are direct (unaligned) loads and stores.
-- Misaligned data accesses are allowed in RAM (as on QEMU). Misaligned jump targets trap, because without the C extension instructions must be 4-byte aligned; atomics must be naturally aligned.
+- Misaligned data accesses are allowed in RAM (as on QEMU). Jump targets only need to be 2-byte aligned (the C extension), which every jump is, so a misaligned jump never traps; atomics must be naturally aligned.
 - The hot loop is measured. A 500M-step loop is the benchmark for changes to machine_step and Cpu: even the size of Cpu shows up in it.
 - Anything that only serves undo or the trace goes inside `when DEBUG_RECORD_STEPS { ... }`, so the fast build (build/rvemu) leaves it out.
 

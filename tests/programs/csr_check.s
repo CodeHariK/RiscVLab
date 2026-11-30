@@ -67,12 +67,13 @@ _start:
     li   t1, 2
     bne  t0, t1, fail
 
-    # 8: mepc drops the low two bits (instructions are 4-byte aligned)
+    # 8: mepc drops bit 0 (with the C extension instructions are 2-byte
+    # aligned, so bit 1 stays)
     li   a0, 8
     li   t0, 0x80000007
     csrw mepc, t0
     csrr t1, mepc
-    li   t2, 0x80000004
+    li   t2, 0x80000006
     bne  t1, t2, fail
 
     # 9: minstret counts retired instructions: two reads in a row differ by 1

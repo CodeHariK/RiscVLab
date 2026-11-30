@@ -205,7 +205,7 @@ How it works: for a fault (a bad load, an illegal instruction) mepc points at th
 
 For: a handler reads mepc to see where the trap came from, and changes it to choose where to return.
 
-Emulator: instructions are always 4-byte aligned (no compressed instructions), so the low 2 bits of mepc always read 0.
+Emulator: instructions are 2-byte aligned (the C extension: compressed instructions are 2 bytes), so bit 0 of mepc always reads 0; bit 1 can be 1, at a compressed instruction or one right after it.
 
 Watch out: to skip the instruction that trapped (always needed after `ecall`), add 4 to mepc before `mret`, or the same instruction runs again, forever.
 
@@ -573,7 +573,7 @@ How it works: supervisor and machine mode may use them; user mode may not (Illeg
 
 For: an OS kernel in supervisor mode handling its programs' traps itself. Without its own set, every system call and page fault from a user program would go to machine mode first (the firmware), which would have to pass it on. With them, machine mode delegates those traps once at boot, and from then on they go straight to the kernel. xv6's kernel sets stvec to its trap handler and reads scause, sepc and stval there.
 
-Emulator: all five exist and keep their values (stvec clears bit 1 and sepc its low 2 bits, as mtvec and mepc do), and undo restores them. A trap delegated by medeleg or mideleg writes sepc, scause and stval and jumps to stvec (vectored: interrupts go to stvec base + 4 * number); machine traps leave them alone. `sret` jumps back to sepc.
+Emulator: all five exist and keep their values (stvec clears bit 1 and sepc bit 0, as mtvec and mepc do), and undo restores them. A trap delegated by medeleg or mideleg writes sepc, scause and stval and jumps to stvec (vectored: interrupts go to stvec base + 4 * number); machine traps leave them alone. `sret` jumps back to sepc.
 
 Related: mtvec, mepc, mcause, mtval, mscratch, privilege, csr-addresses
 
@@ -723,9 +723,9 @@ Does: describes which instruction set the hart implements.
 
 Fields:
 - MXL (bits 63..62): register width: 1 = 32-bit, 2 = 64-bit.
-- Extensions (bits 25..0): one bit per letter: bit 0 = A, bit 8 = I, bit 12 = M, and so on.
+- Extensions (bits 25..0): one bit per letter: bit 0 = A, bit 2 = C, bit 8 = I, bit 12 = M, and so on.
 
-How it works: here misa = 0x8000000000141101: MXL = 2 (RV64), bit 0 (A), bit 8 (I), bit 12 (M), bit 18 (S: supervisor mode) and bit 20 (U: user mode).
+How it works: here misa = 0x8000000000141105: MXL = 2 (RV64), bit 0 (A), bit 2 (C), bit 8 (I), bit 12 (M), bit 18 (S: supervisor mode) and bit 20 (U: user mode).
 
 For: software that adapts to the hardware it runs on.
 

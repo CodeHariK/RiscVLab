@@ -37,7 +37,7 @@ The lessons:
 
 For: anyone new to RISC-V, to assembly, or to how an operating system works with the hardware underneath it. No assembly is needed to start; some C helps.
 
-Emulator: one RISC-V hart (RV64IMA) with a UART and a timer, laid out like QEMU's virt board, so programs written for QEMU run here too. The goal is to boot xv6, a small Unix-like teaching OS, on it.
+Emulator: one RISC-V hart (RV64IMAC) with a UART and a timer, laid out like QEMU's virt board, so programs written for QEMU run here too. The goal is to boot xv6, a small Unix-like teaching OS, on it.
 
 Watch out: a lesson's comments come before the code they explain. Read the block, then step through the lines it talks about.
 

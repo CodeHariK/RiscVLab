@@ -82,9 +82,11 @@ data_address :: #force_inline proc(cpu: ^Cpu, bus: ^Bus, virtual: u64, size: u64
 // Never inlined, and returning plain values, not a Step_Result: either
 // one made cpu_step, which runs on every step, heavier even when paging is
 // off (the benchmark was 13% slower; with this, about 3%: the check).
-fetch_address_paged :: #force_no_inline proc(cpu: ^Cpu, bus: ^Bus) -> (physical: u64, fault: Trap_Cause, ok: bool) {
+// `virtual` is the pc, or pc + 2 for the second half of a 4-byte
+// instruction that starts 2 bytes before a page ends (fetch_finish).
+fetch_address_paged :: #force_no_inline proc(cpu: ^Cpu, bus: ^Bus, virtual: u64) -> (physical: u64, fault: Trap_Cause, ok: bool) {
 	translation: Translation
-	translation, fault, ok = translate(cpu, bus, cpu.pc, .Fetch)
+	translation, fault, ok = translate(cpu, bus, virtual, .Fetch)
 	if ok {
 		pte_mark(cpu, bus, translation, .Fetch)
 	}
@@ -119,8 +121,9 @@ data_address_paged :: #force_no_inline proc(cpu: ^Cpu, bus: ^Bus, virtual: u64, 
 //
 // Only the step's real accesses call it, after a walk that didn't fault:
 // the debugger's peeks use translate alone and change nothing. A step
-// marks at most two entries, the fetch's and the data access's (the same
-// one when code and data share a page); undo puts them back
+// marks at most three entries: the fetch's (two when a 4-byte instruction
+// crosses into the next page) and the data access's (the same one when
+// code and data share a page); undo puts them back
 // (machine_step_back). Usually the bits are already set, and nothing is
 // written.
 //

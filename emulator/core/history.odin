@@ -6,8 +6,9 @@ package rv
 // While it runs, `reg_write`, the store handler and the CSR instructions
 // note the old value of whatever they overwrite. An instruction changes at
 // most one register, one memory location (up to 8 bytes), one CSR and,
-// with paging, two page-table entries (A and D, paging.odin), so one
-// fixed-size record per step is enough. A step that traps into a
+// with paging, three page-table entries (A and D, paging.odin: a fetch
+// that crosses a page boundary marks two), so one fixed-size record per
+// step is enough. A step that traps into a
 // handler instead records the CSRs that trap entry overwrites. Stepping
 // back restores those old values.
 //
@@ -54,11 +55,12 @@ Undo_Record :: struct {
 	csr_address:      u32,
 	csr_old:          u64,
 	// The page-table entries the step's page walks marked accessed or
-	// dirty (pte_mark, paging.odin), in the order written: the fetch's,
-	// then the load's or store's. Both can be the same entry.
+	// dirty (pte_mark, paging.odin), in the order written: the fetch's
+	// (two, if a 4-byte instruction crosses into the next page), then the
+	// load's or store's. Any of them can be the same entry.
 	pte_changes:      u8,
-	pte_address:      [2]u64,
-	pte_old:          [2]u64,
+	pte_address:      [3]u64,
+	pte_old:          [3]u64,
 	// The LR / SC reservation the step changed, if any (rv64a.odin).
 	reservation_changed: bool,
 	reservation_old:     Reservation,

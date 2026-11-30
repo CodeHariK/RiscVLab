@@ -58,7 +58,7 @@ The major opcodes:
 
 For: reading the Encoding tab, a hex dump or a disassembler's output, and knowing why big constants take two instructions: only 12 bits (I, S) or 20 bits (U) of immediate fit.
 
-Emulator: decode.odin pulls the fields out (opcode, rd, rs1, rs2, funct3, funct7, and imm_i to imm_j, sign-extended); execute.odin picks the group by opcode. `imm` is always sign-extended to 64 bits, and arithmetic wraps modulo 2^64. It runs the RV64I base (all 52 instructions) + M (13) + A (22) + Zifencei + Zicsr + MRET, SRET, WFI and SFENCE.VMA. 98 in total. Anything else raises Illegal_Instruction. The tables below give each group's opcode and funct values, by the file in emulator/core that runs it.
+Emulator: decode.odin pulls the fields out (opcode, rd, rs1, rs2, funct3, funct7, and imm_i to imm_j, sign-extended); execute.odin picks the group by opcode. `imm` is always sign-extended to 64 bits, and arithmetic wraps modulo 2^64. It runs the RV64I base (all 52 instructions) + M (13) + A (22) + Zifencei + Zicsr + MRET, SRET, WFI and SFENCE.VMA. 98 in total, plus the C extension's 2-byte short forms of many of them (see Compressed instructions). Anything else raises Illegal_Instruction. The tables below give each group's opcode and funct values, by the file in emulator/core that runs it.
 
 Watch out:
 - immediates are signed: addi's 12 bits go from -2048 to 2047, so 0x800 as an immediate means -2048 (see li, lui).
@@ -68,14 +68,42 @@ Watch out:
 
 | Extension | Needed for | Milestone |
 |---|---|---|
-| SRET, supervisor CSRs | Supervisor mode (xv6's kernel runs there) | Supervisor and user modes |
-| `time` CSR (`rdtime`), Sstc's `stimecmp` | xv6's timer | Supervisor and user modes |
-| `satp` modes other than Bare, the page walk | Paging | Sv39 (in progress: the walk and the A and D bits are in; the debugger view and a TLB are not) |
-| C (compressed 16-bit instructions) | Optional: smaller code | Maybe later |
+| F, D (floating point), and their compressed forms | Floating-point programs; xv6 never runs one | Not planned |
+| Debug triggers (tselect, tdata1) | Hardware breakpoints for a debugger | Not planned |
 Notes:
 - CSR instructions are I-type whose 12-bit immediate is the CSR address (not sign-extended); the immediate forms put a 5-bit value in the rs1 field.
 - ECALL, EBREAK, MRET and WFI have every field fixed, so the emulator matches the whole 32-bit word.
 - Unprivileged vs privileged: everything here is from the unprivileged spec except MRET and SRET (`trap_return.odin`), WFI (`rv64i_system.odin`, next to ECALL and EBREAK, which share its opcode) and SFENCE.VMA (`paging.odin`).
+
+### Compressed instructions (rv64c.odin)
+
+The C extension: 2-byte short forms of common instructions, so code is about a quarter smaller. RISC-V GCC uses them by default (rv64gc). The low 2 bits tell them apart: 11 is a 4-byte instruction, anything else a 2-byte one, in one of three quadrants:
+```
+ bits  15..13   12 ............ 2   1..0
+       funct3   operands            quadrant: 00, 01, 10 (11: not compressed)
+```
+They save bits three ways: rd is also a source (`c.addi a5, 4` is `addi a5, a5, 4`), many use only x8..x15 (s0, s1, a0..a5) in 3 bits, written rd' rs1' rs2', and the immediates are small and often scaled (a `c.ld` offset is a multiple of 8). sp-relative forms (`c.ldsp`, `c.sdsp`) are for the stack.
+
+| Compressed | Quadrant / funct3 | Stands for |
+|---|---|---|
+| C.ADDI4SPN rd', nzuimm | 00 / 000 | addi rd', sp, nzuimm (a multiple of 4, not 0) |
+| C.LW, C.LD rd', off(rs1') | 00 / 010, 011 | lw, ld |
+| C.SW, C.SD rs2', off(rs1') | 00 / 110, 111 | sw, sd |
+| C.ADDI rd, imm (C.NOP: rd = 0) | 01 / 000 | addi rd, rd, imm |
+| C.ADDIW rd, imm | 01 / 001 | addiw rd, rd, imm |
+| C.LI rd, imm | 01 / 010 | addi rd, zero, imm |
+| C.ADDI16SP / C.LUI | 01 / 011 | addi sp, sp, imm (rd = sp) / lui rd, imm |
+| C.SRLI, C.SRAI, C.ANDI rd', ... | 01 / 100 | srli, srai, andi on rd' |
+| C.SUB C.XOR C.OR C.AND C.SUBW C.ADDW rd', rs2' | 01 / 100 | sub, xor, or, and, subw, addw on rd' |
+| C.J off | 01 / 101 | jal zero, off |
+| C.BEQZ, C.BNEZ rs1', off | 01 / 110, 111 | beq, bne rs1', zero, off |
+| C.SLLI rd, shamt | 10 / 000 | slli rd, rd, shamt |
+| C.LWSP, C.LDSP rd, off(sp) | 10 / 010, 011 | lw, ld rd, off(sp) |
+| C.JR rs1 / C.MV rd, rs2 | 10 / 100, bit 12 = 0 | jalr zero, 0(rs1) (`ret` = c.jr ra) / add rd, zero, rs2 |
+| C.EBREAK / C.JALR rs1 / C.ADD rd, rs2 | 10 / 100, bit 12 = 1 | ebreak / jalr ra, 0(rs1) / add rd, rd, rs2 |
+| C.SWSP, C.SDSP rs2, off(sp) | 10 / 110, 111 | sw, sd rs2, off(sp) |
+
+Emulator: expand_compressed turns each into the 4-byte instruction it stands for, which runs as usual; the only difference is the size: pc moves on by 2, and c.jalr links to pc + 2. Reserved encodings (all zeros, a zero immediate where one is required, rd = 0 where it isn't allowed) and the floating-point forms (C.FLD, C.FSD, C.FLDSP, C.FSDSP: no D here) raise Illegal_Instruction, with the 2 bytes as mtval. A fetch reads 4 bytes and looks at the low 2 bits; a 4-byte instruction that starts 2 bytes before a page ends, with paging on, gets its second half through a walk of its own (a fault there has mtval = pc + 2). Tests: unit_tests/compressed_test.odin checks every form against GNU as.
 
 ### Upper immediates (rv64i_upper.odin)
 
@@ -98,7 +126,7 @@ Jal, jalr and the six branches.
 | BGE | B | 1100011 | 101 | if rs1 >= rs2 (signed) |
 | BLTU | B | 1100011 | 110 | if rs1 < rs2 (unsigned) |
 | BGEU | B | 1100011 | 111 | if rs1 >= rs2 (unsigned) |
-A jump or taken branch to an address that isn't 4-byte aligned raises `Instruction_Address_Misaligned`.
+A jump or taken branch to an odd address would raise `Instruction_Address_Misaligned`; with the C extension none can be odd, so it never happens here.
 
 ### Loads and stores (rv64i_load_store.odin)
 

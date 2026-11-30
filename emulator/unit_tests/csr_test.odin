@@ -80,11 +80,12 @@ mtvec_and_mepc_alignment :: proc(t: ^testing.T) {
 	mtvec, _ := rv.csr_read(&cpu, rv.CSR_MTVEC)
 	testing.expect_value(t, mtvec, 0x8000_0101) // mode bit 1 cleared
 
-	// mepc holds an instruction address, and instructions are 4-byte
-	// aligned here (no C extension), so its low 2 bits are cleared.
+	// mepc holds an instruction address, and with the C extension
+	// instructions are 2-byte aligned, so only bit 0 is cleared: 0x...06
+	// can be a compressed instruction's address.
 	rv.csr_write(&cpu, rv.CSR_MEPC, 0x8000_0007)
 	mepc, _ := rv.csr_read(&cpu, rv.CSR_MEPC)
-	testing.expect_value(t, mepc, 0x8000_0004)
+	testing.expect_value(t, mepc, 0x8000_0006)
 }
 
 @(test)
@@ -204,10 +205,10 @@ supervisor_trap_csrs_follow_the_machine_rules :: proc(t: ^testing.T) {
 	stvec, _ := rv.csr_read(&cpu, rv.CSR_STVEC)
 	testing.expect_value(t, stvec, 0x8000_0101)
 
-	// sepc, like mepc: instructions are 4-byte aligned.
+	// sepc, like mepc: instructions are 2-byte aligned, bit 0 cleared.
 	testing.expect(t, rv.csr_write(&cpu, rv.CSR_SEPC, 0x8000_0007))
 	sepc, _ := rv.csr_read(&cpu, rv.CSR_SEPC)
-	testing.expect_value(t, sepc, 0x8000_0004)
+	testing.expect_value(t, sepc, 0x8000_0006)
 
 	// sscratch, scause, stval keep every bit.
 	for address in ([]u32{rv.CSR_SSCRATCH, rv.CSR_SCAUSE, rv.CSR_STVAL}) {

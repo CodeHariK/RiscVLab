@@ -178,7 +178,7 @@ How it works:
 
 M, F and D: M is integer multiply and divide only. Floating point is separate: F (32-bit floats) and D (64-bit doubles), with their own registers f0..f31. xv6 doesn't use floating point, so this emulator won't need F or D.
 
-This emulator implements RV64IMA + Zicsr + Zifencei (plus machine-mode traps): the instruction set xv6 needs (rv64ima).
+This emulator implements RV64IMAC + Zicsr + Zifencei, with machine, supervisor and user mode and Sv39 paging. C is there because compilers use it by default: RISC-V GCC builds for rv64gc (IMAFDC), and xv6 is built with it unchanged. F and D are left out: xv6 never runs a floating-point instruction.
 
 Related: misa
 

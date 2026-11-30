@@ -43,17 +43,17 @@ illegal_site:
     li   t0, 0x1000
     bne  s4, t0, fail
 
-    # 4: jump to a misaligned target: mcause 0, mepc = the jump, mtval = target
+    # 4: a jump to a 2-byte aligned target doesn't trap (the C extension:
+    # instructions are 2-byte aligned). half_target + 2 holds c.nop, then
+    # a jump back; s2 would hold the cause if anything trapped.
     li   a0, 4
-    la   t1, misaligned_target
+    li   s2, -1
+    la   t1, half_target
     addi t1, t1, 2
-jump_site:
     jr   t1
-    li   t0, 0
+half_back:
+    li   t0, -1
     bne  s2, t0, fail
-    la   t0, jump_site
-    bne  s3, t0, fail
-    bne  s4, t1, fail
 
     # 5: mstatus on entry: MIE copied to MPIE, MIE cleared, MPP = machine (3)
     li   a0, 5
@@ -73,9 +73,10 @@ fail:
     csrw mtvec, zero
     ebreak
 
-misaligned_target:
-    nop
-    nop
+half_target:
+    .half 0x0000                # never run
+    .half 0x0001                # c.nop, at half_target + 2
+    j    half_back
 
 # The trap handler. Must be 4-byte aligned (mtvec drops the low bits).
     .balign 4

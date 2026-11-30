@@ -264,9 +264,9 @@ mtvec_mode :: #force_inline proc(mtvec: u64) -> u64 {
 }
 
 // misa: MXL = 2 (64-bit) in bits 63:62, then one bit per extension letter
-// (bit 0 = A, ..., bit 8 = I, bit 12 = M, bit 18 = S, bit 20 = U): RV64IMA,
-// with supervisor and user mode. Zicsr and Zifencei have no letter.
-MISA_VALUE :: u64(2) << 62 | u64(1) << ('A' - 'A') | u64(1) << ('I' - 'A') | u64(1) << ('M' - 'A') | u64(1) << ('S' - 'A') | u64(1) << ('U' - 'A')
+// (bit 0 = A, bit 2 = C, bit 8 = I, bit 12 = M, bit 18 = S, bit 20 = U):
+// RV64IMAC, with supervisor and user mode. Zicsr and Zifencei have no letter.
+MISA_VALUE :: u64(2) << 62 | u64(1) << ('A' - 'A') | u64(1) << ('C' - 'A') | u64(1) << ('I' - 'A') | u64(1) << ('M' - 'A') | u64(1) << ('S' - 'A') | u64(1) << ('U' - 'A')
 
 // The CSRs that need their own storage (the read-only machine
 // information CSRs are constants).
@@ -535,8 +535,8 @@ csr_write :: proc(cpu: ^Cpu, address: u32, value: u64) -> (ok: bool) {
 	case CSR_MSCRATCH:
 		csr.mscratch = value
 	case CSR_MEPC:
-		// Instructions are 4-byte aligned (no C extension).
-		csr.mepc = value & ~u64(0b11)
+		// Instructions are 2-byte aligned (the C extension): bit 0 reads 0.
+		csr.mepc = value & ~u64(1)
 	case CSR_MCAUSE:
 		csr.mcause = value
 	case CSR_MTVAL:
@@ -575,8 +575,8 @@ csr_write :: proc(cpu: ^Cpu, address: u32, value: u64) -> (ok: bool) {
 	case CSR_SSCRATCH:
 		csr.sscratch = value
 	case CSR_SEPC:
-		// Instructions are 4-byte aligned (no C extension), as for mepc.
-		csr.sepc = value & ~u64(0b11)
+		// Instructions are 2-byte aligned, as for mepc.
+		csr.sepc = value & ~u64(1)
 	case CSR_SCAUSE:
 		csr.scause = value
 	case CSR_STVAL:

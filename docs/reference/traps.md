@@ -296,19 +296,21 @@ Related: interrupt, clint, mie mip, memory-map, uart
 
 *exception: a fault*
 
-Does: raised by a jump or taken branch whose target is not a multiple of 4.
+Does: raised by a jump or taken branch to an address that isn't a multiple of the instruction alignment: 4 on a hart without the C extension, 2 with it.
 
 How it works: mepc = the jump or branch itself (it did not happen), mtval = the bad target address.
 
-For: catching corrupt return addresses and function pointers. With the C extension (2-byte instructions) only odd addresses fault; this emulator has no C extension.
+For: catching corrupt return addresses and function pointers, on harts without C.
 
-Related: jal, jalr, mtval, trap
+Emulator: never raised. This hart has the C extension (compressed 2-byte instructions), so a target only has to be even, and no jump can be odd: jalr clears bit 0 of its target, and jal and branch offsets are always even. The same holds on every RV64GC hart. A jump to target + 2 runs whatever is there: the second half of an instruction, read as a compressed one. (Lesson 14 used to show this trap; it now shows a store to nowhere instead.)
+
+Related: jal, jalr, mtval, trap, encodings#Compressed instructions
 
 Example:
 ```
 la   t3, target
-addi t3, t3, 0x2         # target + 2 is not 4-byte aligned
-jr   t3                  # traps (lesson 14)
+addi t3, t3, 0x2         # target + 2: 2-byte aligned, which is enough with C
+jr   t3                  # no trap: runs the 2 bytes at target + 2
 ```
 
 ## Instruction_Access_Fault - Fetch from outside memory (cause 0x1)

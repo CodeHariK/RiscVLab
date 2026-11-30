@@ -1,5 +1,7 @@
 package rv
 
+import "base:intrinsics"
+
 REGISTER_COUNT :: 32
 
 // ABI register numbers that the emulator itself needs to read.
@@ -131,8 +133,8 @@ reg_write :: #force_inline proc(cpu: ^Cpu, index: u32, value: u64) {
 
 // ------------------------------------------------------------ one instruction
 
-// Every instruction is 4 bytes: without the C extension there are no
-// 2-byte ones, so the next instruction is always at pc + 4.
+// The size of an ordinary instruction. With the C extension (rv64c.odin)
+// some are 2 bytes: cpu_step works out each one's size.
 INSTRUCTION_SIZE :: u64(4)
 
 // Fetches, decodes and executes one instruction.
@@ -154,23 +156,45 @@ cpu_step :: proc(cpu: ^Cpu, bus: ^Bus) -> Step_Result {
 	cpu.minstret_written = false
 	cpu.mcycle_written = false
 
-	// Fetch current instruction at cpu.pc: a virtual address with paging
-	// on (paging.odin), so the page walk says where it really is.
+	// Fetch the instruction at cpu.pc: usually 4 bytes in one read. With
+	// paging on, pc is virtual (paging.odin): the page walk says where it
+	// really is, and a 4-byte instruction starting 2 bytes before a page
+	// ends has its second half on another page, which may be anywhere or
+	// not mapped: then the read counts as not done (fetched = false), so
+	// fetch_finish (rv64c.odin) fetches the halves one by one.
 	fetch_address := cpu.pc
+	instruction: u32
+	fetched: bool
 	if fetch_paging_on(cpu) {
-		physical, fault, ok := fetch_address_paged(cpu, bus)
+		physical, fault, ok := fetch_address_paged(cpu, bus, cpu.pc)
 		if !ok {
 			return trap_make(fault, cpu.pc)
 		}
 		fetch_address = physical
+		instruction, fetched = bus_fetch_instruction(bus, physical)
+		fetched = fetched && cpu.pc & 0xFFF != 0xFFE
+	} else {
+		instruction, fetched = bus_fetch_instruction(bus, fetch_address)
 	}
-	instruction, fetched := bus_fetch_instruction(bus, fetch_address)
-	if !fetched {
-		return trap_make(.Instruction_Access_Fault, cpu.pc)
+	// next_pc = the next instruction, 4 bytes on (2 for a compressed one,
+	// below); execute can change it (jumps, taken branches, mret / sret).
+	cpu.next_pc = cpu.pc + INSTRUCTION_SIZE
+	// Not a plain 4-byte instruction: a compressed one (low bits not 11),
+	// one across a page boundary, or a read that ran off the end of RAM.
+	// Marked unlikely, with its size kept inside: written plainly, this
+	// made every step 3.5% slower, even though plain runs never come here.
+	if intrinsics.expect(!fetched || instruction & 0b11 != 0b11, false) {
+		fault: Trap_Cause
+		fault_value: u64
+		ok: bool
+		size: u64
+		instruction, size, fault, fault_value, ok = fetch_finish(cpu, bus, fetch_address, instruction, fetched)
+		if !ok {
+			return trap_make(fault, fault_value)
+		}
+		cpu.next_pc = cpu.pc + size
 	}
 
-	// Set next_pc to pc + 4, execute can change next_pc if mret/sret/jump occurs
-	cpu.next_pc = cpu.pc + INSTRUCTION_SIZE
 
 	// Try executing current instruction, if trap occurs return
 	if trap, has_trap := execute(cpu, bus, instruction).?; has_trap {

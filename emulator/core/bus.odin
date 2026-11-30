@@ -174,6 +174,13 @@ bus_fetch_instruction :: proc(bus: ^Bus, addr: u64) -> (instruction: u32, ok: bo
 	return u32(value), true
 }
 
+// Half of one: 2 bytes, for a compressed instruction or one half of a
+// 4-byte one (fetch_finish, rv64c.odin). RAM only, as above.
+bus_fetch_half :: proc(bus: ^Bus, addr: u64) -> (half: u32, ok: bool) {
+	value := ram_load(bus, addr, 2) or_return
+	return u32(value), true
+}
+
 // Reads `size` bytes (1, 2, 4 or 8) as a little-endian value,
 // zero-extended to 64 bits, from RAM or a device. Callers do any sign
 // extension themselves. `now` is the step clock: devices that keep time

@@ -19,7 +19,9 @@ How it works: the bus looks at every address. RAM addresses go to memory; an add
                                            |
           0x80000000 - 0x87ffffff  --------+-->  RAM (128 MiB)
           0x02000000 - 0x0200ffff  --------+-->  CLINT
+          0x0c000000 - 0x0fffffff  --------+-->  PLIC
           0x10000000 - 0x100000ff  --------+-->  UART
+          0x10001000 - 0x10001fff  --------+-->  virtio disk
           anything else            --------+-->  access fault
 ```
 - a store can make something happen: storing to the UART's THR sends a byte.
@@ -176,11 +178,59 @@ Claiming takes the highest-priority source (the lowest number on a tie) out of t
 
 For: every device interrupt in xv6 (the keyboard through the UART, the disk) arrives this way: plicinit sets the priorities, plicinithart enables sources 1 and 10 for the supervisor context with threshold 0, and devintr claims, calls the driver and completes. Lesson 30 does the same for two typed bytes.
 
-Emulator: sources 1..31 (QEMU's virt has more, for PCI), one hart (contexts 0 and 1), 4-byte accesses only, priorities and thresholds of 3 bits. Pending follows each source's line while it isn't in service, so a device's line dropping takes its pending bit with it. Complete is ignored unless the source is enabled for that context, as the spec says. Peeking at claim (the debugger) claims nothing. Undo restores priorities, enables, thresholds and what is in service. The UART is wired to source 10; the virtio disk will be 1. mip.SEIP reads as the PLIC's wire OR what software wrote (see mie mip). The Devices tab shows each source that is wired or set up ("uart: line high, pending; enabled for S; priority 1"), the pending bits, and for each context its enables, its threshold and what a claim would return ("a claim returns 10 (uart): SEIP = 1"); the step details name the registers ("plic claim[1]").
+Emulator: sources 1..31 (QEMU's virt has more, for PCI), one hart (contexts 0 and 1), 4-byte accesses only, priorities and thresholds of 3 bits. Pending follows each source's line while it isn't in service, so a device's line dropping takes its pending bit with it. Complete is ignored unless the source is enabled for that context, as the spec says. Peeking at claim (the debugger) claims nothing. Undo restores priorities, enables, thresholds and what is in service. The UART is wired to source 10, the virtio disk to 1. mip.SEIP reads as the PLIC's wire OR what software wrote (see mie mip). The Devices tab shows each source that is wired or set up ("uart: line high, pending; enabled for S; priority 1"), the pending bits, and for each context its enables, its threshold and what a claim would return ("a claim returns 10 (uart): SEIP = 1"); the step details name the registers ("plic claim[1]").
 
 Watch out: a handler that never completes leaves that source in service: the device can interrupt again only after complete. And completing before handling the device just raises the same interrupt again.
 
-Related: uart, clint, interrupt, interrupt-sources, mie mip, mmio, memory-map
+Related: uart, clint, virtio, interrupt, interrupt-sources, mie mip, mmio, memory-map
+
+## virtio - The virtio disk
+
+*device at 0x10001000*
+
+Does: a disk the kernel reads and writes in 512-byte sectors. Virtio is a standard for devices that emulators offer to guests: instead of copying the registers of a real disk controller, the device and the driver agree on a few registers and on queues of requests in RAM. QEMU's virt board has this one (virtio over MMIO, version 2), and xv6's virtio_disk.c is its driver.
+
+How it works: the registers, 4 bytes each (offsets from 0x10001000):
+| Offset | Register | What it does |
+|---|---|---|
+| 0x000 | magic | 0x74726976, "virt" in little-endian ASCII |
+| 0x004 | version | 2 |
+| 0x008 | device ID | 2: a block device (a disk); 0: nothing here |
+| 0x00c | vendor ID | 0x554d4551, "QEMU" |
+| 0x010 / 0x014 | device features / select | the features the device offers, 32 at a time (select 0 or 1) |
+| 0x020 / 0x024 | driver features / select | the features the driver wants |
+| 0x030 | queue select | which queue the next registers mean (only 0 here) |
+| 0x034 | queue num max | the largest queue: 8; 0 means no such queue |
+| 0x038 | queue num | the queue size the driver picked |
+| 0x044 | queue ready | 1 once the queue is set up |
+| 0x050 | queue notify | write: "there are new requests in queue N" |
+| 0x060 / 0x064 | interrupt status / ack | why the device interrupted; write the bits back to clear them |
+| 0x070 | status | how far the setup has got (below); write 0 to reset |
+| 0x080 / 0x084 | queue desc low / high | address of the descriptor table |
+| 0x090 / 0x094 | queue driver low / high | address of the available ring (the driver writes it) |
+| 0x0a0 / 0x0a4 | queue device low / high | address of the used ring (the device writes it) |
+| 0x100 | config: capacity | the disk's size in sectors, 8 bytes |
+The setup, step by step, as xv6's virtio_disk_init does it:
+```
+  read magic, version, device ID, vendor     is it a virtio disk?
+  status = 0                                 reset
+  status |= ACKNOWLEDGE (1)                  "I see a device"
+  status |= DRIVER (2)                       "I know how to drive it"
+  read device features, write driver features (the ones it wants)
+  status |= FEATURES_OK (8); read it back    still set: the device agrees
+  queue select = 0; read queue num max       0 would mean no queue
+  queue num = 8; the three addresses; queue ready = 1
+  status |= DRIVER_OK (4)                    ready for requests
+```
+A request is then three descriptors in RAM (a header with the sector number and read or write, the 512 bytes, a status byte), put on the available ring and announced with queue notify; the device does it, puts it on the used ring and interrupts through the PLIC (source 1).
+
+For: xv6 keeps its whole file system on this disk: every file read or write ends up as a request here. `rvemu --disk fs.img` attaches an image file as the disk.
+
+Emulator: one queue (0) of up to 8 entries, a disk held in memory (the image is copied in; nothing is written back to the file). Only the VERSION_1 feature (bit 32) is offered; a driver asking for anything else gets FEATURES_OK cleared, as the spec says. Without a disk, device ID reads 0 and queue num max 0, like QEMU's empty slots. The registers take 4-byte accesses only, the config space any size; capacity is read-only. Reads change nothing. Undo restores the registers. Requests (queue notify) are coming next: for now a notify does nothing.
+
+Watch out: the queue addresses are physical: the device doesn't go through the page table. And the spec has the driver add the status bits in order, with only reset (0) clearing them; the emulator keeps whatever is written, so a driver that skips a step works here and may fail on QEMU.
+
+Related: plic, mmio, memory-map, interrupt
 
 ## timebase - Where the clock's ticks come from
 

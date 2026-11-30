@@ -36,10 +36,21 @@ run :: proc() -> int {
 	machine := rv.machine_create(rv.RAM_SIZE_DEFAULT, history_capacity)
 	defer rv.machine_destroy(&machine)
 	// The devices of QEMU's virt board that exist so far.
+	disk: []u8
+	if options.disk_path != "" {
+		disk_ok: bool
+		disk, disk_ok = read_program(options.disk_path) // any file: its bytes
+		if !disk_ok {
+			return 1
+		}
+	}
+	defer delete(disk) // the device keeps its own copy
 	devices.clint_attach(&machine)
 	plic := devices.plic_attach(&machine.bus)
 	uart := devices.uart_attach(&machine.bus)
 	devices.plic_connect_uart(plic, uart)
+	virtio := devices.virtio_attach(&machine.bus, disk)
+	devices.plic_connect_virtio(plic, virtio)
 
 	program, load_error := loader.load_program(&machine, image)
 	if load_error != nil {

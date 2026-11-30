@@ -4,8 +4,8 @@ package rv
 //
 // It matches QEMU's `virt` machine, so the same binaries (and later xv6)
 // run unchanged on both QEMU and this emulator. Device addresses are
-// added here as each device is implemented (CLINT, PLIC and UART so far;
-// virtio to come). Anything that isn't RAM or a device is empty: an
+// added here as each device is implemented (CLINT, PLIC, UART and the
+// virtio disk). Anything that isn't RAM or a device is empty: an
 // access there faults.
 
 // The CLINT (core-local interruptor: the timer, and software interrupts
@@ -23,6 +23,11 @@ PLIC_SIZE :: u64(0x400_0000)
 // at the start of a 256-byte range. devices/uart.odin.
 UART_BASE :: u64(0x1000_0000)
 UART_SIZE :: u64(0x100)
+
+// The virtio disk (virtio over MMIO, version 2): one 4 KiB slot, the first
+// of QEMU's eight. devices/virtio.odin.
+VIRTIO_BASE :: u64(0x1000_1000)
+VIRTIO_SIZE :: u64(0x1000)
 
 // Start of main RAM. QEMU `virt` places the kernel here and jumps to it.
 RAM_BASE :: u64(0x8000_0000)

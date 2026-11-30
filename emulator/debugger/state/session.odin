@@ -18,6 +18,7 @@ Session :: struct {
 	uart:         ^devices.Uart,
 	clint:        ^devices.Clint,
 	plic:         ^devices.Plic,
+	virtio:       ^devices.Virtio,
 	// The program's bytes, kept so Reset can reload a fresh copy.
 	image:        []u8,
 	// Where the program starts and where its code is (from the loader).
@@ -115,6 +116,8 @@ session_reset :: proc(session: ^Session) {
 	session.plic = devices.plic_attach(&session.machine.bus)
 	session.uart = devices.uart_attach(&session.machine.bus)
 	devices.plic_connect_uart(session.plic, session.uart)
+	session.virtio = devices.virtio_attach(&session.machine.bus, nil) // no disk yet
+	devices.plic_connect_virtio(session.plic, session.virtio)
 	// session_open checked that the program loads, so it loads again here.
 	session.program, _ = loader.load_program(&session.machine, session.image)
 	code_starts_build(session)

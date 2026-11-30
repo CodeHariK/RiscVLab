@@ -25,8 +25,9 @@ Bus :: struct {
 MAX_DEVICES :: 8
 
 // A device's state, packed by the device into a fixed number of bytes,
-// so one undo record can hold it (history.odin).
-DEVICE_STATE_SIZE :: 32
+// so one undo record can hold it (history.odin). 64: the virtio disk's
+// registers need about 50 (three 64-bit queue addresses among them).
+DEVICE_STATE_SIZE :: 64
 Device_State :: [DEVICE_STATE_SIZE]u8
 
 // A device on the bus. `offset` is from the start of its range; `now` is

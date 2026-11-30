@@ -49,7 +49,7 @@ PLIC_CONTEXT_STRIDE :: u64(0x1000)
 PLIC_CLAIM :: u64(4) // within a context: threshold at 0, claim / complete at 4
 
 // The sources on QEMU's virt board that this emulator has.
-PLIC_SOURCE_VIRTIO :: 1 // the virtio disk (later)
+PLIC_SOURCE_VIRTIO :: 1 // the virtio disk
 PLIC_SOURCE_UART :: 10
 
 // A device's interrupt line into the PLIC: asked whenever the PLIC
@@ -152,6 +152,13 @@ plic_source_name :: proc(id: int) -> string {
 		return "virtio"
 	}
 	return ""
+}
+
+// The virtio disk's line to source 1, as on QEMU's virt board.
+plic_connect_virtio :: proc(plic: ^Plic, virtio: ^Virtio) {
+	plic_connect(plic, PLIC_SOURCE_VIRTIO, virtio, proc(data: rawptr) -> bool {
+		return virtio_interrupt((^Virtio)(data))
+	})
 }
 
 // Source `id`'s device holds its line high.

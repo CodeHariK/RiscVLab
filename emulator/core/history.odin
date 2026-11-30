@@ -78,8 +78,10 @@ Undo_Record :: struct {
 	trap_tval:          u64,
 }
 
-// Default number of steps that can be undone. Each record is about 200
-// bytes, so this is about 50 MiB (taken from the OS only as it is used). When full, the oldest steps are forgotten.
+// Default number of steps that can be undone. Each record is 280 bytes
+// (64 of them a device's saved state), so this is about 70 MiB, taken
+// from the OS only as it is used. When full, the oldest steps are
+// forgotten.
 HISTORY_CAPACITY_DEFAULT :: 256 * 1024
 
 // Fixed-size ring buffer of undo records, newest last.

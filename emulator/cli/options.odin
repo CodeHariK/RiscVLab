@@ -22,9 +22,12 @@ Options :: struct {
 	// Bytes waiting in the UART when the program starts, as if typed
 	// (--input; lessons' "# Input:" line).
 	input:        string,
+	// A disk image for the virtio disk (--disk); "" for none. The program
+	// works on a copy: the file is never changed.
+	disk_path:    string,
 }
 
-// Parses: rvemu <program> [--trace] [--disasm] [--check-undo] [--max-steps N] [--input TEXT]
+// Parses: rvemu <program> [--trace] [--disasm] [--check-undo] [--max-steps N] [--input TEXT] [--disk IMAGE]
 parse_options :: proc(args: []string) -> (options: Options, ok: bool) {
 	options.max_steps = MAX_STEPS_DEFAULT
 
@@ -37,6 +40,13 @@ parse_options :: proc(args: []string) -> (options: Options, ok: bool) {
 			options.mode = .Disassemble
 		case "--check-undo":
 			options.mode = .Check_Undo
+		case "--disk":
+			i += 1
+			if i >= len(args) {
+				fmt.eprintln("error: --disk needs a disk image file")
+				return options, false
+			}
+			options.disk_path = args[i]
 		case "--input":
 			i += 1
 			if i >= len(args) {
@@ -79,6 +89,7 @@ print_usage :: proc() {
 	fmt.eprintln("  --check-undo     run, then undo every step and check the state matches the start")
 	fmt.eprintln("  --max-steps N    stop after N instructions (0 = no limit)")
 	fmt.eprintln("  --input TEXT     bytes waiting in the UART at the start, as if typed")
+	fmt.eprintln("  --disk IMAGE     a disk image for the virtio disk (a copy: the file isn't changed)")
 }
 
 // False (with a message) if the options need something this build left

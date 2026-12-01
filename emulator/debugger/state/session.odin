@@ -175,6 +175,21 @@ session_reset :: proc(session: ^Session) {
 	session_update_preview(session)
 }
 
+// Bytes typed into the Console tab: into the UART, as rvemu --console
+// does (they arrive once the program listens; uart.odin). They are the
+// world outside the machine, so stepping back doesn't take them back
+// (the program reads them again on the way forward); Reset does.
+session_type :: proc(session: ^Session, bytes: []u8) {
+	if session.uart == nil || len(bytes) == 0 {
+		return
+	}
+	devices.uart_input(session.uart, bytes)
+	rv.machine_update_interrupts(&session.machine) // the UART may raise its line
+	if !session.running {
+		session_update_preview(session) // the next step may now take an interrupt
+	}
+}
+
 // Next: run one instruction.
 session_next :: proc(session: ^Session) {
 	if session.stopped != nil || session.exited != nil || session.running {

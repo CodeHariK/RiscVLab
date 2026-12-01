@@ -23,7 +23,7 @@ import state "state"
 
 // Returns true if a window is (or just got) open, so nothing else should
 // handle this frame's input.
-handle_windows :: proc(session: ^state.Session) -> bool {
+handle_windows :: proc(session: ^state.Session, keys := true) -> bool {
 	if view.display.programs_open {
 		handle_programs_window(session)
 		return true
@@ -32,11 +32,11 @@ handle_windows :: proc(session: ^state.Session) -> bool {
 		handle_docs_window(session)
 		return true
 	}
-	if rl.IsKeyPressed(.P) || rl.IsKeyPressed(.GRAVE) || button_clicked(view.BUTTON_ID_PROGRAMS) {
+	if (keys && (rl.IsKeyPressed(.P) || rl.IsKeyPressed(.GRAVE))) || button_clicked(view.BUTTON_ID_PROGRAMS) {
 		open_programs_window()
 		return true
 	}
-	if rl.IsKeyPressed(.D) || button_clicked(view.BUTTON_ID_DOCS) {
+	if (keys && rl.IsKeyPressed(.D)) || button_clicked(view.BUTTON_ID_DOCS) {
 		open_docs_window()
 		return true
 	}

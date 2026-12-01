@@ -5,6 +5,7 @@ import "core:os"
 import "core:testing"
 import rv "../core"
 import state "../debugger/state"
+import devices "../devices"
 
 // Unit tests for the debugger's fast run (debugger/state/run.odin): Run
 // stops before a breakpoint's instruction, steps off the one it starts
@@ -104,4 +105,24 @@ a_breakpoint_toggles :: proc(t: ^testing.T) {
 	// With none, Run goes to the program's end.
 	state.session_run_to_end(&session)
 	testing.expect_value(t, session.machine.cpu.regs[10], 4)
+}
+
+@(test)
+typed_bytes_go_to_the_uart_and_reset_drops_them :: proc(t: ^testing.T) {
+	// The Console tab's typing (state.session_type): the bytes wait in the
+	// UART until the program listens (this one never does); stepping
+	// doesn't take them back, Reset does.
+	session, ok := session_on_counter(t, "typing")
+	testing.expect(t, ok)
+	defer state.session_destroy(&session)
+	state.session_type(&session, {'l', 's', '\r'})
+	waiting, still_typed := devices.uart_waiting(session.uart)
+	testing.expect_value(t, waiting + still_typed, 3)
+	state.session_next(&session)
+	state.session_prev(&session)
+	waiting, still_typed = devices.uart_waiting(session.uart)
+	testing.expect_value(t, waiting + still_typed, 3)
+	state.session_reset(&session)
+	waiting, still_typed = devices.uart_waiting(session.uart)
+	testing.expect_value(t, waiting + still_typed, 0)
 }

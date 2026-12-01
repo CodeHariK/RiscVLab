@@ -53,7 +53,8 @@ and, where it teaches something new, a lesson.
       disassembler, --trace and the debugger (listing, step details, the
       Encoding tab's 16-bit fields) know them; rv64uc passes; lesson 29
 - [x] PLIC (interrupt controller) and UART interrupts: lesson 30; input from
-      rvemu --input and lessons' "# Input:" line (typing in the debugger later)
+      rvemu --input, lessons' "# Input:" line, rvemu --console and typing
+      into the debugger's Console
 - [x] virtio disk (xv6's file system): the registers, requests on queue
       notify with undo, the Devices tab; rvemu --disk and lessons' "# Disk:"
       line; lesson 31. Later: trim the device's undo log with the history
@@ -63,8 +64,9 @@ and, where it teaches something new, a lesson.
       next alarm, a table of compressed expansions); typed input arrives
       once the driver listens; make xv6 runs ls and echo in its shell
       and checks the output; rvemu --console, xv6's shell in a terminal,
-      idle time waited out in real time (done). Next: xv6 in the
-      debugger
+      idle time waited out in real time; in the debugger: rvdbg --disk,
+      Run to a breakpoint (--run-to), xv6's C source in the Source and
+      Steps tabs, typing into the Console (done). Next: usertests
 - [ ] More harts (xv6's default)
 
 ## xv6 in Odin

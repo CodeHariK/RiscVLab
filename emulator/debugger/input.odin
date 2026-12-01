@@ -12,7 +12,9 @@ import state "state"
 //   Next   (button or right arrow)      run one instruction
 //   Run    (button or R)                run fast to a breakpoint; again (or Esc) stops
 //   a click on a Disassembly line       set or clear a breakpoint there
-// Holding an arrow key repeats it. The Theme button on the right of the
+//   a click on the Console panel        type to the program (Esc stops)
+// Holding an arrow key repeats it. While typing to the program, the
+// keyboard is the program's: the keys above work from their buttons. The Theme button on the right of the
 // toolbar switches between light and dark (see settings.odin), Reset
 // layout puts the panels back where they started, and the
 // panels' tabs pick what each shows (view/panel.odin). The Programs (P) and
@@ -27,10 +29,20 @@ CODE_SCROLL_LINES_PER_NOTCH :: 3
 
 
 handle_input :: proc(session: ^state.Session) {
+	// Typing to the program (the Console tab): the keyboard is its.
+	typing := view.display.console_typing
+	if typing {
+		console_typing_input(session)
+	}
 	// The Programs and Docs windows: while one is open it has the keyboard
 	// and the mouse (modal_input.odin).
-	if handle_windows(session) {
+	if handle_windows(session, keys = !typing) {
+		view.display.console_typing = false
 		return
+	}
+	// A click on the Console panel starts typing; one anywhere else stops.
+	if rl.IsMouseButtonPressed(.LEFT) {
+		view.display.console_typing = clay.PointerOver(clay.ID("Panel", u32(view.Panel.Console)))
 	}
 
 	// Dragging a divider or a panel (panel_layout.odin) takes the mouse.
@@ -46,7 +58,7 @@ handle_input :: proc(session: ^state.Session) {
 		state.session_reset(session)
 		view.display.code_scroll = 0
 	}
-	if button_clicked(view.BUTTON_ID_RUN) || rl.IsKeyPressed(.R) {
+	if button_clicked(view.BUTTON_ID_RUN) || (!typing && rl.IsKeyPressed(.R)) {
 		if session.running {
 			state.session_run_stop(session)
 		} else {
@@ -54,7 +66,7 @@ handle_input :: proc(session: ^state.Session) {
 		}
 		view.display.code_scroll = 0
 	}
-	if session.running && rl.IsKeyPressed(.ESCAPE) {
+	if session.running && !typing && rl.IsKeyPressed(.ESCAPE) {
 		state.session_run_stop(session)
 	}
 	if rl.IsMouseButtonPressed(.LEFT) {
@@ -65,11 +77,11 @@ handle_input :: proc(session: ^state.Session) {
 			}
 		}
 	}
-	if button_clicked(view.BUTTON_ID_PREV) || key_pressed(.LEFT) {
+	if button_clicked(view.BUTTON_ID_PREV) || (!typing && key_pressed(.LEFT)) {
 		state.session_prev(session)
 		view.display.code_scroll = 0
 	}
-	if button_clicked(view.BUTTON_ID_NEXT) || key_pressed(.RIGHT) {
+	if button_clicked(view.BUTTON_ID_NEXT) || (!typing && key_pressed(.RIGHT)) {
 		state.session_next(session)
 		view.display.code_scroll = 0
 	}
@@ -132,4 +144,44 @@ button_clicked :: proc(id: string) -> bool {
 
 key_pressed :: proc(key: rl.KeyboardKey) -> bool {
 	return rl.IsKeyPressed(key) || rl.IsKeyPressedRepeat(key)
+}
+
+// The keys typed to the program while the Console tab has the keyboard:
+// characters as they are, Enter as '\r' and Backspace as 0x7f (what a
+// terminal sends, as with rvemu --console), Tab, and Ctrl-A .. Ctrl-Z
+// (xv6: Ctrl-D ends input, Ctrl-P lists processes, Ctrl-U erases the
+// line). Esc stops typing.
+@(private = "file")
+console_typing_input :: proc(session: ^state.Session) {
+	typed := make([dynamic]u8, context.temp_allocator)
+	control := rl.IsKeyDown(.LEFT_CONTROL) || rl.IsKeyDown(.RIGHT_CONTROL)
+	for {
+		character := rl.GetCharPressed()
+		if character == 0 {
+			break
+		}
+		if character >= ' ' && character <= '~' && !control {
+			append(&typed, u8(character))
+		}
+	}
+	if key_pressed(.ENTER) || key_pressed(.KP_ENTER) {
+		append(&typed, '\r')
+	}
+	if key_pressed(.BACKSPACE) {
+		append(&typed, 0x7f)
+	}
+	if key_pressed(.TAB) {
+		append(&typed, '\t')
+	}
+	if control {
+		for key in rl.KeyboardKey.A ..= rl.KeyboardKey.Z {
+			if rl.IsKeyPressed(key) {
+				append(&typed, u8(int(key) - int(rl.KeyboardKey.A) + 1))
+			}
+		}
+	}
+	if rl.IsKeyPressed(.ESCAPE) {
+		view.display.console_typing = false
+	}
+	state.session_type(session, typed[:])
 }

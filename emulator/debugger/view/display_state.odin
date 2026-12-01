@@ -16,6 +16,9 @@ Memory_Layout :: enum {
 CODE_LINES_MAX :: 256
 
 View_State :: struct {
+	// Typing into the Console tab (a click on it starts, Esc stops): the
+	// keyboard goes to the program's UART instead of the debugger's keys.
+	console_typing:   bool,
 	// The address of each instruction line the Disassembly tab drew last
 	// frame (by line number, 0 = none: a label line), so a click on one
 	// can set a breakpoint there (input.odin).

@@ -3,6 +3,7 @@ package view
 import "core:fmt"
 import "core:strings"
 import rv "../../core"
+import devices "../../devices"
 import ui "../ui"
 import state "../state"
 
@@ -10,10 +11,15 @@ import state "../state"
 // stored to the UART's THR register (devices/uart.odin), as text. The
 // newest lines are at the bottom and always in view; Prev takes printed
 // bytes back off, since undo puts the UART back as it was.
+//
+// A click on it types to the program (input.odin): keys go to the UART,
+// a "_" follows the output, and the last line says how many typed bytes
+// the program hasn't read yet. Esc stops typing.
 
 tab_console :: proc(session: ^state.Session) {
 	colors := ui.palette()
 	uart := session.uart
+	typing := display.console_typing
 	if uart == nil || len(uart.output) == 0 {
 		wrapped_text(
 			fmt.tprintf(
@@ -22,16 +28,42 @@ tab_console :: proc(session: ^state.Session) {
 			),
 			ui.text_config(.Code_Small, colors.text_dim),
 		)
+		if uart != nil {
+			console_typing_line(uart, typing)
+		}
 		return
 	}
 	wrapped_text(
 		fmt.tprintf("%d %s sent to the UART at 0x%x:", len(uart.output), "byte" if len(uart.output) == 1 else "bytes", rv.UART_BASE),
 		ui.text_config(.Code_Small, colors.text_dim),
 	)
-	for line in last_lines(uart.output[:], visible_lines(SOURCE_LINE_HEIGHT) - 1) {
+	lines := last_lines(uart.output[:], visible_lines(SOURCE_LINE_HEIGHT) - 2)
+	for line, index in lines {
+		text := line
+		if typing && index == len(lines) - 1 {
+			text = fmt.tprintf("%s_", line) // the cursor
+		}
 		// An empty line still takes its row.
-		wrapped_text(line if line != "" else " ", ui.text_config(.Code, colors.text))
+		wrapped_text(text if text != "" else " ", ui.text_config(.Code, colors.text))
 	}
+	console_typing_line(uart, typing)
+}
+
+// "Click here to type to the program", or, while typing, how many typed
+// bytes are waiting.
+@(private = "file")
+console_typing_line :: proc(uart: ^devices.Uart, typing: bool) {
+	colors := ui.palette()
+	if !typing {
+		wrapped_text("(click here to type to the program)", ui.text_config(.Code_Small, colors.text_dim))
+		return
+	}
+	waiting, still_typed := devices.uart_waiting(uart)
+	unread := waiting + still_typed
+	wrapped_text(
+		fmt.tprintf("typing to the program: %d typed, not read yet; run it (Next, Run) to let it read; Esc stops typing", unread),
+		ui.text_config(.Code_Small, colors.accent),
+	)
 }
 
 // The last `count` lines of `output`, printable: the font only has ASCII,

@@ -6,6 +6,9 @@ package view
 BUTTON_ID_RESET :: "ResetButton"
 BUTTON_ID_PREV :: "PrevButton"
 BUTTON_ID_NEXT :: "NextButton"
+BUTTON_ID_RUN :: "RunButton"
+// Disassembly lines: "CodeLine" with the line's number (tab_disassembly.odin).
+CODE_LINE_ID :: "CodeLine"
 BUTTON_ID_THEME :: "ThemeButton"
 BUTTON_ID_RESET_LAYOUT :: "ResetLayoutButton"
 BUTTON_ID_DOCS :: "DocsButton"

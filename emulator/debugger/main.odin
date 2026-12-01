@@ -15,10 +15,15 @@ import state "state"
 
 // rvdbg: step debugger for the RiscVOdin core (raylib window, Clay layout).
 //
-//   rvdbg [program] [--tests <tests folder>] [--windowed]
+//   rvdbg [program] [--tests <tests folder>] [--disk <image>] [--input <text>]
+//         [--run-to <symbol or address>] [--windowed]
 //         [--steps N] [--tab <name>]... [--docs <entry>] [--screenshot <file.png>]
 //
 // With --tests, the Programs window lists the lessons and tests found there.
+// --disk and --input are rvemu's: a virtio disk image and text typed into
+// the UART, for the program named (xv6: rvdbg kernel --disk fs.img).
+// --run-to sets a breakpoint at a symbol (or a hex address) and runs fast
+// to it (state/run.odin): rvdbg kernel --disk fs.img --run-to sys_exec.
 // --windowed opens a normal maximized window instead of native fullscreen
 // (which on macOS is a Space of its own, out of reach of screen capture).
 //
@@ -39,9 +44,12 @@ main :: proc() {
 run :: proc() -> int {
 	options, ok := parse_arguments(os.args)
 	if !ok {
-		fmt.eprintln("usage: rvdbg [program] [--tests <folder>] [--windowed] [--steps N] [--tab <name>]... [--docs <entry>] [--screenshot <file.png>]")
+		fmt.eprintln("usage: rvdbg [program] [--tests <folder>] [--disk <image>] [--input <text>] [--windowed] [--steps N] [--tab <name>]... [--docs <entry>] [--screenshot <file.png>]")
 		fmt.eprintln("  program              ELF or raw binary to open (default: the last one opened, or the first listed)")
 		fmt.eprintln("  --tests <folder>     list the lessons and tests found in that folder")
+		fmt.eprintln("  --disk <image>       a disk image for the virtio disk, as rvemu --disk")
+		fmt.eprintln("  --input <text>       text typed into the UART, as rvemu --input")
+		fmt.eprintln("  --run-to <place>     set a breakpoint at a symbol or hex address and run fast to it")
 		fmt.eprintln("  --windowed           a normal maximized window, not native fullscreen")
 		fmt.eprintln("  --steps N            run N instructions after opening the program")
 		fmt.eprintln("  --tab <name>         select a tab (Source, Steps, Memory, Devices, ...); repeatable")
@@ -74,12 +82,31 @@ run :: proc() -> int {
 	}
 
 	session: state.Session
+	if options.program_path != "" {
+		session.disk_path, session.input = options.disk_path, options.input
+	}
 	if !state.session_open(&session, program_path) {
 		return 1
 	}
 	defer state.session_destroy(&session)
 	view.display.selected_program = state.catalog_find(program_path)
 	view.docs_show_lesson(&session)
+	if options.run_to != "" {
+		address, found := state.symbol_address(&session, options.run_to)
+		if !found {
+			address, found = strconv.parse_u64(strings.trim_prefix(options.run_to, "0x"), 16)
+		}
+		if !found {
+			fmt.eprintfln("error: --run-to: no symbol called %s (and it isn't a hex address)", options.run_to)
+			return 2
+		}
+		state.session_toggle_breakpoint(&session, address)
+		if options.scripted {
+			state.session_run_to_end(&session) // before the --steps, the tabs, the screenshot
+		} else {
+			state.session_run_start(&session)
+		}
+	}
 	if options.scripted {
 		view.display.programs_open = false
 		for _ in 0 ..< options.steps {
@@ -164,6 +191,12 @@ run :: proc() -> int {
 		clay.UpdateScrollContainers(false, rl.GetMouseWheelMoveV(), frame_time)
 
 		handle_input(&session)
+		// A fast run (state/run.odin) runs for part of every frame, and
+		// the frames don't wait for input meanwhile.
+		if session.running {
+			state.session_run_frame(&session)
+			wait_after_frame = false
+		}
 		render_commands := view.build_layout(&session, frame_time)
 
 		rl.BeginDrawing()
@@ -203,6 +236,9 @@ save_screenshot :: proc(path: string) -> bool {
 Options :: struct {
 	program_path: string,
 	tests_root:   string,
+	disk_path:    string, // --disk
+	input:        string, // --input
+	run_to:       string, // --run-to: a symbol, or an address in hex
 	windowed:     bool,
 	steps:        int,
 	tabs:         [dynamic]view.Tab,
@@ -239,6 +275,15 @@ parse_arguments :: proc(args: []string) -> (options: Options, ok: bool) {
 		case argument == "--tests" && has_value:
 			i += 1
 			options.tests_root = args[i]
+		case argument == "--disk" && has_value:
+			i += 1
+			options.disk_path = args[i]
+		case argument == "--input" && has_value:
+			i += 1
+			options.input = args[i]
+		case argument == "--run-to" && has_value:
+			i += 1
+			options.run_to = args[i]
 		case argument == "--windowed":
 			options.windowed = true
 		case argument == "--steps" && has_value:

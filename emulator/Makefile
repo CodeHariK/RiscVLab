@@ -61,7 +61,7 @@ debugger: $(DEBUGGER)
 
 $(DEBUGGER): $(DEBUGGER_SOURCES)
 	@mkdir -p $(BUILD_DIR)
-	$(ODIN) build debugger -out:$(DEBUGGER) $(VET)
+	$(ODIN) build debugger -out:$(DEBUGGER) -o:speed $(VET)
 
 debug-ui: $(DEBUGGER) programs
 	./$(DEBUGGER) --tests ../tests $(UI_PROGRAM)

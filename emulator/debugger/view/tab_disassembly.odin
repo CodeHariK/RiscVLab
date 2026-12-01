@@ -54,7 +54,8 @@ tab_disassembly :: proc(session: ^state.Session) {
 	// lines drawn rather than instructions.
 	buffer: [disasm.BUFFER_SIZE]u8
 	drawn := 0
-	for index := first; index < total && drawn < lines; index += 1 {
+	display.code_line_addresses = {}
+	for index := first; index < total && drawn < lines && index - first < CODE_LINES_MAX; index += 1 {
 		address := session.code_starts[index]
 		line := index - first
 		if label := state.symbol_names_at(session, address); label != "" {
@@ -69,15 +70,23 @@ tab_disassembly :: proc(session: ^state.Session) {
 		// A compressed instruction: its 2 bytes, padded so the text lines up.
 		bits := fmt.tprintf("%04x    ", instruction & 0xFFFF) if rv.instruction_size(instruction) == 2 else fmt.tprintf("%08x", instruction)
 		current := index == pc_index
+		// ">" the next instruction, "*" a breakpoint (click a line to set
+		// or clear one; Run stops there).
+		breakpoint := state.session_has_breakpoint(session, address)
 		text := fmt.tprintf(
-			"%s %08x  %s  %s",
+			"%s%s%08x  %s  %s",
 			">" if current else " ",
+			"*" if breakpoint else " ",
 			address,
 			bits,
 			disasm.disassemble(buffer[:], address, instruction),
 		)
 		highlight := colors.current_line if current else ui.COLOR_NONE
-		if clay.UI(clay.ID("CodeLine", u32(line)))({
+		if breakpoint && !current {
+			highlight = colors.unreachable // the light red of a stop
+		}
+		display.code_line_addresses[line] = address
+		if clay.UI(clay.ID(CODE_LINE_ID, u32(line)))({
 			layout = {sizing = {width = clay.SizingGrow()}, padding = {6, 6, 2, 2}},
 			backgroundColor = highlight,
 			cornerRadius = clay.CornerRadiusAll(3),

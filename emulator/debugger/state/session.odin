@@ -50,6 +50,12 @@ Session :: struct {
 	program_name: string,
 	// The file it was opened from (saved, to reopen it next time).
 	program_path: string,
+	// A disk image and typed input given on rvdbg's command line (--disk,
+	// --input), for the program named there, as rvemu takes them: they
+	// replace a lesson's "# Disk:" and "# Input:" lines, and are dropped
+	// when another program is opened. Not owned (they are os.args).
+	disk_path:    string,
+	input:        string,
 	// Set when the last Next raised a trap with no handler (EBREAK ends a
 	// program). Next does nothing while stopped; Prev clears it.
 	stopped:      Maybe(rv.Trap),
@@ -62,6 +68,15 @@ Session :: struct {
 	// Exactly what the next Next will do, for the Encoding panel and Steps view (see
 	// session_update_preview). nil when the program has ended.
 	preview:      Maybe(Timeline_Entry),
+	// Running fast (run.odin): the breakpoints (addresses the pc
+	// reaches), whether a run is going on, how many steps it has run, why
+	// the last one stopped, and how many steps ran fast just before the
+	// oldest timeline entry (0: none, or they were trimmed away).
+	breakpoints:  [dynamic]u64,
+	running:      bool,
+	run_steps:    u64,
+	run_stop:     Run_Stop,
+	fast_steps:   int,
 }
 
 // Opens the program file at `path` (the session then owns its bytes).
@@ -86,6 +101,10 @@ session_open :: proc(session: ^Session, path: string) -> bool {
 	delete(session.image)
 	session.image = image
 	session.symbols = loader.elf_symbols(image)
+	if session.program_path != "" {
+		// Another program than the one named on the command line.
+		session.disk_path, session.input = "", ""
+	}
 	delete(session.program_path)
 	session.program_path = strings.clone(path)
 	session.program_name = filepath.base(session.program_path)
@@ -102,6 +121,7 @@ session_destroy :: proc(session: ^Session) {
 	delete(session.access_trail)
 	delete(session.timeline)
 	delete(session.code_starts)
+	delete(session.breakpoints)
 	delete(session.program_path)
 	last_writes_destroy(&session.last_writes)
 	source_destroy(&session.source)
@@ -116,12 +136,14 @@ session_reset :: proc(session: ^Session) {
 	session.plic = devices.plic_attach(&session.machine.bus)
 	session.uart = devices.uart_attach(&session.machine.bus)
 	devices.plic_connect_uart(session.plic, session.uart)
-	// A lesson that uses the disk names its image ("# Disk:
+	// The disk: rvdbg --disk, or a lesson's image ("# Disk:
 	// disks/31_virtio_disk.img", beside the lesson's .elf), as rvemu
 	// --disk does. The device copies it, so every reset starts from the
 	// disk as the file has it.
 	disk: []u8
-	if name := lesson_header(session, "Disk"); name != "" {
+	if session.disk_path != "" {
+		disk, _ = read_program(session.disk_path)
+	} else if name := lesson_header(session, "Disk"); name != "" {
 		path, _ := filepath.join({filepath.dir(session.program_path), name}, context.temp_allocator)
 		disk, _ = read_program(path)
 	}
@@ -131,9 +153,10 @@ session_reset :: proc(session: ^Session) {
 	// session_open checked that the program loads, so it loads again here.
 	session.program, _ = loader.load_program(&session.machine, session.image)
 	code_starts_build(session)
-	// A lesson that reads the UART says what is typed for it: waiting in
-	// the UART from the start, as with rvemu --input.
-	if input := lesson_header(session, "Input"); input != "" {
+	// What is typed for the program: rvdbg --input, or a lesson's
+	// "# Input:" line; it arrives once the program listens (uart.odin).
+	input := session.input if session.input != "" else lesson_header(session, "Input")
+	if input != "" {
 		devices.uart_input(session.uart, transmute([]u8)input)
 		rv.machine_update_interrupts(&session.machine)
 	}
@@ -144,15 +167,20 @@ session_reset :: proc(session: ^Session) {
 	clear(&session.access_trail)
 	clear(&session.timeline)
 	session.timeline_dropped = 0
+	session.running = false
+	session.run_steps = 0
+	session.run_stop = .None
+	session.fast_steps = 0
 	last_writes_clear(&session.last_writes)
 	session_update_preview(session)
 }
 
 // Next: run one instruction.
 session_next :: proc(session: ^Session) {
-	if session.stopped != nil || session.exited != nil {
+	if session.stopped != nil || session.exited != nil || session.running {
 		return
 	}
+	session.run_stop = .None
 	access := next_memory_access(session)
 	pc := session.machine.cpu.pc
 	peek, _ := rv.machine_peek_instruction(&session.machine, pc)
@@ -186,6 +214,10 @@ session_next :: proc(session: ^Session) {
 // had stopped, Prev also clears the stop and steps back to the
 // instruction before it.
 session_prev :: proc(session: ^Session) {
+	if session.running {
+		return
+	}
+	session.run_stop = .None
 	session.stopped = nil
 	session.exited = nil
 	session.last_step = nil
@@ -199,6 +231,11 @@ session_prev :: proc(session: ^Session) {
 	if len(session.timeline) > 0 {
 		undone := pop(&session.timeline)
 		last_writes_undo(session, undone.writes)
+	} else if session.timeline_dropped > 0 {
+		// A step that ran fast (run.odin): the history has it, the
+		// timeline doesn't.
+		session.timeline_dropped -= 1
+		session.fast_steps = max(session.fast_steps - 1, 0)
 	}
 	// The machine is now as the step before left it, so show what that
 	// step changed, exactly as right after it ran.
@@ -226,6 +263,7 @@ timeline_trim :: proc(session: ^Session) {
 	remove_range(&session.timeline, 0, TIMELINE_TRIM_CHUNK)
 	remove_range(&session.access_trail, 0, min(TIMELINE_TRIM_CHUNK, len(session.access_trail)))
 	session.timeline_dropped += TIMELINE_TRIM_CHUNK
+	session.fast_steps = 0 // the steps after them are gone from the list
 }
 
 // Works out exactly what Next will do, so the Encoding panel and Steps view can show

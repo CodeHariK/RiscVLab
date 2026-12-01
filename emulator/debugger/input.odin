@@ -10,6 +10,8 @@ import state "state"
 //   Reset  (button)                     reload the program, back to the first instruction
 //   Prev   (button or left arrow)       undo one instruction
 //   Next   (button or right arrow)      run one instruction
+//   Run    (button or R)                run fast to a breakpoint; again (or Esc) stops
+//   a click on a Disassembly line       set or clear a breakpoint there
 // Holding an arrow key repeats it. The Theme button on the right of the
 // toolbar switches between light and dark (see settings.odin), Reset
 // layout puts the panels back where they started, and the
@@ -43,6 +45,25 @@ handle_input :: proc(session: ^state.Session) {
 	if button_clicked(view.BUTTON_ID_RESET) {
 		state.session_reset(session)
 		view.display.code_scroll = 0
+	}
+	if button_clicked(view.BUTTON_ID_RUN) || rl.IsKeyPressed(.R) {
+		if session.running {
+			state.session_run_stop(session)
+		} else {
+			state.session_run_start(session)
+		}
+		view.display.code_scroll = 0
+	}
+	if session.running && rl.IsKeyPressed(.ESCAPE) {
+		state.session_run_stop(session)
+	}
+	if rl.IsMouseButtonPressed(.LEFT) {
+		for address, line in view.display.code_line_addresses {
+			if address != 0 && clay.PointerOver(clay.ID(view.CODE_LINE_ID, u32(line))) {
+				state.session_toggle_breakpoint(session, address)
+				break
+			}
+		}
 	}
 	if button_clicked(view.BUTTON_ID_PREV) || key_pressed(.LEFT) {
 		state.session_prev(session)

@@ -12,7 +12,14 @@ Memory_Layout :: enum {
 	Bytes, // one byte per column, in address order (shows little-endian order)
 }
 
+// Most lines the Disassembly tab draws (a tall window still fits).
+CODE_LINES_MAX :: 256
+
 View_State :: struct {
+	// The address of each instruction line the Disassembly tab drew last
+	// frame (by line number, 0 = none: a label line), so a click on one
+	// can set a breakpoint there (input.odin).
+	code_line_addresses: [CODE_LINES_MAX]u64,
 	// Lines the code panel has been scrolled with the mouse wheel, away
 	// from where it would follow the current instruction. Back to 0 on
 	// every step, so stepping always brings the current line into display.

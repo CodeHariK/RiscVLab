@@ -15,7 +15,14 @@ make debug           # debug build   -> build/rvemu-debug
 make test            # unit tests, test programs, undo self-test, disassembler diff
 make unit            # unit tests only (unit_tests/)
 make riscv-tests     # the official riscv-tests, -p and -v (run ../tests/riscv-tests/fetch.sh once first; -v needs riscv64-elf-gcc)
+make xv6             # build stock xv6, boot it, run ls and echo (run ../tests/xv6/fetch.sh once first)
 make run PROGRAM=../tests/programs/build/sum.bin ARGS=--trace
+```
+
+xv6's shell in your terminal (Ctrl-A x quits), from this folder:
+
+```
+./build/rvemu ../tests/xv6/src/kernel/kernel --disk ../tests/xv6/src/fs.img --console
 ```
 
 ### Step debugger
@@ -25,7 +32,7 @@ make debug-ui                                              # opens the first les
 make debug-ui UI_PROGRAM=../tests/programs/build/rv64i_check.elf
 ```
 
-`rvdbg` options: `--windowed` opens a normal maximized window instead of native fullscreen (which on macOS is a Space of its own). For a picture of the UI without clicking: `--steps N` runs N instructions, `--tab <name>` selects a tab (repeatable), `--docs <entry>` opens the Docs window on an entry, `--screenshot <file.png>` saves the window once the layout has settled and quits. Scripted runs don't save the settings.
+`rvdbg` options: `--disk <image>` and `--input <text>` are rvemu's (a virtio disk, text typed into the UART), for the program named: `./build/rvdbg ../tests/xv6/src/kernel/kernel --disk ../tests/xv6/src/fs.img` opens xv6. Stepping (Next) does the Steps tab's work for every step, a few hundred thousand steps a second; **Run** (button or R) runs straight through the core instead, about 45 million a second, until a breakpoint, the program's end, or R / Esc again. Click a Disassembly line to set or clear a breakpoint there ("*", light red). `--run-to <symbol or hex address>` sets one and runs to it: `--run-to sys_exec` reaches xv6's first exec (426M steps) in about 10 seconds. After a run, Prev still steps back through its last 256K steps; the Steps tab lists only steps taken one at a time ("... steps 1 to N ran fast"). `--windowed` opens a normal maximized window instead of native fullscreen (which on macOS is a Space of its own). For a picture of the UI without clicking: `--steps N` runs N instructions, `--tab <name>` selects a tab (repeatable), `--docs <entry>` opens the Docs window on an entry, `--screenshot <file.png>` saves the window once the layout has settled and quits. Scripted runs don't save the settings.
 
 ```
 ./build/rvdbg ../tests/programs/build/lessons/19_uart_hello.elf --steps 40 --tab Devices --tab Steps --screenshot build/ui.png

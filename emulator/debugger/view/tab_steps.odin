@@ -67,6 +67,26 @@ compact_steps :: proc(session: ^state.Session) {
 		}
 		row += 1
 	}
+	if row < shown {
+		fast_steps_line(session)
+	}
+}
+
+// Below the oldest step listed: the steps a fast run (Run) went through,
+// which have no entries of their own.
+@(private = "file")
+fast_steps_line :: proc(session: ^state.Session) {
+	if session.fast_steps == 0 {
+		return
+	}
+	colors := ui.palette()
+	first := session.timeline_dropped - session.fast_steps + 1
+	if clay.UI()({layout = {sizing = {width = clay.SizingGrow()}, padding = {6, 6, 2, 2}}}) {
+		clay.TextDynamic(
+			fmt.tprintf("... steps %d to %d ran fast (Run): not listed, but Prev still steps back through them", first, session.timeline_dropped),
+			ui.text_config(.Code_Small, colors.text_dim),
+		)
+	}
 }
 
 // The line for the instruction at the PC, not run yet: what it will do
@@ -109,6 +129,9 @@ detailed_steps :: proc(session: ^state.Session) {
 	for index := count - 1 - max(0, skip - 1); index >= 0 && block < shown; index -= 1 {
 		step_block(session, session.timeline_dropped + index + 1, session.timeline[index], false)
 		block += 1
+	}
+	if block < shown {
+		fast_steps_line(session)
 	}
 }
 

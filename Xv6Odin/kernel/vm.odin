@@ -2,18 +2,22 @@ package kernel
 
 import "base:runtime"
 
-// Virtual memory: xv6's kernel/vm.c. For now the kernel's own page table
+// Virtual memory: xv6's kernel/vm.c. The kernel's own page table
 // (kvmmake), which maps the devices and RAM at the addresses they have,
-// and turning paging on (kvminithart). Processes' page tables (uvm...)
-// come in O6, with the trampoline page and the kernel stacks.
+// and turning paging on (kvminithart); a process's page table (uvm...),
+// and copying between it and the kernel (copyin, copyout). uvmcopy (fork)
+// comes in O6c, copyinstr with exec and open.
 
 kernel_pagetable: Pagetable
 
 // The end of the kernel's code (kernel.ld's `etext`): code is mapped read
-// and execute, everything after it read and write.
+// and execute, everything after it read and write. `trampoline`
+// (trampoline.S) is the page mapped at TRAMPOLINE.
 foreign {
 	@(link_name = "etext")
 	etext: [0]u8
+	@(link_name = "trampoline")
+	trampoline: [0]u8
 }
 
 // A page table that maps everything the kernel uses where it is.
@@ -29,7 +33,9 @@ kvmmake :: proc() -> Pagetable {
 	kvmmap(kpgtbl, KERNBASE, KERNBASE, text_end - KERNBASE, PTE_R | PTE_X)
 	// Its data, and the rest of RAM.
 	kvmmap(kpgtbl, text_end, text_end, PHYSTOP - text_end, PTE_R | PTE_W)
-	// (O6b: the trampoline at the top.)
+	// The trampoline, at the top of the kernel's address space too, so
+	// its code keeps running when it switches page tables.
+	kvmmap(kpgtbl, TRAMPOLINE, uintptr(&trampoline), PGSIZE, PTE_R | PTE_X)
 	// A kernel stack for each process.
 	proc_mapstacks(kpgtbl)
 	return kpgtbl
@@ -133,4 +139,196 @@ mappages :: proc(pagetable: Pagetable, va: uintptr, size: uintptr, pa: uintptr, 
 		physical += PGSIZE
 	}
 	return 0
+}
+
+// An empty user page table; nil if there is no page.
+uvmcreate :: proc() -> Pagetable {
+	pagetable := Pagetable(kalloc())
+	if pagetable == nil {
+		return nil
+	}
+	runtime.memset(pagetable, 0, PGSIZE)
+	return pagetable
+}
+
+// Removes `npages` mappings from `va` (page-aligned); with `do_free`,
+// frees their pages too. Pages that aren't mapped are skipped (sbrk's
+// lazy pages may never have been used).
+uvmunmap :: proc(pagetable: Pagetable, va: uintptr, npages: uintptr, do_free: bool) {
+	if va % PGSIZE != 0 {
+		panic("uvmunmap: not aligned")
+	}
+	for a := va; a < va + npages * PGSIZE; a += PGSIZE {
+		pte := walk(pagetable, a, false)
+		if pte == nil || pte^ & PTE_V == 0 {
+			continue
+		}
+		if do_free {
+			kfree(rawptr(pte2pa(pte^)))
+		}
+		pte^ = 0
+	}
+}
+
+// Grows a process from `oldsz` to `newsz` bytes (neither need be
+// page-aligned): zeroed pages, user-readable, plus `xperm`. The new size,
+// or 0 if memory ran out (with what was added freed again).
+uvmalloc :: proc(pagetable: Pagetable, oldsz: uintptr, newsz: uintptr, xperm: u64) -> uintptr {
+	if newsz < oldsz {
+		return oldsz
+	}
+	start := pgroundup(oldsz)
+	for a := start; a < newsz; a += PGSIZE {
+		mem := kalloc()
+		if mem == nil {
+			uvmdealloc(pagetable, a, start)
+			return 0
+		}
+		runtime.memset(mem, 0, PGSIZE)
+		if mappages(pagetable, a, PGSIZE, uintptr(mem), PTE_R | PTE_U | xperm) != 0 {
+			kfree(mem)
+			uvmdealloc(pagetable, a, start)
+			return 0
+		}
+	}
+	return newsz
+}
+
+// Shrinks a process from `oldsz` to `newsz` bytes, freeing the pages no
+// longer used. Returns the new size.
+uvmdealloc :: proc(pagetable: Pagetable, oldsz: uintptr, newsz: uintptr) -> uintptr {
+	if newsz >= oldsz {
+		return oldsz
+	}
+	if pgroundup(newsz) < pgroundup(oldsz) {
+		npages := (pgroundup(oldsz) - pgroundup(newsz)) / PGSIZE
+		uvmunmap(pagetable, pgroundup(newsz), npages, true)
+	}
+	return newsz
+}
+
+// Frees the page-table pages, from the top down. Every leaf mapping must
+// already be gone.
+freewalk :: proc(pagetable: Pagetable) {
+	for i in 0 ..< 512 {
+		pte := pagetable[i]
+		if pte & PTE_V != 0 && pte & (PTE_R | PTE_W | PTE_X) == 0 {
+			// Points to a lower-level page table.
+			freewalk(Pagetable(pte2pa(pte)))
+			pagetable[i] = 0
+		} else if pte & PTE_V != 0 {
+			panic("freewalk: leaf")
+		}
+	}
+	kfree(rawptr(pagetable))
+}
+
+// Frees a process's memory (its `sz` bytes from 0), then its page table.
+uvmfree :: proc(pagetable: Pagetable, sz: uintptr) {
+	if sz > 0 {
+		uvmunmap(pagetable, 0, pgroundup(sz) / PGSIZE, true)
+	}
+	freewalk(pagetable)
+}
+
+// Loads the first user program into page 0 of `pagetable`, readable,
+// writable and executable (until O7 loads /init from the file system).
+uvmfirst :: proc(pagetable: Pagetable, code: []u8) {
+	if len(code) >= PGSIZE {
+		panic("uvmfirst: more than a page")
+	}
+	mem := kalloc()
+	runtime.memset(mem, 0, PGSIZE)
+	if mappages(pagetable, 0, PGSIZE, uintptr(mem), PTE_W | PTE_R | PTE_X | PTE_U) != 0 {
+		panic("uvmfirst: mappages")
+	}
+	runtime.mem_copy(mem, raw_data(code), len(code))
+}
+
+// Copies `length` bytes from the kernel's `src` to user address `dstva`
+// in `pagetable` (a process of `psz` bytes), a page at a time. 0, or -1 if
+// an address isn't the process's or a page is read-only.
+copyout :: proc(pagetable: Pagetable, psz: uintptr, dstva: uintptr, src: rawptr, length: uintptr) -> int {
+	dst := dstva
+	from := uintptr(src)
+	left := length
+	for left > 0 {
+		va0 := pgrounddown(dst)
+		if va0 >= MAXVA {
+			return -1
+		}
+		pa0 := walkaddr(pagetable, va0)
+		if pa0 == 0 {
+			// Maybe a lazy sbrk page not used yet.
+			pa0 = vmfault(pagetable, psz, va0, false)
+			if pa0 == 0 {
+				return -1
+			}
+		}
+		// Not over the program's read-only code.
+		if walk(pagetable, va0, false)^ & PTE_W == 0 {
+			return -1
+		}
+		n := min(PGSIZE - (dst - va0), left)
+		runtime.mem_copy(rawptr(pa0 + (dst - va0)), rawptr(from), int(n))
+		left -= n
+		from += n
+		dst = va0 + PGSIZE
+	}
+	return 0
+}
+
+// Copies `length` bytes from user address `srcva` in `pagetable` (a
+// process of `psz` bytes) to the kernel's `dst`. 0, or -1 if an address
+// isn't the process's.
+copyin :: proc(pagetable: Pagetable, psz: uintptr, dst: rawptr, srcva: uintptr, length: uintptr) -> int {
+	to := uintptr(dst)
+	src := srcva
+	left := length
+	for left > 0 {
+		va0 := pgrounddown(src)
+		pa0 := walkaddr(pagetable, va0)
+		if pa0 == 0 {
+			pa0 = vmfault(pagetable, psz, va0, true)
+			if pa0 == 0 {
+				return -1
+			}
+		}
+		n := min(PGSIZE - (src - va0), left)
+		runtime.mem_copy(rawptr(to), rawptr(pa0 + (src - va0)), int(n))
+		left -= n
+		to += n
+		src = va0 + PGSIZE
+	}
+	return 0
+}
+
+// A process used an address below its size that has no page: memory sbrk
+// handed out lazily. Maps a zeroed page there and returns its physical
+// address; 0 if `va` is beyond the process, already mapped (a real
+// fault), or memory ran out. (`read` is xv6's, unused.)
+vmfault :: proc(pagetable: Pagetable, psz: uintptr, va: uintptr, read: bool) -> uintptr {
+	if va >= psz {
+		return 0
+	}
+	page := pgrounddown(va)
+	if ismapped(pagetable, page) {
+		return 0
+	}
+	mem := kalloc()
+	if mem == nil {
+		return 0
+	}
+	runtime.memset(mem, 0, PGSIZE)
+	if mappages(pagetable, page, PGSIZE, uintptr(mem), PTE_W | PTE_U | PTE_R) != 0 {
+		kfree(mem)
+		return 0
+	}
+	return uintptr(mem)
+}
+
+// Is `va` mapped in `pagetable`?
+ismapped :: proc(pagetable: Pagetable, va: uintptr) -> bool {
+	pte := walk(pagetable, va, false)
+	return pte != nil && pte^ & PTE_V != 0
 }

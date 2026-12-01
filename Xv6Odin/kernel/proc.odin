@@ -3,9 +3,9 @@ package kernel
 import "base:intrinsics"
 
 // Processes: xv6's kernel/proc.h and proc.c. The process table, the
-// per-CPU state, the scheduler, and sleeping and waking up. Running user
-// programs (the trapframe, the user page table) comes in O6b; fork, exit
-// and wait in O6c.
+// per-CPU state, the scheduler, sleeping and waking up, and a process's
+// user memory (its page table and trapframe). fork, exit and wait come in
+// O6c.
 
 // The registers swtch saves and restores (swtch.S): ra (where to go on),
 // sp, and the callee-saved s0..s11. The caller-saved ones are saved by
@@ -43,6 +43,51 @@ Cpu :: struct {
 
 cpus: [NCPU]Cpu
 
+// Where trampoline.S saves a process's user registers when it traps
+// into the kernel, and what it needs to get there: a page per process,
+// mapped at TRAPFRAME in its user page table (just below the trampoline).
+// The offsets are trampoline.S's.
+Trapframe :: struct {
+	kernel_satp:   u64, //   0 the kernel's page table
+	kernel_sp:     u64, //   8 the top of the process's kernel stack
+	kernel_trap:   u64, //  16 usertrap
+	epc:           u64, //  24 the user pc
+	kernel_hartid: u64, //  32 the kernel's tp
+	ra:            u64, //  40
+	sp:            u64, //  48
+	gp:            u64, //  56
+	tp:            u64, //  64
+	t0:            u64, //  72
+	t1:            u64, //  80
+	t2:            u64, //  88
+	s0:            u64, //  96
+	s1:            u64, // 104
+	a0:            u64, // 112
+	a1:            u64, // 120
+	a2:            u64, // 128
+	a3:            u64, // 136
+	a4:            u64, // 144
+	a5:            u64, // 152
+	a6:            u64, // 160
+	a7:            u64, // 168
+	s2:            u64, // 176
+	s3:            u64, // 184
+	s4:            u64, // 192
+	s5:            u64, // 200
+	s6:            u64, // 208
+	s7:            u64, // 216
+	s8:            u64, // 224
+	s9:            u64, // 232
+	s10:           u64, // 240
+	s11:           u64, // 248
+	t3:            u64, // 256
+	t4:            u64, // 264
+	t5:            u64, // 272
+	t6:            u64, // 280
+}
+#assert(offset_of(Trapframe, a0) == 112)
+#assert(size_of(Trapframe) == 288)
+
 Procstate :: enum {
 	UNUSED,
 	USED,
@@ -69,8 +114,8 @@ Proc :: struct {
 	// Private to the process, so p.lock needn't be held:
 	kstack:    uintptr, // virtual address of its kernel stack
 	sz:        uintptr, // size of its memory (bytes)
-	pagetable: Pagetable, // its user page table (O6b)
-	trapframe: rawptr, // the page trampoline.S saves user registers in (O6b)
+	pagetable: Pagetable, // its user page table
+	trapframe: ^Trapframe, // the page trampoline.S saves user registers in
 	ctx:       Context, // swtch here to run the process
 	name:      [16]u8, // for debugging
 }
@@ -153,14 +198,20 @@ allocproc :: proc() -> ^Proc {
 	p.pid = allocpid()
 	p.state = .USED
 
-	// A trapframe page (O6b fills it in).
-	p.trapframe = kalloc()
+	// A trapframe page.
+	p.trapframe = (^Trapframe)(kalloc())
 	if p.trapframe == nil {
 		freeproc(p)
 		release(&p.lock)
 		return nil
 	}
-	// (O6b: an empty user page table.)
+	// An empty user page table: just the trampoline and the trapframe.
+	p.pagetable = proc_pagetable(p)
+	if p.pagetable == nil {
+		freeproc(p)
+		release(&p.lock)
+		return nil
+	}
 
 	// Its first scheduling swtches to forkret, on its kernel stack.
 	p.ctx = {}
@@ -175,7 +226,9 @@ freeproc :: proc(p: ^Proc) {
 		kfree(p.trapframe)
 	}
 	p.trapframe = nil
-	// (O6b: the user page table and memory.)
+	if p.pagetable != nil {
+		proc_freepagetable(p.pagetable, p.sz)
+	}
 	p.pagetable = nil
 	p.sz = 0
 	p.pid = 0
@@ -187,13 +240,97 @@ freeproc :: proc(p: ^Proc) {
 	p.state = .UNUSED
 }
 
-// The first process. (O6b: with a user program to run.)
+// A user page table for `p`: no user memory yet, but the trampoline
+// (only the kernel uses it, on the way in and out: no PTE_U) and p's
+// trapframe just below it. nil if memory ran out.
+proc_pagetable :: proc(p: ^Proc) -> Pagetable {
+	pagetable := uvmcreate()
+	if pagetable == nil {
+		return nil
+	}
+	if mappages(pagetable, TRAMPOLINE, PGSIZE, uintptr(&trampoline), PTE_R | PTE_X) < 0 {
+		uvmfree(pagetable, 0)
+		return nil
+	}
+	if mappages(pagetable, TRAPFRAME, PGSIZE, uintptr(p.trapframe), PTE_R | PTE_W) < 0 {
+		uvmunmap(pagetable, TRAMPOLINE, 1, false)
+		uvmfree(pagetable, 0)
+		return nil
+	}
+	return pagetable
+}
+
+// Frees a process's page table and its `sz` bytes of memory (not the
+// trampoline, which is the kernel's, or the trapframe, freed by freeproc).
+proc_freepagetable :: proc(pagetable: Pagetable, sz: uintptr) {
+	uvmunmap(pagetable, TRAMPOLINE, 1, false)
+	uvmunmap(pagetable, TRAPFRAME, 1, false)
+	uvmfree(pagetable, sz)
+}
+
+// The first user program (initcode.S), assembled into the kernel.
+foreign {
+	@(link_name = "initcode")
+	initcode: [0]u8
+	@(link_name = "initcode_end")
+	initcode_end: [0]u8
+}
+
+// The first process: initcode in page 0, run from address 0 with its
+// stack at the top of the page. (O7: kexec("/init") instead.)
 userinit :: proc() {
 	p := allocproc()
 	initproc = p
+	code := ([^]u8)(&initcode)[:uintptr(&initcode_end) - uintptr(&initcode)]
+	uvmfirst(p.pagetable, code)
+	p.sz = PGSIZE
+	p.trapframe.epc = 0 // the user pc
+	p.trapframe.sp = PGSIZE // the user stack pointer
 	copy(p.name[:], "initcode")
 	p.state = .RUNNABLE
 	release(&p.lock)
+}
+
+// Grows (or, with a negative n, shrinks) the process's memory by n bytes.
+// 0, or -1 if there isn't the room or the memory.
+growproc :: proc(n: int) -> int {
+	p := myproc()
+	sz := p.sz
+	if n > 0 {
+		if sz + uintptr(n) > TRAPFRAME {
+			return -1
+		}
+		sz = uvmalloc(p.pagetable, sz, sz + uintptr(n), PTE_W)
+		if sz == 0 {
+			return -1
+		}
+	} else if n < 0 {
+		sz = uvmdealloc(p.pagetable, sz, sz - uintptr(-n))
+	}
+	p.sz = sz
+	return 0
+}
+
+// Marks a process to be killed: it exits at its next trap.
+setkilled :: proc(p: ^Proc) {
+	acquire(&p.lock)
+	p.killed = true
+	release(&p.lock)
+}
+
+killed :: proc(p: ^Proc) -> bool {
+	acquire(&p.lock)
+	k := p.killed
+	release(&p.lock)
+	return k
+}
+
+// Exits the current process. (O6c: really, with wait; for now a killed
+// process stops the kernel.)
+kexit :: proc(status: int) -> ! {
+	p := myproc()
+	printk("pid %d %s: exit(%d)\n", p.pid, proc_name(p), status)
+	panic("kexit: not yet (O6c)")
 }
 
 // Each hart's scheduler, after main: picks a RUNNABLE process, swtches to
@@ -273,36 +410,17 @@ forkret :: proc "c" () {
 	context = kernel_context()
 	p := myproc()
 	release(&p.lock) // still held from the scheduler
-	// The scheduler left interrupts off. (O6b: they come back on with the
-	// return to user mode; a system call turns them on, in usertrap.)
-	intr_on()
 
 	if forkret_first {
 		forkret_first = false
 		// (O7: the file system, then kexec("/init").)
 	}
-	// O6a's check, until there is a user program to return to (O6b): the
-	// process sleeps on ticks, as sys_pause does, and says when it wakes.
-	for n in 1 ..= 3 {
-		pause_ticks(1)
-		printk("pid %d: woke up after tick %d\n", p.pid, n)
-	}
-	for {
-		pause_ticks(10)
-	}
-}
-
-// Sleeps for `n` timer ticks (sys_pause's loop, O6b's system call).
-pause_ticks :: proc(n: u32) {
-	acquire(&tickslock)
-	ticks0 := ticks
-	for ticks - ticks0 < n {
-		sleep_prepare(&ticks)
-		release(&tickslock)
-		sleep()
-		acquire(&tickslock)
-	}
-	release(&tickslock)
+	// Into user mode: prepare_return sets the CSRs, and userret (in the
+	// trampoline page) switches to the user page table and srets.
+	prepare_return()
+	satp := make_satp(p.pagetable)
+	to_user := transmute(proc "c" (satp: u64))trampoline_address(&userret)
+	to_user(satp)
 }
 
 // Sleeping is in two steps, so no wakeup can be missed: sleep_prepare

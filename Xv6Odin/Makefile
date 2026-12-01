@@ -2,7 +2,8 @@
 #
 #   make            build build/kernel (an ELF starting at 0x80000000)
 #   make run        run it on rvemu with the console (Ctrl-A x quits)
-#   make check      run it and check it boots
+#   make check      run it and check it boots (with TRACE)
+#   make TRACE=1    print every system call (build/trace/kernel)
 #   make debug      open it in the debugger (rvdbg)
 #   make clean
 #
@@ -34,6 +35,12 @@ EMULATOR := ../emulator/build/rvemu
 DEBUGGER := ../emulator/build/rvdbg
 
 BUILD   := build
+# make TRACE=1: the kernel prints every system call (syscall.odin), built
+# in a folder of its own.
+TRACE   ?= 0
+ifeq ($(TRACE),1)
+BUILD   := build/trace
+endif
 KERNEL  := $(BUILD)/kernel
 SOURCES := $(wildcard kernel/*.odin)
 
@@ -44,6 +51,9 @@ SOURCES := $(wildcard kernel/*.odin)
 ODIN_OPT   ?= -o:minimal
 ODIN_FLAGS := -target:freestanding_riscv64 -build-mode:llvm -no-crt -no-entry-point \
               -default-to-nil-allocator -no-thread-local -debug $(ODIN_OPT) -use-single-module -vet
+ifeq ($(TRACE),1)
+ODIN_FLAGS += -define:TRACE=true
+endif
 LLC_FLAGS  := -mtriple=riscv64 -mattr=+m,+a,+c,+f,+d -target-abi=lp64d \
               -code-model=medium -O2 -function-sections -data-sections -filetype=obj
 
@@ -62,7 +72,7 @@ ASM_OBJECTS := $(patsubst kernel/%.S,$(BUILD)/%.o,$(wildcard kernel/*.S))
 
 $(BUILD)/%.o: kernel/%.S
 	@mkdir -p $(BUILD)
-	$(CROSS)as -march=rv64imafdc_zicsr -mabi=lp64d -g $< -o $@
+	$(CROSS)as -march=rv64imafdc_zicsr_zifencei -mabi=lp64d -g $< -o $@
 
 $(KERNEL): $(ASM_OBJECTS) $(BUILD)/kernel_odin.o kernel/kernel.ld
 	$(CROSS)ld --gc-sections -T kernel/kernel.ld $(ASM_OBJECTS) $(BUILD)/kernel_odin.o -o $@
@@ -78,15 +88,22 @@ $(KERNEL): $(ASM_OBJECTS) $(BUILD)/kernel_odin.o kernel/kernel.ld
 run: $(KERNEL)
 	$(EMULATOR) $(KERNEL) --console
 
-# Boots it, typing "hi" and Enter, until the step's check line; then looks
-# for the lines it must have printed (the console echoes what is typed).
-check: $(KERNEL)
-	@$(EMULATOR) $(KERNEL) --input "$$(printf 'hi\r')" --until "after tick 3" > $(BUILD)/check.log 2>&1; \
-	if grep -q "^xv6odin kernel is booting$$" $(BUILD)/check.log \
-	  && grep -q "^hi$$" $(BUILD)/check.log \
-	  && grep -q "^pid 1: woke up after tick 3$$" $(BUILD)/check.log; then \
-	  echo "PASS xv6odin: booted; typed input echoed; pid 1 slept and woke 3 times"; \
-	else echo "FAIL xv6odin:"; cat $(BUILD)/check.log; exit 1; fi
+# Boots the TRACE kernel, typing "hi" and Enter, until initcode's first
+# pause(10); then looks for the lines it must have printed: the console
+# echoes what is typed, and the trace shows initcode's system calls (the
+# second uptime at least 2 ticks after the first).
+check:
+	@$(MAKE) --no-print-directory TRACE=1 all
+	@$(EMULATOR) build/trace/kernel --input "$$(printf 'hi\r')" --until "pause(10)" > build/check.log 2>&1; \
+	up=$$(sed -n 's/^pid 1 initcode: uptime() -> //p' build/check.log | tr '\n' ' '); \
+	if grep -q "^xv6odin kernel is booting$$" build/check.log \
+	  && grep -q "^hi$$" build/check.log \
+	  && grep -q "^pid 1 initcode: getpid() -> 1$$" build/check.log \
+	  && grep -q "^pid 1 initcode: sbrk(4096, 2) -> 4096$$" build/check.log \
+	  && grep -q "^pid 1 initcode: pause(2) -> 0$$" build/check.log \
+	  && echo $$up | awk '{ exit !($$2 - $$1 >= 2) }'; then \
+	  echo "PASS xv6odin: booted; typed input echoed; initcode's system calls in user mode"; \
+	else echo "FAIL xv6odin:"; cat build/check.log; exit 1; fi
 
 debug: $(KERNEL)
 	$(DEBUGGER) $(KERNEL)

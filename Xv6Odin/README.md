@@ -16,7 +16,8 @@ file is named after the xv6 file it ports (`start.odin` is
 ```
 make            # build/kernel, an ELF starting at 0x80000000
 make run        # on the emulator, the console in this terminal (Ctrl-A x quits)
-make check      # boot it and check it says so
+make check      # boot the TRACE kernel and check what it prints
+make TRACE=1    # a kernel that prints every system call (build/trace/kernel)
 make debug      # open it in the step debugger: the Source tab shows the Odin code
 ```
 
@@ -55,7 +56,8 @@ ODIN_OPT=-o:speed`). Either way Odin writes one IR module
 exported procedure with the C calling convention. `start` sets machine
 mode up and `mret`s into `main` (main.odin), also a C-convention
 procedure. Wherever the kernel is entered from assembly (`main`,
-`kerneltrap` from kernelvec.S), it first makes the Odin context the rest
+`kerneltrap` from kernelvec.S, `usertrap` from trampoline.S, `forkret`
+from swtch.S), it first makes the Odin context the rest
 of the kernel uses: `kernel_context()`, the runtime's defaults with
 panics going to `kernel_panic`.
 
@@ -72,6 +74,21 @@ type, so xv6's %ld / %llx length letters are accepted but not needed.
 Odin already has `panic("message")` (and `assert`), which calls the
 context's `assertion_failure_proc`; main sets that to `kernel_panic`, so
 xv6's `panic("kfree")` reads the same here and prints "panic: kfree".
+
+**The first user program.** Until there is a file system to load
+`/init` from (O7), pid 1 runs `initcode.S`: assembled into the kernel's
+read-only data (between the symbols `initcode` and `initcode_end`), copied
+into page 0 of its memory by `userinit`, and run there in user mode. It
+runs at address 0, not where it was assembled, so it uses only
+pc-relative code. `make TRACE=1` shows its system calls:
+
+```
+pid 1 initcode: getpid() -> 1
+pid 1 initcode: sbrk(4096, 2) -> 4096
+pid 1 initcode: uptime() -> 1
+pid 1 initcode: pause(2) -> 0
+pid 1 initcode: uptime() -> 3
+```
 
 ## Progress
 
@@ -94,8 +111,9 @@ xv6's `panic("kfree")` reads the same here and prints "panic: kfree".
         page), swtch, scheduler / sched / yield, sleep / wakeup, a timer
         interrupt yielding; pid 1 runs only its kernel half and sleeps on
         ticks
-  - [ ] O6b user mode: the trampoline, user page tables, usertrap, system
-        calls, a first user program
+  - [x] O6b user mode: the trampoline, user page tables (uvm*, copyin,
+        copyout, lazy sbrk pages: vmfault), usertrap / prepare_return,
+        system calls (getpid, sbrk, pause, uptime; make TRACE=1), initcode
   - [ ] O6c fork, exit, wait, kill
   - [ ] O6d the console as a file: "hello from user space"
 - [ ] O7 system calls, the file system, the virtio disk

@@ -1,15 +1,30 @@
 package kernel
 
-// Traps: xv6's kernel/trap.c, the kernel's side for now. An interrupt or
-// exception in supervisor mode goes to stvec, kernelvec (kernelvec.S),
-// which saves the registers and calls kerneltrap. Traps from user mode
-// (usertrap, through the trampoline) come with processes (O6).
+// Traps: xv6's kernel/trap.c. An interrupt or exception goes to stvec:
+//   - in supervisor mode, kernelvec (kernelvec.S): it saves the
+//     registers on the kernel stack in use and calls kerneltrap;
+//   - in user mode, uservec (trampoline.S): it saves the user registers
+//     in the process's trapframe, switches to the kernel's stack and page
+//     table and calls usertrap. usertrap returns to userret (just after
+//     it in trampoline.S), which goes back to user mode.
 
 tickslock: Spinlock
 ticks: u32 // timer interrupts since boot, on hart 0: a tenth of a second each
 
 foreign {
 	kernelvec :: proc "c" () --- // kernelvec.S
+	// trampoline.S: where it goes in from user mode, and back out.
+	@(link_name = "uservec")
+	uservec: [0]u8
+	@(link_name = "userret")
+	userret: [0]u8
+}
+
+// Where trampoline.S's code at `label` is in the trampoline page at
+// TRAMPOLINE, which every page table maps (the kernel's code address of
+// `label` isn't mapped in a user page table).
+trampoline_address :: proc "contextless" (label: ^[0]u8) -> uintptr {
+	return TRAMPOLINE + (uintptr(label) - uintptr(&trampoline))
 }
 
 trapinit :: proc "contextless" () {
@@ -19,6 +34,81 @@ trapinit :: proc "contextless" () {
 // This hart takes its traps in the kernel at kernelvec.
 trapinithart :: proc "contextless" () {
 	w_stvec(u64(uintptr(rawptr(kernelvec))))
+}
+
+// An interrupt, exception or system call from user mode, from uservec,
+// on the process's kernel stack. Returns the user page table's satp, which
+// userret switches to. "c": called from assembly, with no Odin context.
+@(export, link_name = "usertrap")
+usertrap :: proc "c" () -> u64 {
+	context = kernel_context()
+	if r_sstatus() & SSTATUS_SPP != 0 {
+		panic("usertrap: not from user mode")
+	}
+	// Traps from here on are in the kernel: kerneltrap's.
+	w_stvec(u64(uintptr(rawptr(kernelvec))))
+
+	p := myproc()
+	p.trapframe.epc = r_sepc() // the user pc
+
+	which_dev := 0
+	scause := r_scause()
+	if scause == 8 {
+		// A system call (ecall from user mode).
+		if killed(p) {
+			kexit(-1)
+		}
+		// sepc is the ecall: go back to the instruction after it.
+		p.trapframe.epc += 4
+		// An interrupt changes sepc, scause and sstatus: on only now that
+		// they have been read.
+		intr_on()
+		syscall()
+	} else {
+		which_dev = devintr()
+		if which_dev == 0 {
+			// A page fault (13 load, 15 store) on memory sbrk handed out
+			// lazily gets its page; anything else kills the process.
+			if !((scause == 13 || scause == 15) && vmfault(p.pagetable, p.sz, uintptr(r_stval()), scause == 13) != 0) {
+				printk("usertrap(): unexpected scause 0x%lx pid=%d\n", scause, p.pid)
+				printk("            sepc=0x%lx stval=0x%lx\n", r_sepc(), r_stval())
+				setkilled(p)
+			}
+		}
+	}
+	if killed(p) {
+		kexit(-1)
+	}
+	// A timer interrupt: give up the hart.
+	if which_dev == 2 {
+		yield()
+	}
+	prepare_return()
+	return make_satp(p.pagetable)
+}
+
+// Sets up the trapframe and the CSRs for going back to user mode.
+prepare_return :: proc() {
+	p := myproc()
+
+	// stvec is about to point to uservec: a trap in the kernel would go
+	// there, a disaster. Interrupts off until the sret.
+	intr_off()
+	w_stvec(u64(trampoline_address(&uservec)))
+
+	// What uservec needs at the next trap from user mode.
+	p.trapframe.kernel_satp = r_satp() // the kernel's page table
+	p.trapframe.kernel_sp = u64(p.kstack + PGSIZE) // the process's kernel stack
+	p.trapframe.kernel_trap = u64(uintptr(rawptr(usertrap)))
+	p.trapframe.kernel_hartid = r_tp() // for cpuid()
+
+	// What sret needs: the previous mode user (SPP 0), interrupts on in
+	// user mode (SPIE), and the user pc.
+	x := r_sstatus()
+	x &= ~SSTATUS_SPP
+	x |= SSTATUS_SPIE
+	w_sstatus(x)
+	w_sepc(p.trapframe.epc)
 }
 
 // Interrupts and exceptions in supervisor mode, from kernelvec, on the

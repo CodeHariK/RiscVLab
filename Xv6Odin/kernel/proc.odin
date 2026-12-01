@@ -4,8 +4,8 @@ import "base:intrinsics"
 
 // Processes: xv6's kernel/proc.h and proc.c. The process table, the
 // per-CPU state, the scheduler, sleeping and waking up, and a process's
-// user memory (its page table and trapframe). fork, exit and wait come in
-// O6c.
+// user memory (its page table and trapframe), and a process's life: fork,
+// exit, wait, kill.
 
 // The registers swtch saves and restores (swtch.S): ra (where to go on),
 // sp, and the callee-saved s0..s11. The caller-saved ones are saved by
@@ -325,12 +325,143 @@ killed :: proc(p: ^Proc) -> bool {
 	return k
 }
 
-// Exits the current process. (O6c: really, with wait; for now a killed
-// process stops the kernel.)
+// A new process, a copy of this one: its memory, its registers, its
+// name. It returns from the fork system call too, with 0. The child's
+// pid, or -1.
+kfork :: proc() -> int {
+	p := myproc()
+	np := allocproc()
+	if np == nil {
+		return -1
+	}
+	// Copy the user memory.
+	if uvmcopy(p.pagetable, np.pagetable, p.sz) < 0 {
+		freeproc(np)
+		release(&np.lock)
+		return -1
+	}
+	np.sz = p.sz
+
+	// The same user registers, but fork returns 0 in the child.
+	np.trapframe^ = p.trapframe^
+	np.trapframe.a0 = 0
+	// (O6d: the open files; O7: the current directory.)
+	np.name = p.name
+	pid := np.pid
+	release(&np.lock)
+
+	acquire(&wait_lock)
+	np.parent = p
+	release(&wait_lock)
+
+	acquire(&np.lock)
+	np.state = .RUNNABLE
+	release(&np.lock)
+	return pid
+}
+
+// Gives p's children to init, which waits for them. wait_lock must be
+// held.
+reparent :: proc(p: ^Proc) {
+	for &pp in procs {
+		if pp.parent == p {
+			pp.parent = initproc
+			wakeup(initproc)
+		}
+	}
+}
+
+// Exits the current process; doesn't return. It stays a ZOMBIE until its
+// parent's wait frees it.
 kexit :: proc(status: int) -> ! {
 	p := myproc()
-	printk("pid %d %s: exit(%d)\n", p.pid, proc_name(p), status)
-	panic("kexit: not yet (O6c)")
+	if p == initproc {
+		panic("init exiting")
+	}
+	when TRACE {
+		printk("pid %d %s: exit(%d)\n", p.pid, proc_name(p), status)
+	}
+	// (O6d: close the open files; O7: let go of the current directory.)
+
+	acquire(&wait_lock)
+	reparent(p)
+	// The parent may be sleeping in wait.
+	wakeup(p.parent)
+
+	acquire(&p.lock)
+	p.xstate = status
+	p.state = .ZOMBIE
+	release(&wait_lock)
+
+	// Into the scheduler, never to come back.
+	sched()
+	panic("zombie exit")
+}
+
+// Waits for a child to exit, frees it, and returns its pid; puts its exit
+// status (a 32-bit int) at user address `addr`, unless that is 0. -1 if
+// there are no children, the process is killed, or `addr` is bad.
+kwait :: proc(addr: uintptr) -> int {
+	p := myproc()
+	acquire(&wait_lock)
+	for {
+		// Look for a child that has exited.
+		havekids := false
+		for &pp in procs {
+			if pp.parent != p {
+				continue
+			}
+			// Make sure the child isn't still in kexit or swtch.
+			acquire(&pp.lock)
+			havekids = true
+			if pp.state == .ZOMBIE {
+				pid := pp.pid
+				xstate := i32(pp.xstate)
+				if addr != 0 && copyout(p.pagetable, p.sz, addr, &xstate, size_of(xstate)) < 0 {
+					release(&pp.lock)
+					release(&wait_lock)
+					return -1
+				}
+				pp.parent = nil
+				freeproc(&pp)
+				release(&pp.lock)
+				release(&wait_lock)
+				return pid
+			}
+			release(&pp.lock)
+		}
+		if !havekids || killed(p) {
+			release(&wait_lock)
+			return -1
+		}
+		// Sleep until a child exits (kexit's wakeup(p.parent)).
+		sleep_prepare(p)
+		release(&wait_lock)
+		sleep()
+		acquire(&wait_lock)
+	}
+}
+
+// Kills the process `pid`: it exits when it next goes back to user mode
+// (usertrap); if it is sleeping, it wakes up to do so. 0, or -1 if there
+// is no such process.
+kkill :: proc(pid: int) -> int {
+	if pid == 0 {
+		return -1
+	}
+	for &p in procs {
+		acquire(&p.lock)
+		if p.pid == pid {
+			p.killed = true
+			if p.state == .SLEEPING {
+				p.state = .RUNNABLE
+			}
+			release(&p.lock)
+			return 0
+		}
+		release(&p.lock)
+	}
+	return -1
 }
 
 // Each hart's scheduler, after main: picks a RUNNABLE process, swtches to

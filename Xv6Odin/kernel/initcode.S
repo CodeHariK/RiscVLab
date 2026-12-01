@@ -9,6 +9,10 @@
         # A system call: the number in a7, arguments in a0, a1, ...; ecall;
         # the result comes back in a0 (kernel/syscall.odin).
 
+        .equ SYS_fork,    1
+        .equ SYS_exit,    2
+        .equ SYS_wait,    3
+        .equ SYS_kill,    6
         .equ SYS_getpid, 11
         .equ SYS_sbrk,   12
         .equ SYS_pause,  13
@@ -20,6 +24,10 @@
         .globl initcode_end
         .p2align 2
 initcode:
+        # Room on the stack (sp starts at the top of the page) for a
+        # child's exit status.
+        addi sp, sp, -16
+
         # getpid(): 1
         li a7, SYS_getpid
         ecall
@@ -47,10 +55,72 @@ initcode:
         li a7, SYS_uptime
         ecall
 
-        # Then sleep, a second at a time, for ever (exit comes in O6c).
+        # fork(): a child that sleeps a tick and exits with status 7.
+        li a7, SYS_fork
+        ecall
+        bnez a0, waitchild1
+        li a0, 1
+        li a7, SYS_pause
+        ecall
+        li a0, 7
+        li a7, SYS_exit
+        ecall
+waitchild1:
+        # wait(&status): the child's pid, and status 7.
+        mv s1, a0
+        mv a0, sp
+        li a7, SYS_wait
+        ecall
+        bne a0, s1, fail
+        lw t0, 0(sp)
+        li t1, 7
+        bne t0, t1, fail
+
+        # fork(): a child that sleeps for ever, until it is killed.
+        li a7, SYS_fork
+        ecall
+        bnez a0, killchild2
+sleeper:
+        li a0, 10
+        li a7, SYS_pause
+        ecall
+        j sleeper
+killchild2:
+        # Let it get to sleep (pause(1)), kill(pid) it: it wakes, and
+        # exits with -1 on its way back to user mode. wait: its pid and -1.
+        mv s1, a0
+        li a0, 1
+        li a7, SYS_pause
+        ecall
+        mv a0, s1
+        li a7, SYS_kill
+        ecall
+        mv a0, sp
+        li a7, SYS_wait
+        ecall
+        bne a0, s1, fail
+        lw t0, 0(sp)
+        li t1, -1
+        bne t0, t1, fail
+
+        # wait(0) with no children left: -1.
+        li a0, 0
+        li a7, SYS_wait
+        ecall
+        li t1, -1
+        bne a0, t1, fail
+
+        # Then sleep, a second at a time, for ever.
 forever:
         li a0, 10
         li a7, SYS_pause
         ecall
         j forever
+
+        # Something came back wrong: init exits, and the kernel panics
+        # ("init exiting").
+fail:
+        li a0, 1
+        li a7, SYS_exit
+        ecall
 initcode_end:

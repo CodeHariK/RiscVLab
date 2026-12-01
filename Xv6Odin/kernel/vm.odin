@@ -5,8 +5,8 @@ import "base:runtime"
 // Virtual memory: xv6's kernel/vm.c. The kernel's own page table
 // (kvmmake), which maps the devices and RAM at the addresses they have,
 // and turning paging on (kvminithart); a process's page table (uvm...),
-// and copying between it and the kernel (copyin, copyout). uvmcopy (fork)
-// comes in O6c, copyinstr with exec and open.
+// and copying between it and the kernel (copyin, copyout). copyinstr
+// comes with exec and open.
 
 kernel_pagetable: Pagetable
 
@@ -229,6 +229,33 @@ uvmfree :: proc(pagetable: Pagetable, sz: uintptr) {
 		uvmunmap(pagetable, 0, pgroundup(sz) / PGSIZE, true)
 	}
 	freewalk(pagetable)
+}
+
+// Copies a parent's `sz` bytes of memory into a child's page table: new
+// pages, same contents and permissions (pages sbrk handed out lazily and
+// never used are skipped). 0, or -1 if memory ran out (with the copied
+// pages freed).
+uvmcopy :: proc(old: Pagetable, new: Pagetable, sz: uintptr) -> int {
+	for i: uintptr = 0; i < sz; i += PGSIZE {
+		pte := walk(old, i, false)
+		if pte == nil || pte^ & PTE_V == 0 {
+			continue
+		}
+		pa := pte2pa(pte^)
+		flags := pte_flags(pte^)
+		mem := kalloc()
+		if mem == nil {
+			uvmunmap(new, 0, i / PGSIZE, true)
+			return -1
+		}
+		runtime.mem_copy(mem, rawptr(pa), PGSIZE)
+		if mappages(new, i, PGSIZE, uintptr(mem), flags) != 0 {
+			kfree(mem)
+			uvmunmap(new, 0, i / PGSIZE, true)
+			return -1
+		}
+	}
+	return 0
 }
 
 // Loads the first user program into page 0 of `pagetable`, readable,

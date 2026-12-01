@@ -80,7 +80,9 @@ xv6's `panic("kfree")` reads the same here and prints "panic: kfree".
 read-only data (between the symbols `initcode` and `initcode_end`), copied
 into page 0 of its memory by `userinit`, and run there in user mode. It
 runs at address 0, not where it was assembled, so it uses only
-pc-relative code. `make TRACE=1` shows its system calls:
+pc-relative code. It checks the results it gets (a wrong one makes
+init exit, and the kernel panics), and `make TRACE=1` shows its system
+calls:
 
 ```
 pid 1 initcode: getpid() -> 1
@@ -88,7 +90,21 @@ pid 1 initcode: sbrk(4096, 2) -> 4096
 pid 1 initcode: uptime() -> 1
 pid 1 initcode: pause(2) -> 0
 pid 1 initcode: uptime() -> 3
+pid 1 initcode: fork() -> 2
+pid 2 initcode: pause(1) -> 0
+pid 2 initcode: exit(7)
+pid 1 initcode: wait(4080) -> 2
+pid 1 initcode: fork() -> 3
+pid 1 initcode: pause(1) -> 0
+pid 1 initcode: kill(3) -> 0
+pid 3 initcode: pause(10) -> -1
+pid 3 initcode: exit(-1)
+pid 1 initcode: wait(4080) -> 3
+pid 1 initcode: wait(0) -> -1
 ```
+
+(A child's fork returns 0 through forkret, not syscall, so the trace
+doesn't show it.)
 
 ## Progress
 
@@ -114,7 +130,7 @@ pid 1 initcode: uptime() -> 3
   - [x] O6b user mode: the trampoline, user page tables (uvm*, copyin,
         copyout, lazy sbrk pages: vmfault), usertrap / prepare_return,
         system calls (getpid, sbrk, pause, uptime; make TRACE=1), initcode
-  - [ ] O6c fork, exit, wait, kill
+  - [x] O6c fork (uvmcopy), exit (reparent, ZOMBIE), wait, kill
   - [ ] O6d the console as a file: "hello from user space"
 - [ ] O7 system calls, the file system, the virtio disk
 - [ ] O8 stock xv6's user programs (init, sh, ls, ...), then usertests

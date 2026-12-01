@@ -7,11 +7,16 @@ package kernel
 //
 // Built with TRACE (make TRACE=1), every call is printed:
 //   pid 1 initcode: sbrk(4096, 2) -> 4096
+//   pid 2 initcode: exit(7)
 
 TRACE :: #config(TRACE, false)
 
 // The numbers user programs use (xv6's syscall.h; the rest come with
 // their calls).
+SYS_fork :: 1
+SYS_exit :: 2
+SYS_wait :: 3
+SYS_kill :: 6
 SYS_getpid :: 11
 SYS_sbrk :: 12
 SYS_pause :: 13
@@ -24,6 +29,10 @@ Syscall :: struct {
 }
 
 syscalls := [?]Syscall {
+	SYS_fork   = {"fork", 0, sys_fork},
+	SYS_exit   = {"exit", 1, sys_exit}, // doesn't return: kexit traces it
+	SYS_wait   = {"wait", 1, sys_wait},
+	SYS_kill   = {"kill", 1, sys_kill},
 	SYS_getpid = {"getpid", 0, sys_getpid},
 	SYS_sbrk   = {"sbrk", 2, sys_sbrk},
 	SYS_pause  = {"pause", 1, sys_pause},

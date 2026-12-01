@@ -88,21 +88,28 @@ $(KERNEL): $(ASM_OBJECTS) $(BUILD)/kernel_odin.o kernel/kernel.ld
 run: $(KERNEL)
 	$(EMULATOR) $(KERNEL) --console
 
-# Boots the TRACE kernel, typing "hi" and Enter, until initcode's first
-# pause(10); then looks for the lines it must have printed: the console
-# echoes what is typed, and the trace shows initcode's system calls (the
-# second uptime at least 2 ticks after the first).
+# Boots the TRACE kernel, typing "hi" and Enter, until initcode's last
+# check (or a panic); then looks for the lines it must have printed: the
+# console echoes what is typed, and the trace shows initcode's system
+# calls (the second uptime at least 2 ticks after the first). initcode
+# checks the exit statuses itself: if one is wrong, init exits and the
+# kernel panics.
+CHECK_LINES := "getpid() -> 1" "sbrk(4096, 2) -> 4096" "pause(2) -> 0" \
+               "fork() -> 2" "exit(7)" "wait(4080) -> 2" \
+               "kill(3) -> 0" "exit(-1)" "wait(4080) -> 3" "wait(0) -> -1"
 check:
 	@$(MAKE) --no-print-directory TRACE=1 all
-	@$(EMULATOR) build/trace/kernel --input "$$(printf 'hi\r')" --until "pause(10)" > build/check.log 2>&1; \
+	@$(EMULATOR) build/trace/kernel --input "$$(printf 'hi\r')" --until "wait(0) -> -1" --until "panic" > build/check.log 2>&1; \
+	ok=1; \
+	grep -q "^xv6odin kernel is booting$$" build/check.log || ok=0; \
+	grep -q "^hi$$" build/check.log || ok=0; \
+	for line in $(CHECK_LINES); do \
+	  grep -q "^pid [0-9]* initcode: $$line$$" build/check.log || { echo "missing: $$line"; ok=0; }; \
+	done; \
 	up=$$(sed -n 's/^pid 1 initcode: uptime() -> //p' build/check.log | tr '\n' ' '); \
-	if grep -q "^xv6odin kernel is booting$$" build/check.log \
-	  && grep -q "^hi$$" build/check.log \
-	  && grep -q "^pid 1 initcode: getpid() -> 1$$" build/check.log \
-	  && grep -q "^pid 1 initcode: sbrk(4096, 2) -> 4096$$" build/check.log \
-	  && grep -q "^pid 1 initcode: pause(2) -> 0$$" build/check.log \
-	  && echo $$up | awk '{ exit !($$2 - $$1 >= 2) }'; then \
-	  echo "PASS xv6odin: booted; typed input echoed; initcode's system calls in user mode"; \
+	echo $$up | awk '{ exit !($$2 - $$1 >= 2) }' || ok=0; \
+	if [ $$ok = 1 ]; then \
+	  echo "PASS xv6odin: booted; typed input echoed; initcode's system calls: fork, exit, wait, kill"; \
 	else echo "FAIL xv6odin:"; cat build/check.log; exit 1; fi
 
 debug: $(KERNEL)

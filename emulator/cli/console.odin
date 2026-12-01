@@ -13,11 +13,14 @@ CONSOLE_FLUSH_STEPS :: u64(100_000)
 // Runs like rv.machine_run (0 = no step limit), writing the UART's new
 // output to stdout every CONSOLE_FLUSH_STEPS steps (every step with a
 // trace) and at the end. With `trace`, prints a line per step
-// (print_trace_line).
-run_with_console :: proc(machine: ^rv.Machine, uart: ^devices.Uart, max_steps: u64, trace: bool) -> rv.Run_Result {
+// (print_trace_line). With a live console (--console, live_console.odin),
+// between chunks it types what came on stdin and waits out the time the
+// program skipped with wfi; quit = true after Ctrl-A x.
+run_with_console :: proc(machine: ^rv.Machine, uart: ^devices.Uart, max_steps: u64, trace: bool, live: ^Live_Console = nil) -> (run: rv.Run_Result, quit: bool) {
 	written := 0
 	total: u64 = 0
 	for {
+		clock_before := rv.step_clock(&machine.cpu)
 		// With a trace, after every step, so the program's output shows up
 		// next to the trace line of the store that sent it.
 		chunk := CONSOLE_FLUSH_STEPS if !trace else 1
@@ -41,7 +44,17 @@ run_with_console :: proc(machine: ^rv.Machine, uart: ^devices.Uart, max_steps: u
 		written = write_console(uart, written)
 		if result.reason != .Step_Limit || (max_steps != 0 && total >= max_steps) {
 			result.steps = total
-			return result
+			return result, false
+		}
+		if live != nil {
+			// The clock moves a tick per step; anything more was skipped by
+			// wfi (rv64i_system.odin), which the console waits out.
+			moved := rv.step_clock(&machine.cpu) - clock_before
+			idle := moved - result.steps if moved > result.steps else 0
+			if live_console_poll(live, machine, uart, idle) {
+				result.steps = total
+				return result, true
+			}
 		}
 	}
 }

@@ -5,7 +5,8 @@
 # 1024 bytes). Nothing in xv6 is changed. Its Makefile finds the
 # riscv64-elf- toolchain itself; mkfs is built with the host's cc.
 #
-#   build.sh             then: rvemu src/kernel/kernel --disk src/fs.img
+#   build.sh             then: rvemu src/kernel/kernel --disk src/fs.img --console
+#                        (xv6's shell in your terminal; Ctrl-A x quits)
 #
 # xv6 is built for one hart here only in the sense that the emulator has
 # one: NCPU (kernel/param.h) stays 8, and the other seven never start.

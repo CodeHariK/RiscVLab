@@ -19,17 +19,21 @@ Options :: struct {
 	mode:         Mode,
 	trace:        bool,
 	max_steps:    u64,
-	// Bytes waiting in the UART when the program starts, as if typed
-	// (--input; lessons' "# Input:" line).
+	// Bytes typed into the UART, arriving once the program listens
+	// (--input; lessons' "# Input:" line; devices/uart.odin).
 	input:        string,
 	// A disk image for the virtio disk (--disk); "" for none. The program
 	// works on a copy: the file is never changed.
 	disk_path:    string,
+	// Type stdin into the UART while running (--console,
+	// live_console.odin). No step limit then, unless --max-steps is given.
+	console:      bool,
 }
 
-// Parses: rvemu <program> [--trace] [--disasm] [--check-undo] [--max-steps N] [--input TEXT] [--disk IMAGE]
+// Parses: rvemu <program> [--trace] [--disasm] [--check-undo] [--max-steps N] [--input TEXT] [--disk IMAGE] [--console]
 parse_options :: proc(args: []string) -> (options: Options, ok: bool) {
 	options.max_steps = MAX_STEPS_DEFAULT
+	max_steps_given := false
 
 	for i := 1; i < len(args); i += 1 {
 		argument := args[i]
@@ -40,6 +44,8 @@ parse_options :: proc(args: []string) -> (options: Options, ok: bool) {
 			options.mode = .Disassemble
 		case "--check-undo":
 			options.mode = .Check_Undo
+		case "--console":
+			options.console = true
 		case "--disk":
 			i += 1
 			if i >= len(args) {
@@ -66,6 +72,7 @@ parse_options :: proc(args: []string) -> (options: Options, ok: bool) {
 				return options, false
 			}
 			options.max_steps = value
+			max_steps_given = true
 		case:
 			if options.program_path != "" {
 				fmt.eprintfln("error: unexpected argument %s", argument)
@@ -78,6 +85,9 @@ parse_options :: proc(args: []string) -> (options: Options, ok: bool) {
 	if options.program_path == "" {
 		return options, false
 	}
+	if options.console && !max_steps_given {
+		options.max_steps = 0 // a console runs until you quit
+	}
 	return options, true
 }
 
@@ -88,8 +98,9 @@ print_usage :: proc() {
 	fmt.eprintln("  --disasm         print the program's disassembly instead of running it")
 	fmt.eprintln("  --check-undo     run, then undo every step and check the state matches the start")
 	fmt.eprintln("  --max-steps N    stop after N instructions (0 = no limit)")
-	fmt.eprintln("  --input TEXT     bytes waiting in the UART at the start, as if typed")
+	fmt.eprintln("  --input TEXT     bytes typed into the UART, arriving once the program listens")
 	fmt.eprintln("  --disk IMAGE     a disk image for the virtio disk (a copy: the file isn't changed)")
+	fmt.eprintln("  --console        type stdin into the UART while running; Ctrl-A x quits (no step limit unless --max-steps)")
 }
 
 // False (with a message) if the options need something this build left

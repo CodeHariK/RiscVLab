@@ -6,6 +6,7 @@
 #   init: starting sh              init ran from the disk, and started the shell
 #   README ... usertests           ls listed the file system
 #   $ hello from rvemu             echo ran, and the shell prompted again
+#   $ typed live                   the same through --console, from a pipe
 #
 #   run.sh <rvemu>
 #
@@ -41,6 +42,11 @@ check '^init: starting sh$' "init started the shell"
 check '^README ' "ls listed README"
 check '^usertests ' "ls listed usertests"
 check '^\$ hello from rvemu$' "echo ran and the shell prompted again"
+
+# The live console (--console), fed from a pipe: the bytes are typed in
+# as they come, and with no keyboard nothing is waited out in real time.
+output=$(printf 'echo typed live\n' | "$emulator" src/kernel/kernel --disk src/fs.img --console --max-steps 600000000 2>&1)
+check '^\$ typed live$' "a command typed through --console ran"
 if [ $status -ne 0 ]; then
     echo "--- the output was:"
     printf '%s\n' "$output"

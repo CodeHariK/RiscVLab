@@ -1,5 +1,6 @@
 package rvemu
 
+import "core:fmt"
 import "core:os"
 import rv "../core"
 import devices "../devices"
@@ -64,7 +65,17 @@ run :: proc() -> int {
 
 	switch options.mode {
 	case .Run:
-		result := run_with_console(&machine, uart, options.max_steps, options.trace)
+		if options.console {
+			console := live_console_start()
+			result, quit := run_with_console(&machine, uart, options.max_steps, options.trace, &console)
+			live_console_stop(&console)
+			if quit {
+				fmt.eprintfln("\nrvemu: quit (Ctrl-A x) after %d steps", result.steps)
+				return 0
+			}
+			return report_result(&machine, result)
+		}
+		result, _ := run_with_console(&machine, uart, options.max_steps, options.trace)
 		return report_result(&machine, result)
 	case .Check_Undo:
 		return check_undo(&machine, options.max_steps)

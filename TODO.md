@@ -39,8 +39,8 @@ and, where it teaches something new, a lesson.
 - [x] rv64mi / rv64si tests (UXL / SXL, TSR, satp in Bare mode, the PMP
       CSRs without checks; breakpoint skipped: debug triggers; dirty and
       icache-alias run with paging)
-- [ ] Time: wfi jumps the clock to the next alarm (done); a host clock for
-      running xv6's shell from rvemu
+- [x] Time: wfi jumps the clock to the next alarm; rvemu --console waits
+      out the skipped time in real time (no host clock needed)
 - [ ] UART output is kept whole (undo puts back its length); a long xv6
       session will want the oldest output dropped (rvemu has printed it)
 - [x] Sv39 paging: the walk for every fetch, load, store and atomic below
@@ -62,7 +62,8 @@ and, where it teaches something new, a lesson.
       under 600M steps; speed with paging on (a TLB, wfi jumping to the
       next alarm, a table of compressed expansions); typed input arrives
       once the driver listens; make xv6 runs ls and echo in its shell
-      and checks the output (done). Next: a live console, xv6 in the
+      and checks the output; rvemu --console, xv6's shell in a terminal,
+      idle time waited out in real time (done). Next: xv6 in the
       debugger
 - [ ] More harts (xv6's default)
 

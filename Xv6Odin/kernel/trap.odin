@@ -42,7 +42,10 @@ kerneltrap :: proc "c" () {
 		printk("scause=0x%lx sepc=0x%lx stval=0x%lx\n", scause, r_sepc(), r_stval())
 		panic("kerneltrap")
 	}
-	// (O6: a timer interrupt in a process gives up the hart: yield.)
+	// A timer interrupt in a process: give up the hart, so others run.
+	if which_dev == 2 && myproc() != nil {
+		yield()
+	}
 
 	// What a handler did may have changed sepc and sstatus (another
 	// trap): put them back for kernelvec's sret.

@@ -28,3 +28,10 @@ PHYSTOP :: KERNBASE + 128 * 1024 * 1024 // the RAM the kernel uses: 128 MiB
 // then each process's trapframe and kernel stack below it.
 TRAMPOLINE :: MAXVA - PGSIZE
 TRAPFRAME :: TRAMPOLINE - PGSIZE
+
+// Process `p`'s kernel stack, high in the kernel's address space, each
+// with an unmapped guard page below it: a stack that overflows faults
+// instead of running into the next one.
+kstack :: #force_inline proc "contextless" (p: int) -> uintptr {
+	return TRAMPOLINE - uintptr(p + 1) * 2 * PGSIZE
+}

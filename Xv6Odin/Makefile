@@ -81,11 +81,11 @@ run: $(KERNEL)
 # Boots it, typing "hi" and Enter, until the step's check line; then looks
 # for the lines it must have printed (the console echoes what is typed).
 check: $(KERNEL)
-	@$(EMULATOR) $(KERNEL) --input "$$(printf 'hi\r')" --until "5 timer interrupts" > $(BUILD)/check.log 2>&1; \
+	@$(EMULATOR) $(KERNEL) --input "$$(printf 'hi\r')" --until "after tick 3" > $(BUILD)/check.log 2>&1; \
 	if grep -q "^xv6odin kernel is booting$$" $(BUILD)/check.log \
 	  && grep -q "^hi$$" $(BUILD)/check.log \
-	  && grep -q "^hart 0: 5 timer interrupts$$" $(BUILD)/check.log; then \
-	  echo "PASS xv6odin: booted; typed input echoed; 5 timer interrupts"; \
+	  && grep -q "^pid 1: woke up after tick 3$$" $(BUILD)/check.log; then \
+	  echo "PASS xv6odin: booted; typed input echoed; pid 1 slept and woke 3 times"; \
 	else echo "FAIL xv6odin:"; cat $(BUILD)/check.log; exit 1; fi
 
 debug: $(KERNEL)

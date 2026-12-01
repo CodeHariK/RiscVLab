@@ -4,3 +4,4 @@ package kernel
 // them.
 
 NCPU :: 8 // most harts the kernel can run on (entry.S has a stack for each)
+NPROC :: 64 // most processes

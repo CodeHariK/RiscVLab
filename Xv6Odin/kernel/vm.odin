@@ -29,7 +29,9 @@ kvmmake :: proc() -> Pagetable {
 	kvmmap(kpgtbl, KERNBASE, KERNBASE, text_end - KERNBASE, PTE_R | PTE_X)
 	// Its data, and the rest of RAM.
 	kvmmap(kpgtbl, text_end, text_end, PHYSTOP - text_end, PTE_R | PTE_W)
-	// (O6: the trampoline at the top, and a kernel stack per process.)
+	// (O6b: the trampoline at the top.)
+	// A kernel stack for each process.
+	proc_mapstacks(kpgtbl)
 	return kpgtbl
 }
 

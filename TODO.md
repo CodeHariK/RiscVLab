@@ -89,7 +89,7 @@ and, where it teaches something new, a lesson.
       emulator, which passes usertests, is the reference)
 - [ ] Port xv6 piece by piece (Xv6Odin): O2 start (machine mode, into
       supervisor mode; done), O3 console and printk (done), O4 kalloc and paging (done),
-      O5 traps, timer, PLIC (done), O6 processes and user mode, O7 system calls,
+      O5 traps, timer, PLIC (done), O6 processes and user mode (O6a scheduler done), O7 system calls,
       file system, virtio disk, O8 stock xv6's user programs, then
       usertests
 

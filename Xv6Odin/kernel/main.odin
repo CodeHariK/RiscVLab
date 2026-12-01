@@ -1,10 +1,11 @@
 package kernel
 
+import "base:intrinsics"
 import "base:runtime"
 
 // start (start.odin) jumps here in supervisor mode, on every hart:
-// xv6's kernel/main.c. Hart 0 sets the kernel up; the others wait for it
-// (later). The setup grows piece by piece.
+// xv6's kernel/main.c. Hart 0 sets the kernel up; the others wait for
+// it, set up their own part, and all of them run the scheduler.
 //
 // "c": reached by mret, not called from Odin, so there is no Odin
 // context yet: it is made here (kernel_context).
@@ -19,28 +20,29 @@ main :: proc "c" () {
 		kinit() // physical page allocator
 		kvminit() // create the kernel page table
 		kvminithart() // turn on paging
+		procinit() // process table
 		trapinit() // trap vectors
 		trapinithart() // install kernel trap vector
 		plicinit() // set up interrupt controller
 		plicinithart() // ask PLIC for device interrupts
-	}
-	// O5's check, until there is a scheduler: interrupts on, waiting for
-	// them (wfi), until 5 timer ticks have come; typed keys are echoed by
-	// consoleintr meanwhile.
-	intr_on()
-	said := false
-	for {
-		wfi()
-		if cpuid() == 0 && !said && ticks >= 5 {
-			printk("hart 0: 5 timer interrupts\n")
-			said = true
+		userinit() // first user process
+		intrinsics.atomic_thread_fence(.Seq_Cst)
+		intrinsics.volatile_store(&started, true)
+	} else {
+		for !started_get() {
 		}
+		intrinsics.atomic_thread_fence(.Seq_Cst)
+		printk("hart %d starting\n", cpuid())
+		kvminithart() // turn on paging
+		trapinithart() // install kernel trap vector
+		plicinithart() // ask PLIC for device interrupts
 	}
+	scheduler()
 }
 
 // The Odin context the kernel's code runs with: the runtime's defaults (a
 // nil allocator), with panics going to kernel_panic (printk.odin). Made
-// wherever the kernel is entered from assembly: main, kerneltrap.
+// wherever the kernel is entered from assembly: main, kerneltrap, forkret.
 kernel_context :: proc "contextless" () -> runtime.Context {
 	c := runtime.default_context()
 	c.assertion_failure_proc = kernel_panic

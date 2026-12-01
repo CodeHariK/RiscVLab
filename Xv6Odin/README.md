@@ -90,5 +90,13 @@ xv6's `panic("kfree")` reads the same here and prints "panic: kfree".
       and the console's input (consoleintr: line editing, echo); wakeup
       and procdump are empty until there are processes
 - [ ] O6 processes, the scheduler, user mode
+  - [x] O6a the process table, a kernel stack per process (with a guard
+        page), swtch, scheduler / sched / yield, sleep / wakeup, a timer
+        interrupt yielding; pid 1 runs only its kernel half and sleeps on
+        ticks
+  - [ ] O6b user mode: the trampoline, user page tables, usertrap, system
+        calls, a first user program
+  - [ ] O6c fork, exit, wait, kill
+  - [ ] O6d the console as a file: "hello from user space"
 - [ ] O7 system calls, the file system, the virtio disk
 - [ ] O8 stock xv6's user programs (init, sh, ls, ...), then usertests

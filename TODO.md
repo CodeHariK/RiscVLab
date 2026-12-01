@@ -68,12 +68,30 @@ and, where it teaches something new, a lesson.
       Run to a breakpoint (--run-to), xv6's C source in the Source and
       Steps tabs, typing into the Console; usertests passes, quick (69
       tests) and full (75), make usertests, rvemu --until (done)
-- [ ] More harts (xv6's default)
+- [ ] More harts (xv6's default: CPUS=3), later. The plan:
+      H1 harts[] in the machine (own registers, CSRs, TLB, mhartid), one
+         instruction per hart per round, one machine clock;
+         machine.cpu -> machine.harts[0]
+      H2 the CLINT per hart (msip[n], mtimecmp[n]); interrupt lines per hart
+      H3 PLIC contexts per hart (2n machine, 2n + 1 supervisor)
+      H4 LR / SC across harts: another hart's store breaks a reservation
+      H5 wfi: a hart sleeps until an interrupt is pending for it; the clock
+         jumps only when all sleep; undo records which hart ran
+      H6 rvemu --harts N; xv6 built with CPUS=3; make xv6 / usertests on 3
+      H7 the debugger: choose the hart shown; Steps say which hart ran
+      H8 lesson 32: two harts, a spinlock with amoswap; a harts docs entry
 
 ## xv6 in Odin
 
-- [ ] Odin freestanding "hello" on QEMU, then on this emulator
-- [ ] Port xv6 piece by piece (Xv6Odin)
+- [x] Odin freestanding kernel on this emulator (O1): Xv6Odin/Makefile,
+      Odin -> LLVM IR -> llc (medany) -> ld; no floating point; boots,
+      make check; the Source view shows the Odin code (no QEMU: the
+      emulator, which passes usertests, is the reference)
+- [ ] Port xv6 piece by piece (Xv6Odin): O2 start (machine mode, into
+      supervisor mode), O3 console and printf, O4 kalloc and paging,
+      O5 traps, timer, PLIC, O6 processes and user mode, O7 system calls,
+      file system, virtio disk, O8 stock xv6's user programs, then
+      usertests
 
 ## Graphics and games
 

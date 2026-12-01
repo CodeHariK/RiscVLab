@@ -1,0 +1,83 @@
+# Builds the Odin xv6 kernel and runs it on the emulator.
+#
+#   make            build build/kernel (an ELF starting at 0x80000000)
+#   make run        run it on rvemu with the console (Ctrl-A x quits)
+#   make check      run it and check it boots
+#   make debug      open it in the debugger (rvdbg)
+#   make clean
+#
+# How the kernel is built (Odin has a freestanding RISC-V target, but two
+# things need help):
+#   1. odin build -build-mode:llvm: the kernel as LLVM IR, not machine
+#      code. Odin always compiles RISC-V code for the "medlow" code model,
+#      whose addresses must be within 2 GiB of 0; the kernel lives at
+#      0x80000000. So:
+#   2. llc (LLVM's compiler, the version Odin uses) turns the IR into an
+#      object file with -code-model=medium ("medany": every address
+#      pc-relative), for rv64gc with the double-float ABI, as xv6's C is
+#      built, each function in its own section.
+#   3. ld links it with entry.S, kernel.ld laying it out, and drops the
+#      sections nothing uses (--gc-sections: Odin's runtime has helpers
+#      with floating-point code the kernel never calls).
+#   4. The emulator has no F or D, so the kernel must hold no
+#      floating-point instructions: the build checks (no floats in kernel
+#      code, as in xv6).
+#   5. kernel.lines (which line of which .odin file each instruction came
+#      from, out of the debug info) for the debugger's Source view.
+
+ODIN    ?= odin
+CROSS   ?= riscv64-elf-
+# llc must be the LLVM Odin itself is built with (Homebrew: llvm@22).
+LLVM_BIN ?= $(shell brew --prefix llvm@22 2>/dev/null)/bin
+LLC     := $(LLVM_BIN)/llc
+EMULATOR := ../emulator/build/rvemu
+DEBUGGER := ../emulator/build/rvdbg
+
+BUILD   := build
+KERNEL  := $(BUILD)/kernel
+SOURCES := $(wildcard kernel/*.odin)
+
+ODIN_FLAGS := -target:freestanding_riscv64 -build-mode:llvm -no-crt -no-entry-point \
+              -default-to-nil-allocator -no-thread-local -debug -o:speed -vet
+LLC_FLAGS  := -mtriple=riscv64 -mattr=+m,+a,+c,+f,+d -target-abi=lp64d \
+              -code-model=medium -O2 -function-sections -data-sections -filetype=obj
+
+.PHONY: all run check debug clean
+
+all: $(KERNEL)
+
+# Odin writes the IR into the folder given as -out, as ".ll".
+$(BUILD)/kernel_odin.o: $(SOURCES)
+	@mkdir -p $(BUILD)/ir
+	$(ODIN) build kernel $(ODIN_FLAGS) -out:$(abspath $(BUILD)/ir)
+	$(LLC) $(LLC_FLAGS) $(BUILD)/ir/.ll -o $@
+
+$(BUILD)/entry.o: kernel/entry.S
+	@mkdir -p $(BUILD)
+	$(CROSS)as -march=rv64imafdc_zicsr -mabi=lp64d -g $< -o $@
+
+$(KERNEL): $(BUILD)/entry.o $(BUILD)/kernel_odin.o kernel/kernel.ld
+	$(CROSS)ld --gc-sections -T kernel/kernel.ld $(BUILD)/entry.o $(BUILD)/kernel_odin.o -o $@
+	@floats=$$($(CROSS)objdump -d $@ | awk -F'\t' '$$3 ~ /^(c\.)?f/ && $$3 !~ /^fence/' | wc -l); \
+	if [ $$floats -ne 0 ]; then \
+	  echo "error: $@ has $$floats floating-point instructions (the emulator has no F or D):"; \
+	  $(CROSS)objdump -d $@ | awk -F'\t' '$$3 ~ /^(c\.)?f/ && $$3 !~ /^fence/' | head; \
+	  rm -f $@; exit 1; \
+	fi
+	@sh ../tests/elf_lines.sh $@ $(CURDIR) > $(KERNEL).lines
+	$(CROSS)objdump -d $@ > $(KERNEL).dis
+
+run: $(KERNEL)
+	$(EMULATOR) $(KERNEL) --console
+
+check: $(KERNEL)
+	@$(EMULATOR) $(KERNEL) --until "xv6odin kernel is booting" > $(BUILD)/check.log 2>&1 \
+	  && grep -q "xv6odin kernel is booting" $(BUILD)/check.log \
+	  && echo "PASS xv6odin: the kernel booted" \
+	  || (echo "FAIL xv6odin:"; cat $(BUILD)/check.log; exit 1)
+
+debug: $(KERNEL)
+	$(DEBUGGER) $(KERNEL)
+
+clean:
+	rm -rf $(BUILD)

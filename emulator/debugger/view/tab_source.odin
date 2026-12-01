@@ -138,8 +138,9 @@ no_wrap :: proc(config: clay.TextElementConfig) -> clay.TextElementConfig {
 }
 
 // Splits a line at its comment: an assembly line at "#" ("addi t0, zero,
-// 5   ", "# t0 = 5"), a C line at "//" (C's "#" starts #include and
-// #define). A C comment between /* and */ stays code-coloured.
+// 5   ", "# t0 = 5"), a C or Odin line at "//" (C's "#" starts #include
+// and #define, Odin's #force_inline). A comment between /* and */ stays
+// code-coloured.
 @(private)
 split_comment :: proc(line: string, c_style := false) -> (code: string, comment: string) {
 	if c_style {

@@ -21,9 +21,9 @@ A learning project: a RISC-V emulator and an xv6 port, both written in [Odin](ht
 1. **Emulator core:** a simple step-by-step interpreter. *Done: RV64IMA, Zicsr, Zifencei, machine-mode traps and interrupts, ELF loading, undo (step back), the UART and the CLINT timer, a step debugger with 21 lessons and reference docs.*
 2. **Conformance:** pass `riscv-tests` (unprivileged + privileged). *rv64ui, rv64um, rv64ua, rv64uc, rv64mi, rv64si: 197 pass, physical (-p) and under paging (-v); only rv64mi-p-breakpoint (debug triggers) is skipped.*
 3. **Boot stock xv6-riscv (C)** on RiscVOdin, reaching a shell prompt. *Done: unmodified xv6 (tests/xv6/fetch.sh, build.sh) boots to its shell and runs commands; `make xv6` boots it, runs `ls` and `echo`, and checks the output (about 10 seconds). To use its shell: `emulator/build/rvemu tests/xv6/src/kernel/kernel --disk tests/xv6/src/fs.img --console` (Ctrl-A x quits). xv6's own test suite passes: `make usertests` (the quick set, 69 tests, about 5 minutes; `FULL=1`, all 75, about 14). The debugger opens it too, runs to a breakpoint, and shows its C source (see emulator/README.md).*
-4. **Odin freestanding test:** "hello" over the UART on QEMU `virt`.
+4. **Odin freestanding test:** *Done: an Odin kernel built freestanding (Odin -> LLVM IR -> llc with the medany code model -> ld) boots on the emulator and prints over the UART; see [Xv6Odin/README.md](Xv6Odin/README.md).*
 5. **Port xv6 to Odin, one subsystem at a time:** console/UART -> traps -> allocator -> virtual memory -> processes/scheduler -> syscalls -> file system -> virtio disk.
-   Each step runs on both QEMU and RiscVOdin. Works on QEMU but not RiscVOdin = emulator bug; fails on both = kernel bug.
+   Each step runs on the emulator, with stock xv6 (which passes its usertests there) as the reference for what the piece should do.
 
 ## References
 

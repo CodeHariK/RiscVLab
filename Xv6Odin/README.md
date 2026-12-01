@@ -1,5 +1,58 @@
 # Xv6Odin
 
-Port of [xv6-riscv](https://github.com/mit-pdos/xv6-riscv) to Odin, built freestanding for riscv64.
+A port of [xv6-riscv](https://github.com/mit-pdos/xv6-riscv) to Odin,
+built freestanding for riscv64, one subsystem at a time, running on this
+repo's emulator. Stock xv6 (`../tests/xv6`, built unchanged, which boots
+and passes its own usertests on the emulator) is the reference for what
+each piece does.
 
-Planned layout: `kernel/` (the kernel) and `user/` (user programs such as sh, ls, cat). Runs on QEMU `virt` and on RiscVOdin.
+Layout: `kernel/` holds the kernel (the Odin package `kernel`, plus
+`entry.S` and `kernel.ld`); user programs come later.
+
+## Build and run
+
+```
+make            # build/kernel, an ELF starting at 0x80000000
+make run        # on the emulator, the console in this terminal (Ctrl-A x quits)
+make check      # boot it and check it says so
+make debug      # open it in the step debugger: the Source tab shows the Odin code
+```
+
+Needs: the Odin compiler (Homebrew `odin`), the LLVM it is built with
+(Homebrew `llvm@22`, which `odin` depends on: its `llc`), riscv64-elf
+binutils, and the emulator built (`make -C ../emulator all debugger`).
+
+## How Odin builds a kernel
+
+Odin has a `freestanding_riscv64` target, and three things need help:
+
+1. **The code model.** Odin compiles RISC-V code for the "medlow" model,
+   whose addresses must lie within 2 GiB of 0; the kernel lives at
+   0x80000000. So Odin writes LLVM IR (`-build-mode:llvm`) and LLVM's
+   `llc` compiles it with `-code-model=medium` ("medany": every address is
+   pc-relative, `auipc`), as xv6's C is compiled.
+2. **Floating point.** Odin's RISC-V ABI is lp64d, so the target has F and
+   D, but the emulator doesn't. xv6's C is built the same way and simply
+   uses no floats; so does this kernel, and the Makefile checks the
+   binary holds no floating-point instructions.
+3. **The runtime.** No C runtime, no entry point, a nil allocator
+   (`-no-crt -no-entry-point -default-to-nil-allocator`). Odin's runtime
+   brings helpers the kernel never calls (some with floating-point code):
+   each function gets its own section (`llc -function-sections`) and the
+   linker drops the unused ones (`ld --gc-sections`).
+
+`entry.S` gives each hart a stack and calls `start` (start.odin), an
+exported procedure with the C calling convention, which makes the Odin
+context the rest of the kernel uses.
+
+## Progress
+
+- [x] O1 skeleton: builds, boots ("xv6odin kernel is booting"), runs in
+      the debugger with its source
+- [ ] O2 start: machine-mode setup, into supervisor mode
+- [ ] O3 console and printf
+- [ ] O4 page allocator, kernel page table, paging on
+- [ ] O5 traps, timer interrupts, the PLIC
+- [ ] O6 processes, the scheduler, user mode
+- [ ] O7 system calls, the file system, the virtio disk
+- [ ] O8 stock xv6's user programs (init, sh, ls, ...), then usertests

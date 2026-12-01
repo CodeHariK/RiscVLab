@@ -193,13 +193,14 @@ source_file_name :: proc(source: ^Source_Map, file: int) -> string {
 	return path[cut + 1:]
 }
 
-// C (or a header): comments start with "//"; assembly: with "#".
+// C (or a header) or Odin: comments start with "//"; assembly: with
+// "#" (which in C starts #include, in Odin #force_inline).
 source_is_c :: proc(source: ^Source_Map, file: int) -> bool {
 	if file < 0 || file >= len(source.files) {
 		return false
 	}
 	path := source.files[file].path
-	return strings.has_suffix(path, ".c") || strings.has_suffix(path, ".h")
+	return strings.has_suffix(path, ".c") || strings.has_suffix(path, ".h") || strings.has_suffix(path, ".odin")
 }
 
 // How many bytes a data directive line puts in memory: the size of one

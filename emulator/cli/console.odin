@@ -1,6 +1,7 @@
 package rvemu
 
 import "core:os"
+import "core:strings"
 import rv "../core"
 import devices "../devices"
 
@@ -15,8 +16,21 @@ CONSOLE_FLUSH_STEPS :: u64(100_000)
 // trace) and at the end. With `trace`, prints a line per step
 // (print_trace_line). With a live console (--console, live_console.odin),
 // between chunks it types what came on stdin and waits out the time the
-// program skipped with wfi; quit = true after Ctrl-A x.
-run_with_console :: proc(machine: ^rv.Machine, uart: ^devices.Uart, max_steps: u64, trace: bool, live: ^Live_Console = nil) -> (run: rv.Run_Result, quit: bool) {
+// program skipped with wfi; quit = true after Ctrl-A x. With `until`, the
+// run ends once the program's output contains one of those texts: `seen`
+// is the one it printed ("" if none).
+run_with_console :: proc(
+	machine: ^rv.Machine,
+	uart: ^devices.Uart,
+	max_steps: u64,
+	trace: bool,
+	live: ^Live_Console = nil,
+	until: []string = nil,
+) -> (
+	run: rv.Run_Result,
+	quit: bool,
+	seen: string,
+) {
 	written := 0
 	total: u64 = 0
 	for {
@@ -41,10 +55,17 @@ run_with_console :: proc(machine: ^rv.Machine, uart: ^devices.Uart, max_steps: u
 			result = rv.machine_run(machine, chunk)
 		}
 		total += result.steps
+		before := written
 		written = write_console(uart, written)
+		for text in until {
+			if output_contains(uart, before, text) {
+				result.steps = total
+				return result, false, text
+			}
+		}
 		if result.reason != .Step_Limit || (max_steps != 0 && total >= max_steps) {
 			result.steps = total
-			return result, false
+			return result, false, ""
 		}
 		if live != nil {
 			// The clock moves a tick per step; anything more was skipped by
@@ -53,10 +74,22 @@ run_with_console :: proc(machine: ^rv.Machine, uart: ^devices.Uart, max_steps: u
 			idle := moved - result.steps if moved > result.steps else 0
 			if live_console_poll(live, machine, uart, idle) {
 				result.steps = total
-				return result, true
+				return result, true, ""
 			}
 		}
 	}
+}
+
+// Whether `text` is in the output, looking only at what came after the
+// first `from` bytes (and the end of what came before: the text may
+// straddle two chunks).
+@(private = "file")
+output_contains :: proc(uart: ^devices.Uart, from: int, text: string) -> bool {
+	if uart == nil {
+		return false
+	}
+	start := max(0, from - len(text) + 1)
+	return strings.contains(string(uart.output[start:]), text)
 }
 
 // What a one-step run did, as the step's own result: the trap that stopped

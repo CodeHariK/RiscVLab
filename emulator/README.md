@@ -16,6 +16,7 @@ make test            # unit tests, test programs, undo self-test, disassembler d
 make unit            # unit tests only (unit_tests/)
 make riscv-tests     # the official riscv-tests, -p and -v (run ../tests/riscv-tests/fetch.sh once first; -v needs riscv64-elf-gcc)
 make xv6             # build stock xv6, boot it, run ls and echo (run ../tests/xv6/fetch.sh once first)
+make usertests       # xv6's own test suite, the quick set (about 5 minutes; FULL=1: all of it, about 14)
 make run PROGRAM=../tests/programs/build/sum.bin ARGS=--trace
 ```
 

@@ -67,20 +67,34 @@ run :: proc() -> int {
 	case .Run:
 		if options.console {
 			console := live_console_start()
-			result, quit := run_with_console(&machine, uart, options.max_steps, options.trace, &console)
+			result, quit, seen := run_with_console(&machine, uart, options.max_steps, options.trace, &console, options.until[:])
 			live_console_stop(&console)
 			if quit {
 				fmt.eprintfln("\nrvemu: quit (Ctrl-A x) after %d steps", result.steps)
 				return 0
 			}
+			if seen != "" {
+				return report_until(seen, result.steps)
+			}
 			return report_result(&machine, result)
 		}
-		result, _ := run_with_console(&machine, uart, options.max_steps, options.trace)
+		result, _, seen := run_with_console(&machine, uart, options.max_steps, options.trace, until = options.until[:])
+		if seen != "" {
+			return report_until(seen, result.steps)
+		}
 		return report_result(&machine, result)
 	case .Check_Undo:
 		return check_undo(&machine, options.max_steps)
 	case .Disassemble:
 		print_disassembly(&machine, program)
 	}
+	return 0
+}
+
+// One of --until's texts was printed: the run ends there, exit code 0
+// (which text it was is for the caller to judge).
+@(private = "file")
+report_until :: proc(text: string, steps: u64) -> int {
+	fmt.eprintfln("\nrvemu: stopped after %d steps: the program printed \"%s\"", steps, text)
 	return 0
 }

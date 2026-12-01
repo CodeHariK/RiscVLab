@@ -10,6 +10,7 @@
 #   make run PROGRAM=path/to/program.bin [ARGS=--trace]   (uses build/rvemu-check)
 #   make riscv-tests  build and run the official rv64ui, rv64um, rv64ua, rv64mi and rv64si tests (run ../tests/riscv-tests/fetch.sh once first)
 #   make xv6          build stock xv6, boot it, run ls and echo in its shell (run ../tests/xv6/fetch.sh once first)
+#   make usertests    run xv6's own test suite, the quick set (about 5 minutes; FULL=1 for every test)
 #   make debugger     build the step debugger -> build/rvdbg
 #   make debug-ui     open the debugger with the lessons and tests listed
 #                     (UI_PROGRAM=path/to/program to open a specific one)
@@ -36,7 +37,7 @@ PROGRAMS_DIR := ../tests/programs
 PROGRAMS_BIN := $(PROGRAMS_DIR)/build
 PROGRAM      ?= $(PROGRAMS_BIN)/sum.elf
 
-.PHONY: all check-build debug run programs test unit docs-check riscv-tests xv6 clean debugger debug-ui
+.PHONY: all check-build debug run programs test unit docs-check riscv-tests xv6 usertests clean debugger debug-ui
 
 all: $(BINARY)
 
@@ -116,6 +117,10 @@ riscv-tests: $(BINARY)
 xv6: $(BINARY)
 	sh ../tests/xv6/build.sh
 	sh ../tests/xv6/run.sh $(abspath $(BINARY))
+
+usertests: $(BINARY)
+	sh ../tests/xv6/build.sh
+	sh ../tests/xv6/usertests.sh $(abspath $(BINARY)) $(if $(FULL),full)
 
 clean:
 	rm -rf $(BUILD_DIR)

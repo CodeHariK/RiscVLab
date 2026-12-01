@@ -58,7 +58,7 @@ and, where it teaches something new, a lesson.
 - [x] virtio disk (xv6's file system): the registers, requests on queue
       notify with undo, the Devices tab; rvemu --disk and lessons' "# Disk:"
       line; lesson 31. Later: trim the device's undo log with the history
-- [ ] Boot stock xv6 with one hart (CPUS=1): tests/xv6/fetch.sh and
+- [x] Boot stock xv6 with one hart (CPUS=1): tests/xv6/fetch.sh and
       build.sh build it unmodified (done); it reaches the "$ " prompt in
       under 600M steps; speed with paging on (a TLB, wfi jumping to the
       next alarm, a table of compressed expansions); typed input arrives
@@ -66,7 +66,8 @@ and, where it teaches something new, a lesson.
       and checks the output; rvemu --console, xv6's shell in a terminal,
       idle time waited out in real time; in the debugger: rvdbg --disk,
       Run to a breakpoint (--run-to), xv6's C source in the Source and
-      Steps tabs, typing into the Console (done). Next: usertests
+      Steps tabs, typing into the Console; usertests passes, quick (69
+      tests) and full (75), make usertests, rvemu --until (done)
 - [ ] More harts (xv6's default)
 
 ## xv6 in Odin

@@ -28,9 +28,14 @@ Options :: struct {
 	// Type stdin into the UART while running (--console,
 	// live_console.odin). No step limit then, unless --max-steps is given.
 	console:      bool,
+	// Stop (exit code 0) once the program has printed one of these
+	// (--until, repeatable): a program that never exits, like xv6, can
+	// then end a scripted run. Mind that a program may echo what is typed
+	// for it: wait for text it prints, not for the command.
+	until:        [dynamic]string,
 }
 
-// Parses: rvemu <program> [--trace] [--disasm] [--check-undo] [--max-steps N] [--input TEXT] [--disk IMAGE] [--console]
+// Parses: rvemu <program> [--trace] [--disasm] [--check-undo] [--max-steps N] [--input TEXT] [--disk IMAGE] [--console] [--until TEXT]
 parse_options :: proc(args: []string) -> (options: Options, ok: bool) {
 	options.max_steps = MAX_STEPS_DEFAULT
 	max_steps_given := false
@@ -53,6 +58,13 @@ parse_options :: proc(args: []string) -> (options: Options, ok: bool) {
 				return options, false
 			}
 			options.disk_path = args[i]
+		case "--until":
+			i += 1
+			if i >= len(args) {
+				fmt.eprintln("error: --until needs the text to wait for")
+				return options, false
+			}
+			append(&options.until, args[i])
 		case "--input":
 			i += 1
 			if i >= len(args) {
@@ -85,8 +97,8 @@ parse_options :: proc(args: []string) -> (options: Options, ok: bool) {
 	if options.program_path == "" {
 		return options, false
 	}
-	if options.console && !max_steps_given {
-		options.max_steps = 0 // a console runs until you quit
+	if (options.console || len(options.until) > 0) && !max_steps_given {
+		options.max_steps = 0 // runs until you quit, or the text is printed
 	}
 	return options, true
 }
@@ -101,6 +113,7 @@ print_usage :: proc() {
 	fmt.eprintln("  --input TEXT     bytes typed into the UART, arriving once the program listens")
 	fmt.eprintln("  --disk IMAGE     a disk image for the virtio disk (a copy: the file isn't changed)")
 	fmt.eprintln("  --console        type stdin into the UART while running; Ctrl-A x quits (no step limit unless --max-steps)")
+	fmt.eprintln("  --until TEXT     stop (exit code 0) once the program has printed TEXT; repeatable: the first seen (no step limit unless --max-steps)")
 }
 
 // False (with a message) if the options need something this build left

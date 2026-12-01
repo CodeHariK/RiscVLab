@@ -19,9 +19,24 @@ main :: proc "c" () {
 		printk("\n")
 		printk("xv6odin kernel is booting\n")
 		printk("\n")
-		// O3's check that printk works; it goes once there is more to say.
-		printk("hart %d: printk %d %u %x %p %s %c %%\n", cpuid(), -42, u32(42), 0xbeef, uintptr(0x80000000), "ok", 'x')
+		kinit() // physical page allocator
+		kvminit() // create the kernel page table
+		kvminithart() // turn on paging
+		// O4's check: the allocator's pages, and paging on. It goes once
+		// there is more to say.
+		printk("hart %d: %d free pages, paging on (satp %p)\n", cpuid(), count_free_pages(), r_satp())
 	}
 	for {
 	}
+}
+
+// For O4's check: how many pages are on the free list.
+count_free_pages :: proc() -> int {
+	count := 0
+	acquire(&kmem.lock)
+	for r := kmem.freelist; r != nil; r = r.next {
+		count += 1
+	}
+	release(&kmem.lock)
+	return count
 }

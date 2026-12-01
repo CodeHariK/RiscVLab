@@ -24,6 +24,58 @@ SIE_SSIE :: u64(1) << 1 // software
 MENVCFG_STCE :: u64(1) << 63 // stimecmp on (Sstc)
 MENVCFG_ADUE :: u64(1) << 61 // the hart sets page-table A and D bits
 
+// ------------------------------------------------------------ paging (Sv39)
+
+PGSIZE :: 4096 // bytes per page
+PGSHIFT :: 12 // bits of offset within a page
+
+pgroundup :: #force_inline proc "contextless" (size: uintptr) -> uintptr {
+	return (size + PGSIZE - 1) & ~uintptr(PGSIZE - 1)
+}
+pgrounddown :: #force_inline proc "contextless" (address: uintptr) -> uintptr {
+	return address & ~uintptr(PGSIZE - 1)
+}
+
+// A page-table entry's bits (docs: pte).
+PTE_V :: u64(1) << 0 // valid
+PTE_R :: u64(1) << 1
+PTE_W :: u64(1) << 2
+PTE_X :: u64(1) << 3
+PTE_U :: u64(1) << 4 // user mode may use it
+
+Pte :: u64 // a page-table entry
+Pagetable :: ^[512]Pte // a page-table page: 512 entries
+
+// A physical address into an entry (its page number at bit 10), and back.
+pa2pte :: #force_inline proc "contextless" (pa: uintptr) -> Pte {
+	return (u64(pa) >> 12) << 10
+}
+pte2pa :: #force_inline proc "contextless" (pte: Pte) -> uintptr {
+	return uintptr((pte >> 10) << 12)
+}
+pte_flags :: #force_inline proc "contextless" (pte: Pte) -> u64 {
+	return pte & 0x3ff
+}
+
+// Which entry of a level's table a virtual address uses: 9 bits each.
+PXMASK :: 0x1ff
+pxshift :: #force_inline proc "contextless" (level: uint) -> uint {
+	return PGSHIFT + 9 * level
+}
+px :: #force_inline proc "contextless" (level: uint, va: uintptr) -> uintptr {
+	return (va >> pxshift(level)) & PXMASK
+}
+
+// One bit less than Sv39 allows: then no address needs bits 63..39 made
+// copies of bit 38 (which the hardware checks).
+MAXVA :: uintptr(1) << (9 + 9 + 9 + 12 - 1)
+
+// satp's value for a page table: Sv39 mode, and the root's page number.
+SATP_SV39 :: u64(8) << 60
+make_satp :: #force_inline proc "contextless" (pagetable: Pagetable) -> u64 {
+	return SATP_SV39 | (u64(uintptr(pagetable)) >> 12)
+}
+
 foreign {
 	r_mhartid :: proc "c" () -> u64 ---
 	r_mstatus :: proc "c" () -> u64 ---
@@ -43,6 +95,8 @@ foreign {
 	r_sie :: proc "c" () -> u64 ---
 	w_sie :: proc "c" (x: u64) ---
 	w_satp :: proc "c" (x: u64) ---
+	r_satp :: proc "c" () -> u64 ---
+	sfence_vma :: proc "c" () ---
 	w_stimecmp :: proc "c" (x: u64) ---
 	r_time :: proc "c" () -> u64 ---
 

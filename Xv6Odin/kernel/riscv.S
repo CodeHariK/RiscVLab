@@ -42,6 +42,7 @@ w_\name:
         csr_reader sie, sie
         csr_writer sie, sie
         csr_writer satp, satp
+        csr_reader satp, satp
         csr_writer stimecmp, stimecmp
         csr_reader time, time
 
@@ -61,6 +62,12 @@ intr_on:
         .global intr_off
 intr_off:
         csrci sstatus, 2
+        ret
+
+        # Flush the TLB: all remembered translations (rs1 = rs2 = zero).
+        .global sfence_vma
+sfence_vma:
+        sfence.vma zero, zero
         ret
 
         # tp holds the hart's number (cpuid): set once by start.

@@ -43,6 +43,14 @@ Odin has a `freestanding_riscv64` target, and three things need help:
    each function gets its own section (`llc -function-sections`) and the
    linker drops the unused ones (`ld --gc-sections`).
 
+**Optimization.** The kernel is built with Odin's `-o:minimal`, so every
+procedure stays a procedure: the debugger can stop at `walk` or `kinit`
+(`make debug`, then `--run-to kernel::walk` or a click in the
+Disassembly), and stepping follows the source. `-o:speed` inlines most of
+them into their callers and boots about 25% faster (`make
+ODIN_OPT=-o:speed`). Either way Odin writes one IR module
+(`-use-single-module`) for llc.
+
 `entry.S` gives each hart a stack and calls `start` (start.odin), an
 exported procedure with the C calling convention. `start` sets machine
 mode up and `mret`s into `main` (main.odin), also a C-convention
@@ -72,7 +80,9 @@ xv6's `panic("kfree")` reads the same here and prints "panic: kfree".
 - [x] O3 console and printk: the UART set up, consputc, printk (%d %u %x
       %p %c %s), panic, spinlocks (amoswap.w.aq / fence + store) with
       push_off / pop_off
-- [ ] O4 page allocator, kernel page table, paging on
+- [x] O4 the page allocator (kalloc, kfree, the junk fill), the kernel
+      page table (kvmmake: devices, code R X, data and RAM R W), paging on
+      (kvminithart); walk, walkaddr, mappages
 - [ ] O5 traps, timer interrupts, the PLIC
 - [ ] O6 processes, the scheduler, user mode
 - [ ] O7 system calls, the file system, the virtio disk

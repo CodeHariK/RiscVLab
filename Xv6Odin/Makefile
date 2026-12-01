@@ -37,8 +37,13 @@ BUILD   := build
 KERNEL  := $(BUILD)/kernel
 SOURCES := $(wildcard kernel/*.odin)
 
+# Light optimization by default: every procedure stays a procedure, so the
+# debugger can stop in walk or kinit and steps follow the source (-o:speed
+# inlines most of them away, and boots about 25% faster: make
+# ODIN_OPT=-o:speed). One IR module either way, for llc.
+ODIN_OPT   ?= -o:minimal
 ODIN_FLAGS := -target:freestanding_riscv64 -build-mode:llvm -no-crt -no-entry-point \
-              -default-to-nil-allocator -no-thread-local -debug -o:speed -vet
+              -default-to-nil-allocator -no-thread-local -debug $(ODIN_OPT) -use-single-module -vet
 LLC_FLAGS  := -mtriple=riscv64 -mattr=+m,+a,+c,+f,+d -target-abi=lp64d \
               -code-model=medium -O2 -function-sections -data-sections -filetype=obj
 
@@ -48,7 +53,7 @@ all: $(KERNEL)
 
 # Odin writes the IR into the folder given as -out, as ".ll".
 $(BUILD)/kernel_odin.o: $(SOURCES)
-	@mkdir -p $(BUILD)/ir
+	@rm -rf $(BUILD)/ir; mkdir -p $(BUILD)/ir
 	$(ODIN) build kernel $(ODIN_FLAGS) -out:$(abspath $(BUILD)/ir)
 	$(LLC) $(LLC_FLAGS) $(BUILD)/ir/.ll -o $@
 
@@ -73,13 +78,13 @@ $(KERNEL): $(ASM_OBJECTS) $(BUILD)/kernel_odin.o kernel/kernel.ld
 run: $(KERNEL)
 	$(EMULATOR) $(KERNEL) --console
 
-# Boots it until printk's test line, then looks for the lines it must have
-# printed.
+# Boots it until the step's check line, then looks for the lines it must
+# have printed.
 check: $(KERNEL)
-	@$(EMULATOR) $(KERNEL) --until "ok x %" > $(BUILD)/check.log 2>&1; \
+	@$(EMULATOR) $(KERNEL) --until "paging on" > $(BUILD)/check.log 2>&1; \
 	if grep -q "^xv6odin kernel is booting$$" $(BUILD)/check.log \
-	  && grep -q "^hart 0: printk -42 42 beef 0x0000000080000000 ok x %$$" $(BUILD)/check.log; then \
-	  echo "PASS xv6odin: the kernel booted, and printk formats %d %u %x %p %s %c %%"; \
+	  && grep -qE "^hart 0: [0-9]+ free pages, paging on \(satp 0x80000000000[0-9a-f]{5}\)$$" $(BUILD)/check.log; then \
+	  echo "PASS xv6odin: booted; $$(grep -o '[0-9]* free pages, paging on' $(BUILD)/check.log)"; \
 	else echo "FAIL xv6odin:"; cat $(BUILD)/check.log; exit 1; fi
 
 debug: $(KERNEL)

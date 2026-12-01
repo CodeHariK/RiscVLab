@@ -56,13 +56,22 @@ declares in a `foreign` block: plain to read, and the same in the
 debugger as any other call. A CSR instruction names its register in its
 encoding, so each register needs a function of its own.
 
+**printk and panic.** `printk(format, ..args)` takes xv6's formats (%d %u
+%x %p %c %s %%) with Odin's variadic `..any`: each argument carries its
+type, so xv6's %ld / %llx length letters are accepted but not needed.
+Odin already has `panic("message")` (and `assert`), which calls the
+context's `assertion_failure_proc`; main sets that to `kernel_panic`, so
+xv6's `panic("kfree")` reads the same here and prints "panic: kfree".
+
 ## Progress
 
 - [x] O1 skeleton: builds, boots ("xv6odin kernel is booting"), runs in
       the debugger with its source
 - [x] O2 start: machine-mode setup (delegation, PMP, the Sstc timer,
       tp = hart id), mret into main in supervisor mode
-- [ ] O3 console and printf
+- [x] O3 console and printk: the UART set up, consputc, printk (%d %u %x
+      %p %c %s), panic, spinlocks (amoswap.w.aq / fence + store) with
+      push_off / pop_off
 - [ ] O4 page allocator, kernel page table, paging on
 - [ ] O5 traps, timer interrupts, the PLIC
 - [ ] O6 processes, the scheduler, user mode

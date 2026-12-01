@@ -73,11 +73,14 @@ $(KERNEL): $(ASM_OBJECTS) $(BUILD)/kernel_odin.o kernel/kernel.ld
 run: $(KERNEL)
 	$(EMULATOR) $(KERNEL) --console
 
+# Boots it until printk's test line, then looks for the lines it must have
+# printed.
 check: $(KERNEL)
-	@$(EMULATOR) $(KERNEL) --until "in supervisor mode, in main" > $(BUILD)/check.log 2>&1 \
-	  && grep -q "hart 0: in supervisor mode, in main" $(BUILD)/check.log \
-	  && echo "PASS xv6odin: the kernel booted, and main runs in supervisor mode" \
-	  || (echo "FAIL xv6odin:"; cat $(BUILD)/check.log; exit 1)
+	@$(EMULATOR) $(KERNEL) --until "ok x %" > $(BUILD)/check.log 2>&1; \
+	if grep -q "^xv6odin kernel is booting$$" $(BUILD)/check.log \
+	  && grep -q "^hart 0: printk -42 42 beef 0x0000000080000000 ok x %$$" $(BUILD)/check.log; then \
+	  echo "PASS xv6odin: the kernel booted, and printk formats %d %u %x %p %s %c %%"; \
+	else echo "FAIL xv6odin:"; cat $(BUILD)/check.log; exit 1; fi
 
 debug: $(KERNEL)
 	$(DEBUGGER) $(KERNEL)

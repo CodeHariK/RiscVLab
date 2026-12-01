@@ -46,7 +46,16 @@ foreign {
 	w_stimecmp :: proc "c" (x: u64) ---
 	r_time :: proc "c" () -> u64 ---
 
+	rc_sstatus :: proc "c" (bits: u64) -> u64 ---
+	intr_on :: proc "c" () ---
+	intr_off :: proc "c" () ---
+
 	r_tp :: proc "c" () -> u64 ---
 	w_tp :: proc "c" (x: u64) ---
 	mret :: proc "c" () ---
+}
+
+// Are supervisor interrupts on?
+intr_get :: proc "contextless" () -> bool {
+	return r_sstatus() & SSTATUS_SIE != 0
 }

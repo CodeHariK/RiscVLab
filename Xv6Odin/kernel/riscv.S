@@ -45,6 +45,24 @@ w_\name:
         csr_writer stimecmp, stimecmp
         csr_reader time, time
 
+        # Read sstatus and clear the bits given in a0, in one instruction
+        # (csrrc): push_off turns interrupts off and learns whether they
+        # were on, with nothing able to happen in between.
+        .global rc_sstatus
+rc_sstatus:
+        csrrc a0, sstatus, a0
+        ret
+
+        # Supervisor interrupts on and off: sstatus.SIE (bit 1).
+        .global intr_on
+intr_on:
+        csrsi sstatus, 2
+        ret
+        .global intr_off
+intr_off:
+        csrci sstatus, 2
+        ret
+
         # tp holds the hart's number (cpuid): set once by start.
         .global r_tp
 r_tp:

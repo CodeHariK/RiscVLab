@@ -2,7 +2,8 @@ package kernel
 
 // Per-CPU state (xv6's kernel/proc.h and proc.c). For now only what locks
 // need; the process table, the scheduler's context and the rest come with
-// processes (O6).
+// processes (O6), and with them wakeup and procdump, which are empty
+// until then.
 
 Cpu :: struct {
 	noff:   int, // depth of push_off() nesting
@@ -20,4 +21,12 @@ cpuid :: proc "contextless" () -> int {
 // This hart's Cpu. Interrupts must be off.
 mycpu :: proc "contextless" () -> ^Cpu {
 	return &cpus[cpuid()]
+}
+
+// Wakes every process sleeping on `chan` (O6: nothing sleeps yet).
+wakeup :: proc(chan: rawptr) {
+}
+
+// Ctrl-P: lists the processes (O6: there are none yet).
+procdump :: proc() {
 }

@@ -43,6 +43,11 @@ w_\name:
         csr_writer sie, sie
         csr_writer satp, satp
         csr_reader satp, satp
+        csr_writer stvec, stvec
+        csr_reader sepc, sepc
+        csr_writer sepc, sepc
+        csr_reader scause, scause
+        csr_reader stval, stval
         csr_writer stimecmp, stimecmp
         csr_reader time, time
 
@@ -68,6 +73,12 @@ intr_off:
         .global sfence_vma
 sfence_vma:
         sfence.vma zero, zero
+        ret
+
+        # Wait for an interrupt (the hart may sleep until one is pending).
+        .global wfi
+wfi:
+        wfi
         ret
 
         # tp holds the hart's number (cpuid): set once by start.

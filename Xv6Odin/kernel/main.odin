@@ -7,12 +7,9 @@ import "base:runtime"
 // (later). The setup grows piece by piece.
 //
 // "c": reached by mret, not called from Odin, so there is no Odin
-// context yet: it is made here (the runtime's defaults, a nil
-// allocator), with panics going to kernel_panic (printk.odin), for the
-// Odin code the kernel runs.
+// context yet: it is made here (kernel_context).
 main :: proc "c" () {
-	context = runtime.default_context()
-	context.assertion_failure_proc = kernel_panic
+	context = kernel_context()
 	if cpuid() == 0 {
 		consoleinit()
 		printkinit()
@@ -22,21 +19,30 @@ main :: proc "c" () {
 		kinit() // physical page allocator
 		kvminit() // create the kernel page table
 		kvminithart() // turn on paging
-		// O4's check: the allocator's pages, and paging on. It goes once
-		// there is more to say.
-		printk("hart %d: %d free pages, paging on (satp %p)\n", cpuid(), count_free_pages(), r_satp())
+		trapinit() // trap vectors
+		trapinithart() // install kernel trap vector
+		plicinit() // set up interrupt controller
+		plicinithart() // ask PLIC for device interrupts
 	}
+	// O5's check, until there is a scheduler: interrupts on, waiting for
+	// them (wfi), until 5 timer ticks have come; typed keys are echoed by
+	// consoleintr meanwhile.
+	intr_on()
+	said := false
 	for {
+		wfi()
+		if cpuid() == 0 && !said && ticks >= 5 {
+			printk("hart 0: 5 timer interrupts\n")
+			said = true
+		}
 	}
 }
 
-// For O4's check: how many pages are on the free list.
-count_free_pages :: proc() -> int {
-	count := 0
-	acquire(&kmem.lock)
-	for r := kmem.freelist; r != nil; r = r.next {
-		count += 1
-	}
-	release(&kmem.lock)
-	return count
+// The Odin context the kernel's code runs with: the runtime's defaults (a
+// nil allocator), with panics going to kernel_panic (printk.odin). Made
+// wherever the kernel is entered from assembly: main, kerneltrap.
+kernel_context :: proc "contextless" () -> runtime.Context {
+	c := runtime.default_context()
+	c.assertion_failure_proc = kernel_panic
+	return c
 }

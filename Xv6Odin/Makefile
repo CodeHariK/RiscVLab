@@ -78,13 +78,14 @@ $(KERNEL): $(ASM_OBJECTS) $(BUILD)/kernel_odin.o kernel/kernel.ld
 run: $(KERNEL)
 	$(EMULATOR) $(KERNEL) --console
 
-# Boots it until the step's check line, then looks for the lines it must
-# have printed.
+# Boots it, typing "hi" and Enter, until the step's check line; then looks
+# for the lines it must have printed (the console echoes what is typed).
 check: $(KERNEL)
-	@$(EMULATOR) $(KERNEL) --until "paging on" > $(BUILD)/check.log 2>&1; \
+	@$(EMULATOR) $(KERNEL) --input "$$(printf 'hi\r')" --until "5 timer interrupts" > $(BUILD)/check.log 2>&1; \
 	if grep -q "^xv6odin kernel is booting$$" $(BUILD)/check.log \
-	  && grep -qE "^hart 0: [0-9]+ free pages, paging on \(satp 0x80000000000[0-9a-f]{5}\)$$" $(BUILD)/check.log; then \
-	  echo "PASS xv6odin: booted; $$(grep -o '[0-9]* free pages, paging on' $(BUILD)/check.log)"; \
+	  && grep -q "^hi$$" $(BUILD)/check.log \
+	  && grep -q "^hart 0: 5 timer interrupts$$" $(BUILD)/check.log; then \
+	  echo "PASS xv6odin: booted; typed input echoed; 5 timer interrupts"; \
 	else echo "FAIL xv6odin:"; cat $(BUILD)/check.log; exit 1; fi
 
 debug: $(KERNEL)

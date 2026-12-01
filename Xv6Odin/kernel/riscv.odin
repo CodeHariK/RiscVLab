@@ -96,6 +96,12 @@ foreign {
 	w_sie :: proc "c" (x: u64) ---
 	w_satp :: proc "c" (x: u64) ---
 	r_satp :: proc "c" () -> u64 ---
+	w_stvec :: proc "c" (x: u64) ---
+	r_sepc :: proc "c" () -> u64 ---
+	w_sepc :: proc "c" (x: u64) ---
+	r_scause :: proc "c" () -> u64 ---
+	r_stval :: proc "c" () -> u64 ---
+	wfi :: proc "c" () ---
 	sfence_vma :: proc "c" () ---
 	w_stimecmp :: proc "c" (x: u64) ---
 	r_time :: proc "c" () -> u64 ---

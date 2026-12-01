@@ -6,10 +6,10 @@ import "base:intrinsics"
 // uses: xv6's kernel/uart.c. Its registers are memory-mapped at UART0
 // (0x10000000 on QEMU's virt board and in the emulator; docs: uart).
 //
-// For now the setup and the output that waits (uartputc_sync, for the
-// kernel's own messages). Output by interrupt (uartwrite, for processes'
-// write calls) and input (uartintr) need traps and sleeping: they come in
-// O5.
+// The setup, the output that waits (uartputc_sync, for the kernel's own
+// messages), and the interrupt (uartintr: typed bytes go to the
+// console). Output by interrupt (uartwrite, for processes' write calls)
+// needs a process to put to sleep: it comes in O6.
 
 UART0 :: uintptr(0x1000_0000)
 
@@ -52,8 +52,11 @@ uartinit :: proc "contextless" () {
 	initlock(&tx_lock, "uart")
 }
 
-// For output by interrupt (uartwrite, O5).
+// Output by interrupt (uartwrite, O6): the lock, whether the UART is busy
+// sending, and the address writers sleep on.
 tx_lock: Spinlock
+tx_busy: bool
+tx_chan: int
 
 // Sends one byte, spinning until the UART can take it: for the kernel's
 // printk and for echoing typed characters, which can't wait for an
@@ -73,5 +76,36 @@ uartputc_sync :: proc(c: u8) {
 	uart_write(THR, c)
 	if !intrinsics.volatile_load(&panicking) {
 		pop_off()
+	}
+}
+
+// One typed byte, or -1 if none is waiting.
+uartgetc :: proc "contextless" () -> int {
+	if uart_read(LSR) & LSR_RX_READY != 0 {
+		return int(uart_read(RHR))
+	}
+	return -1
+}
+
+// The UART's interrupt (devintr): bytes have arrived, or it is ready to
+// send more, or both.
+uartintr :: proc() {
+	_ = uart_read(ISR) // acknowledge the interrupt
+
+	acquire(&tx_lock)
+	if uart_read(LSR) & LSR_TX_IDLE != 0 {
+		// Done sending: wake a writer waiting for it.
+		tx_busy = false
+		wakeup(&tx_chan)
+	}
+	release(&tx_lock)
+
+	// Every byte that has arrived, to the console.
+	for {
+		c := uartgetc()
+		if c == -1 {
+			break
+		}
+		consoleintr(c)
 	}
 }

@@ -5,15 +5,20 @@ import "core:slice"
 import "core:strconv"
 import "core:strings"
 
-// The program's source, for the Source view: the text of the .s file and
-// which line each instruction came from.
+// The program's source, for the Source view: the text of its source files
+// and which line of which file each instruction came from.
 //
 // The build writes a `.lines` file next to each program (see
-// tests/programs/Makefile):
+// tests/programs/Makefile; tests/xv6/build.sh for xv6's kernel):
 //
 //   source /path/to/program.s
 //   80000000 16          <- instruction address (hex), source line
 //   80000004 17
+//
+// A lesson has one source file. A C program has many: each "source" line
+// starts the entries of a file (xv6's kernel: kernel/proc.c, and
+// kernel/riscv.h for its inlined helpers, the same file named again each
+// time the compiler comes back to it).
 //
 // A line that produces several instructions (e.g. `li` with a big value)
 // is listed once, at its first instruction; later instructions belong to
@@ -30,14 +35,22 @@ import "core:strings"
 Line_Entry :: struct {
 	address: u64,
 	line:    int,
+	file:    int, // index into Source_Map.files
+}
+
+Source_File :: struct {
+	path:  string,
+	lines: []string, // the text, one entry per line (line 1 = lines[0])
+	text:  []u8, // backing storage the lines point into
 }
 
 Source_Map :: struct {
-	path:    string,
-	lines:   []string, // the source text, one entry per line (line 1 = lines[0])
+	files:   [dynamic]Source_File,
 	entries: [dynamic]Line_Entry, // sorted by address (source_line_at searches them)
-	// Backing storage the strings above point into.
-	text:    []u8,
+	// The first file's lines: a lesson's .s file, whose header the
+	// debugger reads (lesson_header, the Docs line).
+	lines:   []string,
+	// Backing storage the paths point into.
 	map_text: []u8,
 }
 
@@ -50,9 +63,23 @@ source_load :: proc(program_path: string) -> (source: Source_Map, ok: bool) {
 	}
 	source.map_text = map_text
 
+	// Each file once, whichever "source" line names it; -1 for one that
+	// can't be read: its entries are left out.
+	file_index: map[string]int
+	defer delete(file_index)
+	file := -1
 	for line in strings.split_lines(string(map_text), context.temp_allocator) {
 		if strings.has_prefix(line, "source ") {
-			source.path = strings.trim_prefix(line, "source ")
+			path := strings.trim_prefix(line, "source ")
+			index, known := file_index[path]
+			if !known {
+				index = source_file_load(&source, path)
+				file_index[path] = index
+			}
+			file = index
+			continue
+		}
+		if file < 0 {
 			continue
 		}
 		fields := strings.fields(line, context.temp_allocator)
@@ -62,8 +89,12 @@ source_load :: proc(program_path: string) -> (source: Source_Map, ok: bool) {
 		address, address_ok := strconv.parse_u64_of_base(fields[0], 16)
 		line_number, line_ok := strconv.parse_int(fields[1])
 		if address_ok && line_ok {
-			append(&source.entries, Line_Entry{address, line_number})
+			append(&source.entries, Line_Entry{address, line_number, file})
 		}
+	}
+	if len(source.files) == 0 || len(source.entries) == 0 {
+		source_destroy(&source)
+		return {}, false
 	}
 
 	// The build writes them in address order, but a program with several
@@ -73,16 +104,24 @@ source_load :: proc(program_path: string) -> (source: Source_Map, ok: bool) {
 		return a.address < b.address
 	})
 
-	text, text_error := os.read_entire_file(source.path, context.allocator)
-	if text_error != nil {
-		source_destroy(&source)
-		return {}, false
+	source.lines = source.files[0].lines
+	if len(source.files) == 1 && strings.has_suffix(source.files[0].path, ".s") {
+		add_data_entries(&source)
+	}
+	return source, true
+}
+
+// Reads one source file into source.files; its index, or -1 if it can't
+// be read.
+@(private = "file")
+source_file_load :: proc(source: ^Source_Map, path: string) -> int {
+	text, error := os.read_entire_file(path, context.allocator)
+	if error != nil {
+		return -1
 	}
 	make_printable(text)
-	source.text = text
-	source.lines = strings.split_lines(string(text))
-	add_data_entries(&source)
-	return source, true
+	append(&source.files, Source_File{path = path, lines = strings.split_lines(string(text)), text = text})
+	return len(source.files) - 1
 }
 
 // Adds entries for the data directives between two listed lines. Their
@@ -103,16 +142,16 @@ add_data_entries :: proc(source: ^Source_Map) {
 		}
 		total: u64
 		for line in this.line + 1 ..< next.line {
-			total += data_directive_size(source_line_text(source, line))
+			total += data_directive_size(source_text(source, 0, line))
 		}
 		if total == 0 || total >= next.address - this.address {
 			continue // no data, or it doesn't fit after the line before
 		}
 		address := next.address - total
 		for line in this.line + 1 ..< next.line {
-			size := data_directive_size(source_line_text(source, line))
+			size := data_directive_size(source_text(source, 0, line))
 			if size > 0 {
-				append(&source.entries, Line_Entry{address, line})
+				append(&source.entries, Line_Entry{address, line, 0})
 				address += size
 			}
 		}
@@ -124,13 +163,43 @@ add_data_entries :: proc(source: ^Source_Map) {
 	}
 }
 
-// The text of source line `line` (counted from 1), or "".
-@(private = "file")
-source_line_text :: proc(source: ^Source_Map, line: int) -> string {
-	if line < 1 || line > len(source.lines) {
+// The text of line `line` (counted from 1) of file `file`, or "".
+source_text :: proc(source: ^Source_Map, file: int, line: int) -> string {
+	if file < 0 || file >= len(source.files) {
 		return ""
 	}
-	return source.lines[line - 1]
+	lines := source.files[file].lines
+	if line < 1 || line > len(lines) {
+		return ""
+	}
+	return lines[line - 1]
+}
+
+// The source file's path as the Source view names it: from its last
+// two folders on ("kernel/proc.c").
+source_file_name :: proc(source: ^Source_Map, file: int) -> string {
+	if file < 0 || file >= len(source.files) {
+		return ""
+	}
+	path := source.files[file].path
+	cut := len(path)
+	for _ in 0 ..< 2 {
+		slash := strings.last_index_byte(path[:cut], '/')
+		if slash < 0 {
+			return path
+		}
+		cut = slash
+	}
+	return path[cut + 1:]
+}
+
+// C (or a header): comments start with "//"; assembly: with "#".
+source_is_c :: proc(source: ^Source_Map, file: int) -> bool {
+	if file < 0 || file >= len(source.files) {
+		return false
+	}
+	path := source.files[file].path
+	return strings.has_suffix(path, ".c") || strings.has_suffix(path, ".h")
 }
 
 // How many bytes a data directive line puts in memory: the size of one
@@ -167,17 +236,20 @@ data_directive_size :: proc(text: string) -> u64 {
 }
 
 source_destroy :: proc(source: ^Source_Map) {
-	delete(source.lines)
+	for file in source.files {
+		delete(file.lines)
+		delete(file.text)
+	}
+	delete(source.files)
 	delete(source.entries)
-	delete(source.text)
 	delete(source.map_text)
 	source^ = {}
 }
 
-// The source line of the instruction at `address`: the entry with the
-// highest address not above it (binary search). ok = false before the
-// first entry.
-source_line_at :: proc(source: ^Source_Map, address: u64) -> (line: int, ok: bool) {
+// The source file and line of the instruction at `address`: the entry
+// with the highest address not above it (binary search). ok = false
+// before the first entry.
+source_line_at :: proc(source: ^Source_Map, address: u64) -> (file: int, line: int, ok: bool) {
 	low, high := 0, len(source.entries)
 	for low < high {
 		middle := (low + high) / 2
@@ -188,9 +260,10 @@ source_line_at :: proc(source: ^Source_Map, address: u64) -> (line: int, ok: boo
 		}
 	}
 	if low == 0 {
-		return 0, false
+		return 0, 0, false
 	}
-	return source.entries[low - 1].line, true
+	entry := source.entries[low - 1]
+	return entry.file, entry.line, true
 }
 
 // The font only has printable ASCII glyphs, so tabs and carriage returns

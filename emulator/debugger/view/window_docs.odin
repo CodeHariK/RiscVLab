@@ -233,11 +233,11 @@ source_word :: proc(session: ^state.Session) -> string {
 	if !session.has_source {
 		return ""
 	}
-	line, known := state.source_line_at(&session.source, session.machine.cpu.pc)
-	if !known || line < 1 || line > len(session.source.lines) {
-		return ""
+	file, line, known := state.source_line_at(&session.source, session.machine.cpu.pc)
+	if !known || state.source_is_c(&session.source, file) {
+		return "" // a C line's first word isn't an instruction
 	}
-	code := session.source.lines[line - 1]
+	code := state.source_text(&session.source, file, line)
 	if hash := strings.index_byte(code, '#'); hash >= 0 {
 		code = code[:hash]
 	}

@@ -194,9 +194,13 @@ source_text_at :: proc(session: ^state.Session, address: u64) -> string {
 	if !session.has_source {
 		return ""
 	}
-	line, known := state.source_line_at(&session.source, address)
-	if !known || line < 1 || line > len(session.source.lines) {
+	file, line, known := state.source_line_at(&session.source, address)
+	text := state.source_text(&session.source, file, line)
+	if !known || text == "" {
 		return ""
 	}
-	return fmt.tprintf("%04d  %s", line, strings.trim_space(session.source.lines[line - 1]))
+	if len(session.source.files) > 1 {
+		return fmt.tprintf("%s:%d  %s", state.source_file_name(&session.source, file), line, strings.trim_space(text))
+	}
+	return fmt.tprintf("%04d  %s", line, strings.trim_space(text))
 }

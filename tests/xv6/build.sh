@@ -18,4 +18,26 @@ if [ ! -d src/.git ]; then
     exit 1
 fi
 make -C src kernel/kernel fs.img
-echo "built $(pwd)/src/kernel/kernel and $(pwd)/src/fs.img"
+
+# kernel/kernel.lines, for the debugger's Source view (rvdbg reads it
+# beside the kernel): which line of which C file each instruction came
+# from, out of the DWARF line table that xv6's -ggdb put in the ELF (the
+# same as tests/programs/Makefile does for the lessons, with many files).
+# objdump names a file on a line of its own ending in ":", before the
+# rows from it: the compile unit's file by its bare name ("start.c:"),
+# others with their folder ("kernel/riscv.h:"); xv6 builds with
+# -ffile-prefix-map, so folders are from src/. Each becomes a
+# "source <absolute path>" line; each row "<address> <line>".
+root=$(pwd)/src
+riscv64-elf-objdump --dwarf=decodedline src/kernel/kernel | awk -v root="$root" '
+    /:$/ && !/^Contents/ && !/file format/ {
+        name = substr($0, 1, length($0) - 1)
+        sub(/^CU: /, "", name)
+        sub(/^\.\//, "", name)
+        path = index(name, "/") ? root "/" name : root "/kernel/" name
+        if (path != current) { print "source " path; current = path }
+        next
+    }
+    $2 ~ /^[0-9]+$/ && $3 ~ /^0x/ { sub(/^0x/, "", $3); print $3, $2 }
+' > src/kernel/kernel.lines
+echo "built $(pwd)/src/kernel/kernel (and kernel.lines) and $(pwd)/src/fs.img"

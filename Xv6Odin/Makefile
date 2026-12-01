@@ -52,12 +52,15 @@ $(BUILD)/kernel_odin.o: $(SOURCES)
 	$(ODIN) build kernel $(ODIN_FLAGS) -out:$(abspath $(BUILD)/ir)
 	$(LLC) $(LLC_FLAGS) $(BUILD)/ir/.ll -o $@
 
-$(BUILD)/entry.o: kernel/entry.S
+# The kernel's assembly: entry.S, riscv.S (the CSR accessors), ...
+ASM_OBJECTS := $(patsubst kernel/%.S,$(BUILD)/%.o,$(wildcard kernel/*.S))
+
+$(BUILD)/%.o: kernel/%.S
 	@mkdir -p $(BUILD)
 	$(CROSS)as -march=rv64imafdc_zicsr -mabi=lp64d -g $< -o $@
 
-$(KERNEL): $(BUILD)/entry.o $(BUILD)/kernel_odin.o kernel/kernel.ld
-	$(CROSS)ld --gc-sections -T kernel/kernel.ld $(BUILD)/entry.o $(BUILD)/kernel_odin.o -o $@
+$(KERNEL): $(ASM_OBJECTS) $(BUILD)/kernel_odin.o kernel/kernel.ld
+	$(CROSS)ld --gc-sections -T kernel/kernel.ld $(ASM_OBJECTS) $(BUILD)/kernel_odin.o -o $@
 	@floats=$$($(CROSS)objdump -d $@ | awk -F'\t' '$$3 ~ /^(c\.)?f/ && $$3 !~ /^fence/' | wc -l); \
 	if [ $$floats -ne 0 ]; then \
 	  echo "error: $@ has $$floats floating-point instructions (the emulator has no F or D):"; \
@@ -71,9 +74,9 @@ run: $(KERNEL)
 	$(EMULATOR) $(KERNEL) --console
 
 check: $(KERNEL)
-	@$(EMULATOR) $(KERNEL) --until "xv6odin kernel is booting" > $(BUILD)/check.log 2>&1 \
-	  && grep -q "xv6odin kernel is booting" $(BUILD)/check.log \
-	  && echo "PASS xv6odin: the kernel booted" \
+	@$(EMULATOR) $(KERNEL) --until "in supervisor mode, in main" > $(BUILD)/check.log 2>&1 \
+	  && grep -q "hart 0: in supervisor mode, in main" $(BUILD)/check.log \
+	  && echo "PASS xv6odin: the kernel booted, and main runs in supervisor mode" \
 	  || (echo "FAIL xv6odin:"; cat $(BUILD)/check.log; exit 1)
 
 debug: $(KERNEL)

@@ -7,7 +7,9 @@ and passes its own usertests on the emulator) is the reference for what
 each piece does.
 
 Layout: `kernel/` holds the kernel (the Odin package `kernel`, plus
-`entry.S` and `kernel.ld`); user programs come later.
+`entry.S`, `riscv.S` and `kernel.ld`); user programs come later. Each
+file is named after the xv6 file it ports (`start.odin` is
+`kernel/start.c`, `riscv.odin` with `riscv.S` is `kernel/riscv.h`).
 
 ## Build and run
 
@@ -42,14 +44,24 @@ Odin has a `freestanding_riscv64` target, and three things need help:
    linker drops the unused ones (`ld --gc-sections`).
 
 `entry.S` gives each hart a stack and calls `start` (start.odin), an
-exported procedure with the C calling convention, which makes the Odin
-context the rest of the kernel uses.
+exported procedure with the C calling convention. `start` sets machine
+mode up and `mret`s into `main` (main.odin), also a C-convention
+procedure, which makes the Odin context (`runtime.default_context()`)
+the rest of the kernel uses.
+
+**CSRs.** xv6 reads and writes control and status registers with inline
+assembly in `riscv.h`. Here each is a two-instruction function in
+`riscv.S` (`r_mhartid: csrr a0, mhartid; ret`), which `riscv.odin`
+declares in a `foreign` block: plain to read, and the same in the
+debugger as any other call. A CSR instruction names its register in its
+encoding, so each register needs a function of its own.
 
 ## Progress
 
 - [x] O1 skeleton: builds, boots ("xv6odin kernel is booting"), runs in
       the debugger with its source
-- [ ] O2 start: machine-mode setup, into supervisor mode
+- [x] O2 start: machine-mode setup (delegation, PMP, the Sstc timer,
+      tp = hart id), mret into main in supervisor mode
 - [ ] O3 console and printf
 - [ ] O4 page allocator, kernel page table, paging on
 - [ ] O5 traps, timer interrupts, the PLIC

@@ -119,6 +119,7 @@ Proc :: struct {
 	trapframe: ^Trapframe, // the page trampoline.S saves user registers in
 	ctx:       Context, // swtch here to run the process
 	ofile:     [NOFILE]^File, // open files, by file descriptor
+	cwd:       ^Inode, // the current directory
 	name:      [16]u8, // for debugging
 }
 
@@ -289,6 +290,7 @@ userinit :: proc() {
 	p.trapframe.epc = 0 // the user pc
 	p.trapframe.sp = PGSIZE // the user stack pointer
 	copy(p.name[:], "initcode")
+	p.cwd = namei("/") // (no disk read: "/" is just iget)
 
 	// The console as file descriptor 0, read and write (init's
 	// open("console") once there is a file system, O7).
@@ -357,12 +359,13 @@ kfork :: proc() -> int {
 	// The same user registers, but fork returns 0 in the child.
 	np.trapframe^ = p.trapframe^
 	np.trapframe.a0 = 0
-	// The same open files. (O7: the current directory.)
+	// The same open files and current directory.
 	for f, fd in p.ofile {
 		if f != nil {
 			np.ofile[fd] = filedup(f)
 		}
 	}
+	np.cwd = idup(p.cwd)
 	np.name = p.name
 	pid := np.pid
 	release(&np.lock)
@@ -398,13 +401,17 @@ kexit :: proc(status: int) -> ! {
 	when TRACE {
 		printk("pid %d %s: exit(%d)\n", p.pid, proc_name(p), status)
 	}
-	// Close the open files. (O7: let go of the current directory.)
+	// Close the open files, let go of the current directory.
 	for &f in p.ofile {
 		if f != nil {
 			fileclose(f)
 			f = nil
 		}
 	}
+	begin_op()
+	iput(p.cwd)
+	end_op()
+	p.cwd = nil
 
 	acquire(&wait_lock)
 	reparent(p)
@@ -570,6 +577,22 @@ forkret :: proc "c" () {
 		// The file system: its setup reads the disk, which sleeps, so it
 		// runs in a process. (O7d: then kexec("/init").)
 		fsinit(ROOTDEV)
+		when TRACE {
+			// O7b's check, until exec loads /init (O7d): two files on
+			// the disk, by path.
+			for path in ([]string{"/init", "/README", "/console"}) {
+				begin_op()
+				ip := namei(path)
+				if ip == nil {
+					printk("namei %s: not found\n", path)
+				} else {
+					ilock(ip)
+					printk("namei %s: inode %d, type %d, %d bytes, %d links\n", path, ip.inum, ip.type, ip.size, ip.nlink)
+					iunlockput(ip)
+				}
+				end_op()
+			}
+		}
 	}
 	// Into user mode: prepare_return sets the CSRs, and userret (in the
 	// trampoline page) switches to the user page table and srets.

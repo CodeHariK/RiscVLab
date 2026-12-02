@@ -90,7 +90,7 @@ and, where it teaches something new, a lesson.
 - [ ] Port xv6 piece by piece (Xv6Odin): O2 start (machine mode, into
       supervisor mode; done), O3 console and printk (done), O4 kalloc and paging (done),
       O5 traps, timer, PLIC (done), O6 processes and user mode (done), O7 the file system and
-      the virtio disk (O7a disk and buffer cache done), O8 stock xv6's user programs, then
+      the virtio disk (O7a disk and buffer cache, O7b log, inodes and paths done), O8 stock xv6's user programs, then
       usertests
 
 ## Graphics and games

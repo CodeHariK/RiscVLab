@@ -160,7 +160,11 @@ doesn't show it.)
 - [ ] O7 the file system and the virtio disk
   - [x] O7a the virtio disk driver, sleep-locks, the buffer cache; fsinit
         reads the superblock (make TRACE=1 prints it)
-  - [ ] O7b the log, inodes, directories: namei
+  - [x] O7b the log (begin_op, end_op, log_write, recovery), blocks
+        (balloc, bfree), inodes (iget, ilock, iput, readi, writei, bmap,
+        itrunc), directories (dirlookup, dirlink), paths (namei,
+        nameiparent); a process's current directory. make TRACE=1 looks
+        up /init and /README
   - [ ] O7c files on disk, open, fstat, mknod, mkdir, chdir, link, unlink,
         pipes
   - [ ] O7d exec: stock /init from the disk, and sh's prompt

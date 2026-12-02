@@ -12,12 +12,19 @@
         .equ SYS_fork,    1
         .equ SYS_exit,    2
         .equ SYS_wait,    3
+        .equ SYS_read,    5
         .equ SYS_kill,    6
+        .equ SYS_dup,    10
+        .equ SYS_write,  16
+        .equ SYS_close,  21
         .equ SYS_getpid, 11
         .equ SYS_sbrk,   12
         .equ SYS_pause,  13
         .equ SYS_uptime, 14
         .equ SBRK_LAZY,  2
+        # The lengths of the strings at the end (li can't use labels below).
+        .equ HELLO_LEN, 22   # "hello from user space\n"
+        .equ TYPED_LEN, 11   # "you typed: "
 
         .section .rodata.initcode, "a"
         .globl initcode
@@ -110,6 +117,63 @@ killchild2:
         li t1, -1
         bne a0, t1, fail
 
+        # The console: userinit opened it as fd 0 (init's open("console")
+        # once there is a file system); dup(0) twice makes 1 and 2, the
+        # standard output and error, as init does.
+        li a0, 0
+        li a7, SYS_dup
+        ecall
+        li t1, 1
+        bne a0, t1, fail
+        li a0, 0
+        li a7, SYS_dup
+        ecall
+        li t1, 2
+        bne a0, t1, fail
+
+        # write(1, hello, 22)
+        li a0, 1
+        lla a1, hello
+        li a2, HELLO_LEN
+        li a7, SYS_write
+        ecall
+        li t1, HELLO_LEN
+        bne a0, t1, fail
+
+        # read(0, buf, 64): a line typed on the console, into 64 bytes of
+        # stack; then write(1, "you typed: ") and the line back.
+        addi sp, sp, -64
+        li a0, 0
+        mv a1, sp
+        li a2, 64
+        li a7, SYS_read
+        ecall
+        blez a0, fail
+        mv s1, a0
+        li a0, 1
+        lla a1, typed
+        li a2, TYPED_LEN
+        li a7, SYS_write
+        ecall
+        li a0, 1
+        mv a1, sp
+        mv a2, s1
+        li a7, SYS_write
+        ecall
+
+        # close(2); then write(2, ...) fails: -1.
+        li a0, 2
+        li a7, SYS_close
+        ecall
+        bnez a0, fail
+        li a0, 2
+        lla a1, hello
+        li a2, 1
+        li a7, SYS_write
+        ecall
+        li t1, -1
+        bne a0, t1, fail
+
         # Then sleep, a second at a time, for ever.
 forever:
         li a0, 10
@@ -123,4 +187,17 @@ fail:
         li a0, 1
         li a7, SYS_exit
         ecall
+
+hello:
+        .ascii "hello from user space\n"
+hello_end:
+        .if hello_end - hello != HELLO_LEN
+        .error "HELLO_LEN"
+        .endif
+typed:
+        .ascii "you typed: "
+typed_end:
+        .if typed_end - typed != TYPED_LEN
+        .error "TYPED_LEN"
+        .endif
 initcode_end:

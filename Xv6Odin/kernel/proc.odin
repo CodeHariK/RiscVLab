@@ -1,6 +1,7 @@
 package kernel
 
 import "base:intrinsics"
+import "base:runtime"
 
 // Processes: xv6's kernel/proc.h and proc.c. The process table, the
 // per-CPU state, the scheduler, sleeping and waking up, and a process's
@@ -117,6 +118,7 @@ Proc :: struct {
 	pagetable: Pagetable, // its user page table
 	trapframe: ^Trapframe, // the page trampoline.S saves user registers in
 	ctx:       Context, // swtch here to run the process
+	ofile:     [NOFILE]^File, // open files, by file descriptor
 	name:      [16]u8, // for debugging
 }
 
@@ -287,6 +289,16 @@ userinit :: proc() {
 	p.trapframe.epc = 0 // the user pc
 	p.trapframe.sp = PGSIZE // the user stack pointer
 	copy(p.name[:], "initcode")
+
+	// The console as file descriptor 0, read and write (init's
+	// open("console") once there is a file system, O7).
+	f := filealloc()
+	f.type = .DEVICE
+	f.major = CONSOLE
+	f.readable = true
+	f.writable = true
+	p.ofile[0] = f
+
 	p.state = .RUNNABLE
 	release(&p.lock)
 }
@@ -345,7 +357,12 @@ kfork :: proc() -> int {
 	// The same user registers, but fork returns 0 in the child.
 	np.trapframe^ = p.trapframe^
 	np.trapframe.a0 = 0
-	// (O6d: the open files; O7: the current directory.)
+	// The same open files. (O7: the current directory.)
+	for f, fd in p.ofile {
+		if f != nil {
+			np.ofile[fd] = filedup(f)
+		}
+	}
 	np.name = p.name
 	pid := np.pid
 	release(&np.lock)
@@ -381,7 +398,13 @@ kexit :: proc(status: int) -> ! {
 	when TRACE {
 		printk("pid %d %s: exit(%d)\n", p.pid, proc_name(p), status)
 	}
-	// (O6d: close the open files; O7: let go of the current directory.)
+	// Close the open files. (O7: let go of the current directory.)
+	for &f in p.ofile {
+		if f != nil {
+			fileclose(f)
+			f = nil
+		}
+	}
 
 	acquire(&wait_lock)
 	reparent(p)
@@ -590,6 +613,28 @@ wakeup :: proc(chan: rawptr) {
 		}
 		release(&p.lock)
 	}
+}
+
+// Copies `length` bytes to `dst`: a user address of this process if
+// `user`, else a kernel address. 0, or -1.
+either_copyout :: proc(user: bool, dst: uintptr, src: rawptr, length: uintptr) -> int {
+	if user {
+		p := myproc()
+		return copyout(p.pagetable, p.sz, dst, src, length)
+	}
+	runtime.mem_copy(rawptr(dst), src, int(length))
+	return 0
+}
+
+// Copies `length` bytes from `src`: a user address of this process if
+// `user`, else a kernel address. 0, or -1.
+either_copyin :: proc(dst: rawptr, user: bool, src: uintptr, length: uintptr) -> int {
+	if user {
+		p := myproc()
+		return copyin(p.pagetable, p.sz, dst, src, length)
+	}
+	runtime.mem_copy(dst, rawptr(src), int(length))
+	return 0
 }
 
 // Ctrl-P: a line per process. No lock, so a stuck machine still answers.

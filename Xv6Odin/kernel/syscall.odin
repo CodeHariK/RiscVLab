@@ -16,11 +16,15 @@ TRACE :: #config(TRACE, false)
 SYS_fork :: 1
 SYS_exit :: 2
 SYS_wait :: 3
+SYS_read :: 5
 SYS_kill :: 6
 SYS_getpid :: 11
 SYS_sbrk :: 12
 SYS_pause :: 13
+SYS_dup :: 10
 SYS_uptime :: 14
+SYS_write :: 16
+SYS_close :: 21
 
 Syscall :: struct {
 	name:  string,
@@ -32,11 +36,15 @@ syscalls := [?]Syscall {
 	SYS_fork   = {"fork", 0, sys_fork},
 	SYS_exit   = {"exit", 1, sys_exit}, // doesn't return: kexit traces it
 	SYS_wait   = {"wait", 1, sys_wait},
+	SYS_read   = {"read", 3, sys_read},
 	SYS_kill   = {"kill", 1, sys_kill},
+	SYS_dup    = {"dup", 1, sys_dup},
 	SYS_getpid = {"getpid", 0, sys_getpid},
 	SYS_sbrk   = {"sbrk", 2, sys_sbrk},
 	SYS_pause  = {"pause", 1, sys_pause},
 	SYS_uptime = {"uptime", 0, sys_uptime},
+	SYS_write  = {"write", 3, sys_write},
+	SYS_close  = {"close", 1, sys_close},
 }
 
 syscall :: proc() {

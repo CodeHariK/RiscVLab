@@ -16,7 +16,7 @@ file is named after the xv6 file it ports (`start.odin` is
 ```
 make            # build/kernel, an ELF starting at 0x80000000
 make run        # on the emulator, the console in this terminal (Ctrl-A x quits)
-make check      # boot the TRACE kernel and check what it prints
+make check      # boot the kernel and the TRACE kernel, check what they print
 make TRACE=1    # a kernel that prints every system call (build/trace/kernel)
 make debug      # open it in the step debugger: the Source tab shows the Odin code
 ```
@@ -101,7 +101,26 @@ pid 3 initcode: pause(10) -> -1
 pid 3 initcode: exit(-1)
 pid 1 initcode: wait(4080) -> 3
 pid 1 initcode: wait(0) -> -1
+pid 1 initcode: dup(0) -> 1
+pid 1 initcode: dup(0) -> 2
+hello from user space
+pid 1 initcode: write(1, 324, 22) -> 22
+pid 1 initcode: read(0, 4016, 64) -> 3
+...
 ```
+
+Without TRACE, all the console shows is initcode's own writes:
+
+```
+hello from user space
+you typed: hi
+```
+
+The console is a device file: userinit gives pid 1 the console as file
+descriptor 0 (init will open("console") once there is a file system),
+and read and write on it go through devsw[CONSOLE] to consoleread (a
+whole typed line) and consolewrite (uartwrite: the writer sleeps until
+the UART's interrupt says each byte is out).
 
 (A child's fork returns 0 through forkret, not syscall, so the trace
 doesn't show it.)
@@ -122,7 +141,7 @@ doesn't show it.)
       interrupts (clockintr, stimecmp), the PLIC, the UART's interrupt
       and the console's input (consoleintr: line editing, echo); wakeup
       and procdump are empty until there are processes
-- [ ] O6 processes, the scheduler, user mode
+- [x] O6 processes, the scheduler, user mode
   - [x] O6a the process table, a kernel stack per process (with a guard
         page), swtch, scheduler / sched / yield, sleep / wakeup, a timer
         interrupt yielding; pid 1 runs only its kernel half and sleeps on
@@ -131,6 +150,8 @@ doesn't show it.)
         copyout, lazy sbrk pages: vmfault), usertrap / prepare_return,
         system calls (getpid, sbrk, pause, uptime; make TRACE=1), initcode
   - [x] O6c fork (uvmcopy), exit (reparent, ZOMBIE), wait, kill
-  - [ ] O6d the console as a file: "hello from user space"
+  - [x] O6d the console as a device file (file.odin: the file table,
+        devsw; consoleread / consolewrite, uartwrite), read, write, dup,
+        close: "hello from user space"
 - [ ] O7 system calls, the file system, the virtio disk
 - [ ] O8 stock xv6's user programs (init, sh, ls, ...), then usertests

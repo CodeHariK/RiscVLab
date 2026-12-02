@@ -25,6 +25,7 @@ main :: proc "c" () {
 		trapinithart() // install kernel trap vector
 		plicinit() // set up interrupt controller
 		plicinithart() // ask PLIC for device interrupts
+		fileinit() // file table
 		userinit() // first user process
 		intrinsics.atomic_thread_fence(.Seq_Cst)
 		intrinsics.volatile_store(&started, true)

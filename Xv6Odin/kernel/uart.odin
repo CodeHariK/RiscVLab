@@ -6,10 +6,11 @@ import "base:intrinsics"
 // uses: xv6's kernel/uart.c. Its registers are memory-mapped at UART0
 // (0x10000000 on QEMU's virt board and in the emulator; docs: uart).
 //
-// The setup, the output that waits (uartputc_sync, for the kernel's own
-// messages), and the interrupt (uartintr: typed bytes go to the
-// console). Output by interrupt (uartwrite, for processes' write calls)
-// needs a process to put to sleep: it comes in O6.
+// The setup, output by interrupt (uartwrite, for processes' write
+// calls: the writer sleeps while the UART is busy), the output that waits
+// (uartputc_sync, for the kernel's own messages), and the interrupt
+// (uartintr: typed bytes go to the console; a finished byte wakes the
+// writer).
 
 UART0 :: uintptr(0x1000_0000)
 
@@ -52,11 +53,29 @@ uartinit :: proc "contextless" () {
 	initlock(&tx_lock, "uart")
 }
 
-// Output by interrupt (uartwrite, O6): the lock, whether the UART is busy
+// Output by interrupt (uartwrite): the lock, whether the UART is busy
 // sending, and the address writers sleep on.
 tx_lock: Spinlock
 tx_busy: bool
 tx_chan: int
+
+// Sends `buf`, a byte at a time: after each, the process sleeps until the
+// UART's interrupt says it is done (uartintr clears tx_busy). Only from a
+// process (write calls), not from interrupts or printk.
+uartwrite :: proc(buf: []u8) {
+	acquire(&tx_lock)
+	for c in buf {
+		for tx_busy {
+			sleep_prepare(&tx_chan)
+			release(&tx_lock)
+			sleep()
+			acquire(&tx_lock)
+		}
+		uart_write(THR, c)
+		tx_busy = true
+	}
+	release(&tx_lock)
+}
 
 // Sends one byte, spinning until the UART can take it: for the kernel's
 // printk and for echoing typed characters, which can't wait for an

@@ -167,8 +167,9 @@ devintr :: proc() -> int {
 		case 0:
 		case UART0_IRQ:
 			uartintr()
+		case VIRTIO0_IRQ:
+			virtio_disk_intr()
 		case:
-			// (O7: the virtio disk.)
 			printk("unexpected interrupt irq=%d\n", irq)
 		}
 		// Each device interrupts once at a time: let it again.

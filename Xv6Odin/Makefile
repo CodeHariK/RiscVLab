@@ -33,6 +33,10 @@ LLVM_BIN ?= $(shell brew --prefix llvm@22 2>/dev/null)/bin
 LLC     := $(LLVM_BIN)/llc
 EMULATOR := ../emulator/build/rvemu
 DEBUGGER := ../emulator/build/rvdbg
+# The disk: stock xv6's file system image, with its user programs
+# (../tests/xv6: fetch.sh, then build.sh). The emulator works on a copy
+# in memory, so the image doesn't change.
+DISK    := ../tests/xv6/src/fs.img
 
 BUILD   := build
 # make TRACE=1: the kernel prints every system call (syscall.odin), built
@@ -85,26 +89,31 @@ $(KERNEL): $(ASM_OBJECTS) $(BUILD)/kernel_odin.o kernel/kernel.ld
 	@sh ../tests/elf_lines.sh $@ $(CURDIR) > $(KERNEL).lines
 	$(CROSS)objdump -d $@ > $(KERNEL).dis
 
-run: $(KERNEL)
-	$(EMULATOR) $(KERNEL) --console
+$(DISK):
+	@echo "error: no $(DISK): run ../tests/xv6/fetch.sh, then ../tests/xv6/build.sh"; exit 1
+
+run: $(KERNEL) $(DISK)
+	$(EMULATOR) $(KERNEL) --disk $(DISK) --console
 
 # Boots each kernel, typing "hi" and Enter, and looks for the lines it
 # must have printed:
 #   - the kernel: the console echoes what is typed, and initcode writes
 #     "hello from user space" and then the line it read back;
-#   - the TRACE kernel: initcode's system calls (whose trace lines would
-#     split the lines above), up to its last one, the second uptime at
-#     least 2 ticks after the first.
+#   - the TRACE kernel: the superblock fsinit read from the disk (as
+#     stock mkfs made it), and initcode's system calls (whose trace lines
+#     would split the lines above), up to its last one, the second uptime
+#     at least 2 ticks after the first.
 # initcode checks the results itself: if one is wrong, init exits and the
 # kernel panics (--until panic). --max-steps: a read that never gets its
 # line can't hang the check.
-CHECK_RUN   := --input "$$(printf 'hi\r')" --max-steps 1000000000 --until panic
+CHECK_RUN   := --disk $(DISK) --input "$$(printf 'hi\r')" --max-steps 1000000000 --until panic
+CHECK_FS    := fs: 2000 blocks, 1953 data, 200 inodes, 31 log at 2, inodes at 33, bitmap at 46
 CHECK_LINES := "getpid() -> 1" "sbrk(4096, 2) -> 4096" "pause(2) -> 0" \
                "fork() -> 2" "exit(7)" "wait(4080) -> 2" \
                "kill(3) -> 0" "exit(-1)" "wait(4080) -> 3" "wait(0) -> -1" \
                "dup(0) -> 1" "dup(0) -> 2" "write(1, [0-9]*, 22) -> 22" \
                "read(0, 4016, 64) -> 3" "close(2) -> 0" "write(2, [0-9]*, 1) -> -1"
-check: $(KERNEL)
+check: $(KERNEL) $(DISK)
 	@$(MAKE) --no-print-directory TRACE=1 all
 	@$(EMULATOR) $(KERNEL) $(CHECK_RUN) --until "you typed: hi" > build/check.log 2>&1; \
 	$(EMULATOR) build/trace/kernel $(CHECK_RUN) --until ", 1) -> -1" > build/check-trace.log 2>&1; \
@@ -112,17 +121,18 @@ check: $(KERNEL)
 	for line in "xv6odin kernel is booting" "hi" "hello from user space" "you typed: hi"; do \
 	  grep -q "^$$line$$" build/check.log || { echo "missing: $$line"; ok=0; }; \
 	done; \
+	grep -q "^$(CHECK_FS)$$" build/check-trace.log || { echo "missing: $(CHECK_FS)"; ok=0; }; \
 	for line in $(CHECK_LINES); do \
 	  grep -q "^pid [0-9]* initcode: $$line$$" build/check-trace.log || { echo "missing: $$line"; ok=0; }; \
 	done; \
 	up=$$(sed -n 's/^pid 1 initcode: uptime() -> //p' build/check-trace.log | tr '\n' ' '); \
 	echo $$up | awk '{ exit !($$2 - $$1 >= 2) }' || ok=0; \
 	if [ $$ok = 1 ]; then \
-	  echo "PASS xv6odin: hello from user space; read, write, dup, close, fork, exit, wait, kill"; \
+	  echo "PASS xv6odin: the disk's superblock; hello from user space; read, write, dup, close, fork, exit, wait, kill"; \
 	else echo "FAIL xv6odin:"; cat build/check.log build/check-trace.log; exit 1; fi
 
-debug: $(KERNEL)
-	$(DEBUGGER) $(KERNEL)
+debug: $(KERNEL) $(DISK)
+	$(DEBUGGER) $(KERNEL) --disk $(DISK)
 
 clean:
 	rm -rf $(BUILD)

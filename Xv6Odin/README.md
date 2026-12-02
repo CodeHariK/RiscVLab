@@ -21,6 +21,10 @@ make TRACE=1    # a kernel that prints every system call (build/trace/kernel)
 make debug      # open it in the step debugger: the Source tab shows the Odin code
 ```
 
+The disk is stock xv6's file system image (`../tests/xv6/src/fs.img`,
+from `../tests/xv6/fetch.sh` then `build.sh`), with its user programs;
+the emulator works on a copy, so the image doesn't change.
+
 Needs: the Odin compiler (Homebrew `odin`), the LLVM it is built with
 (Homebrew `llvm@22`, which `odin` depends on: its `llc`), riscv64-elf
 binutils, and the emulator built (`make -C ../emulator all debugger`).
@@ -153,5 +157,11 @@ doesn't show it.)
   - [x] O6d the console as a device file (file.odin: the file table,
         devsw; consoleread / consolewrite, uartwrite), read, write, dup,
         close: "hello from user space"
-- [ ] O7 system calls, the file system, the virtio disk
+- [ ] O7 the file system and the virtio disk
+  - [x] O7a the virtio disk driver, sleep-locks, the buffer cache; fsinit
+        reads the superblock (make TRACE=1 prints it)
+  - [ ] O7b the log, inodes, directories: namei
+  - [ ] O7c files on disk, open, fstat, mknod, mkdir, chdir, link, unlink,
+        pipes
+  - [ ] O7d exec: stock /init from the disk, and sh's prompt
 - [ ] O8 stock xv6's user programs (init, sh, ls, ...), then usertests

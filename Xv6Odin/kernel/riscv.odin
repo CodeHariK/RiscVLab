@@ -103,6 +103,7 @@ foreign {
 	r_stval :: proc "c" () -> u64 ---
 	wfi :: proc "c" () ---
 	sfence_vma :: proc "c" () ---
+	io_fence :: proc "c" () ---
 	w_stimecmp :: proc "c" (x: u64) ---
 	r_time :: proc "c" () -> u64 ---
 

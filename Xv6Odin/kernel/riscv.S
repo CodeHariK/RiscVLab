@@ -75,6 +75,13 @@ sfence_vma:
         sfence.vma zero, zero
         ret
 
+        # Order memory-mapped device accesses (and memory the device reads
+        # or writes, as the virtio queues) against each other.
+        .global io_fence
+io_fence:
+        fence iorw, iorw
+        ret
+
         # Wait for an interrupt (the hart may sleep until one is pending).
         .global wfi
 wfi:

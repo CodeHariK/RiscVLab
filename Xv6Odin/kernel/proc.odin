@@ -567,7 +567,9 @@ forkret :: proc "c" () {
 
 	if forkret_first {
 		forkret_first = false
-		// (O7: the file system, then kexec("/init").)
+		// The file system: its setup reads the disk, which sleeps, so it
+		// runs in a process. (O7d: then kexec("/init").)
+		fsinit(ROOTDEV)
 	}
 	// Into user mode: prepare_return sets the CSRs, and userret (in the
 	// trampoline page) switches to the user page table and srets.

@@ -257,18 +257,14 @@ uvmcopy :: proc(old: Pagetable, new: Pagetable, sz: uintptr) -> int {
 	return 0
 }
 
-// Loads the first user program into page 0 of `pagetable`, readable,
-// writable and executable (until O7 loads /init from the file system).
-uvmfirst :: proc(pagetable: Pagetable, code: []u8) {
-	if len(code) >= PGSIZE {
-		panic("uvmfirst: more than a page")
+// Takes PTE_U off the page at `va`: exec's guard page below the user
+// stack, which user code can't touch.
+uvmclear :: proc(pagetable: Pagetable, va: uintptr) {
+	pte := walk(pagetable, va, false)
+	if pte == nil {
+		panic("uvmclear")
 	}
-	mem := kalloc()
-	runtime.memset(mem, 0, PGSIZE)
-	if mappages(pagetable, 0, PGSIZE, uintptr(mem), PTE_W | PTE_R | PTE_X | PTE_U) != 0 {
-		panic("uvmfirst: mappages")
-	}
-	runtime.mem_copy(mem, raw_data(code), len(code))
+	pte^ &~= PTE_U
 }
 
 // Copies `length` bytes from the kernel's `src` to user address `dstva`

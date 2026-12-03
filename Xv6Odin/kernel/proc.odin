@@ -271,27 +271,13 @@ proc_freepagetable :: proc(pagetable: Pagetable, sz: uintptr) {
 	uvmfree(pagetable, sz)
 }
 
-// The first user program (initcode.S), assembled into the kernel.
-foreign {
-	@(link_name = "initcode")
-	initcode: [0]u8
-	@(link_name = "initcode_end")
-	initcode_end: [0]u8
-}
-
-// The first process: initcode in page 0, run from address 0 with its
-// stack at the top of the page. (O7: kexec("/init") instead.)
+// The first process. Its first scheduling starts the file system and
+// execs /init, in forkret: both read the disk, which only a process can
+// wait for.
 userinit :: proc() {
 	p := allocproc()
 	initproc = p
-	code := ([^]u8)(&initcode)[:uintptr(&initcode_end) - uintptr(&initcode)]
-	uvmfirst(p.pagetable, code)
-	p.sz = PGSIZE
-	p.trapframe.epc = 0 // the user pc
-	p.trapframe.sp = PGSIZE // the user stack pointer
-	copy(p.name[:], "initcode")
 	p.cwd = namei("/") // (no disk read: "/" is just iget)
-
 	p.state = .RUNNABLE
 	release(&p.lock)
 }
@@ -566,23 +552,13 @@ forkret :: proc "c" () {
 	if forkret_first {
 		forkret_first = false
 		// The file system: its setup reads the disk, which sleeps, so it
-		// runs in a process. (O7d: then kexec("/init").)
+		// runs in a process.
 		fsinit(ROOTDEV)
-		when TRACE {
-			// O7b's check, until exec loads /init (O7d): two files on
-			// the disk, by path.
-			for path in ([]string{"/init", "/README", "/console"}) {
-				begin_op()
-				ip := namei(path)
-				if ip == nil {
-					printk("namei %s: not found\n", path)
-				} else {
-					ilock(ip)
-					printk("namei %s: inode %d, type %d, %d bytes, %d links\n", path, ip.inum, ip.type, ip.size, ip.nlink)
-					iunlockput(ip)
-				}
-				end_op()
-			}
+		// Now kexec can read the disk. argc into a0 (main's first
+		// argument).
+		p.trapframe.a0 = u64(kexec("/init", {"/init"}))
+		if i64(p.trapframe.a0) == -1 {
+			panic("exec")
 		}
 	}
 	// Into user mode: prepare_return sets the CSRs, and userret (in the

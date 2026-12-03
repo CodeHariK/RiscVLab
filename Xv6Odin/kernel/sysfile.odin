@@ -1,6 +1,6 @@
 package kernel
 
-// The file system calls: xv6's kernel/sysfile.c. (exec comes in O7d.)
+// The file system calls: xv6's kernel/sysfile.c.
 // Each call that may change the disk runs inside begin_op / end_op.
 
 O_RDONLY :: 0x000 // open's modes (xv6's fcntl.h)
@@ -410,4 +410,48 @@ sys_pipe :: proc() -> u64 {
 		return ERROR
 	}
 	return 0
+}
+
+// exec(path, argv): argv is a user array of string pointers ending in 0.
+// Each string is copied into a page of its own until kexec has put them on
+// the new stack. Doesn't return on success (the new program runs).
+sys_exec :: proc() -> u64 {
+	path_buf: [MAXPATH]u8
+	path, ok := argstr(0, path_buf[:])
+	if !ok {
+		return ERROR
+	}
+	uargv := argaddr(1)
+	pages: [MAXARG]rawptr
+	argv: [MAXARG]string
+	argc := 0
+	defer {
+		for page in pages[:argc] {
+			kfree(page)
+		}
+	}
+	for {
+		if argc >= MAXARG {
+			return ERROR
+		}
+		uarg, fetched := fetchaddr(uargv + uintptr(argc) * size_of(u64))
+		if !fetched {
+			return ERROR
+		}
+		if uarg == 0 {
+			break
+		}
+		page := kalloc()
+		if page == nil {
+			return ERROR
+		}
+		pages[argc] = page
+		argc += 1
+		arg, got := fetchstr(uintptr(uarg), ([^]u8)(page)[:PGSIZE])
+		if !got {
+			return ERROR
+		}
+		argv[argc - 1] = arg
+	}
+	return u64(kexec(path, argv[:argc]))
 }

@@ -7,7 +7,8 @@ and passes its own usertests on the emulator) is the reference for what
 each piece does.
 
 Layout: `kernel/` holds the kernel (the Odin package `kernel`, plus
-`entry.S`, `riscv.S` and `kernel.ld`); user programs come later. Each
+`entry.S`, `riscv.S` and `kernel.ld`). The user programs are stock
+xv6's, on its disk image. Each
 file is named after the xv6 file it ports (`start.odin` is
 `kernel/start.c`, `riscv.odin` with `riscv.S` is `kernel/riscv.h`).
 
@@ -16,7 +17,7 @@ file is named after the xv6 file it ports (`start.odin` is
 ```
 make            # build/kernel, an ELF starting at 0x80000000
 make run        # on the emulator, the console in this terminal (Ctrl-A x quits)
-make check      # boot the kernel and the TRACE kernel, check what they print
+make check      # boot into stock xv6's sh, type ls, a pipe and echo, check the output
 make TRACE=1    # a kernel that prints every system call (build/trace/kernel)
 make debug      # open it in the step debugger: the Source tab shows the Odin code
 ```
@@ -79,56 +80,41 @@ Odin already has `panic("message")` (and `assert`), which calls the
 context's `assertion_failure_proc`; main sets that to `kernel_panic`, so
 xv6's `panic("kfree")` reads the same here and prints "panic: kfree".
 
-**The first user program.** Until there is a file system to load
-`/init` from (O7), pid 1 runs `initcode.S`: assembled into the kernel's
-read-only data (between the symbols `initcode` and `initcode_end`), copied
-into page 0 of its memory by `userinit`, and run there in user mode. It
-runs at address 0, not where it was assembled, so it uses only
-pc-relative code. It checks the results it gets (a wrong one makes
-init exit, and the kernel panics), and `make TRACE=1` shows its system
-calls:
+**Booting into stock xv6.** The first process's first scheduling
+(forkret) starts the file system, then execs `/init` from the disk:
+stock xv6's init, built from xv6's C. init makes the console device
+(mknod "console", major CONSOLE) and opens it as fds 0, 1 and 2, then
+forks and execs `sh`:
 
 ```
-pid 1 initcode: getpid() -> 1
-pid 1 initcode: sbrk(4096, 2) -> 4096
-pid 1 initcode: uptime() -> 1
-pid 1 initcode: pause(2) -> 0
-pid 1 initcode: uptime() -> 3
-pid 1 initcode: fork() -> 2
-pid 2 initcode: pause(1) -> 0
-pid 2 initcode: exit(7)
-pid 1 initcode: wait(4080) -> 2
-pid 1 initcode: fork() -> 3
-pid 1 initcode: pause(1) -> 0
-pid 1 initcode: kill(3) -> 0
-pid 3 initcode: pause(10) -> -1
-pid 3 initcode: exit(-1)
-pid 1 initcode: wait(4080) -> 3
-pid 1 initcode: wait(0) -> -1
-pid 1 initcode: dup(0) -> 1
-pid 1 initcode: dup(0) -> 2
-hello from user space
-pid 1 initcode: write(1, 324, 22) -> 22
-pid 1 initcode: read(0, 4016, 64) -> 3
+xv6odin kernel is booting
+
+init: starting sh
+$ ls
+.              1 1 1024
+..             1 1 1024
+README         2 2 2441
 ...
+$ echo hello | wc
+1 1 6
 ```
 
-The console is a device file: initcode does what init does, open
-"console" and, when fs.img has none, mknod it (major CONSOLE) and open
-it again, as fd 0. read and write on it go through devsw[CONSOLE] to
-consoleread (a whole typed line) and consolewrite (uartwrite: the writer
-sleeps until the UART's interrupt says each byte is out). Then initcode
-sends hello through a file it makes on the disk (mkdir, chdir, open with
-O_CREATE, link, unlink, fstat) and through a pipe:
+`make TRACE=1` shows each system call, with its arguments and result
+(trace lines split the programs' own output):
 
 ```
-hello from user space
-you typed: hi
-file: hello from user space
-pipe: hello from user space
+pid 1 init: mknod(2432, 1, 0) -> 0
+pid 1 init: open(2432, 2) -> 0
+pid 1 init: dup(0) -> 1
+pid 1 init: dup(0) -> 2
+...
+pid 1 init: fork() -> 2
+pid 2 sh: exec(2488, 4096) -> 1
 ```
 
-(A child's fork returns 0 through forkret, not syscall, so the trace
+(Until exec worked, O6 and O7c tested the kernel with `initcode.S`, a
+user program in assembly built into the kernel; it is in the history.
+A child's fork returns 0 through forkret, not syscall, so the trace
 doesn't show it.)
 
 ## Progress
@@ -159,7 +145,7 @@ doesn't show it.)
   - [x] O6d the console as a device file (file.odin: the file table,
         devsw; consoleread / consolewrite, uartwrite), read, write, dup,
         close: "hello from user space"
-- [ ] O7 the file system and the virtio disk
+- [x] O7 the file system and the virtio disk
   - [x] O7a the virtio disk driver, sleep-locks, the buffer cache; fsinit
         reads the superblock (make TRACE=1 prints it)
   - [x] O7b the log (begin_op, end_op, log_write, recovery), blocks
@@ -170,5 +156,7 @@ doesn't show it.)
   - [x] O7c files on disk and pipes in the file table (pipe.odin); open,
         fstat, mknod, mkdir, chdir, link, unlink, pipe, sync; copyinstr,
         argstr
-  - [ ] O7d exec: stock /init from the disk, and sh's prompt
+  - [x] O7d exec (elf.odin, exec.odin: the segments, a guard page and
+        the stack with argv; sys_exec); forkret execs stock /init, which
+        starts sh
 - [ ] O8 stock xv6's user programs (init, sh, ls, ...), then usertests

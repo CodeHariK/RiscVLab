@@ -6,8 +6,8 @@ package kernel
 // a0, which userret restores.
 //
 // Built with TRACE (make TRACE=1), every call is printed:
-//   pid 1 initcode: sbrk(4096, 2) -> 4096
-//   pid 2 initcode: exit(7)
+//   pid 2 sh: exec(2488, 4096) -> 1
+//   pid 3 echo: exit(0)
 
 TRACE :: #config(TRACE, false)
 
@@ -19,6 +19,7 @@ SYS_wait :: 3
 SYS_pipe :: 4
 SYS_read :: 5
 SYS_kill :: 6
+SYS_exec :: 7
 SYS_getpid :: 11
 SYS_sbrk :: 12
 SYS_pause :: 13
@@ -48,6 +49,7 @@ syscalls := [?]Syscall {
 	SYS_pipe   = {"pipe", 1, sys_pipe},
 	SYS_read   = {"read", 3, sys_read},
 	SYS_kill   = {"kill", 1, sys_kill},
+	SYS_exec   = {"exec", 2, sys_exec},
 	SYS_fstat  = {"fstat", 2, sys_fstat},
 	SYS_chdir  = {"chdir", 1, sys_chdir},
 	SYS_dup    = {"dup", 1, sys_dup},

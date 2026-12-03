@@ -16,15 +16,24 @@ TRACE :: #config(TRACE, false)
 SYS_fork :: 1
 SYS_exit :: 2
 SYS_wait :: 3
+SYS_pipe :: 4
 SYS_read :: 5
 SYS_kill :: 6
 SYS_getpid :: 11
 SYS_sbrk :: 12
 SYS_pause :: 13
+SYS_fstat :: 8
+SYS_chdir :: 9
 SYS_dup :: 10
 SYS_uptime :: 14
+SYS_open :: 15
 SYS_write :: 16
+SYS_mknod :: 17
+SYS_unlink :: 18
+SYS_link :: 19
+SYS_mkdir :: 20
 SYS_close :: 21
+SYS_sync :: 22
 
 Syscall :: struct {
 	name:  string,
@@ -36,15 +45,24 @@ syscalls := [?]Syscall {
 	SYS_fork   = {"fork", 0, sys_fork},
 	SYS_exit   = {"exit", 1, sys_exit}, // doesn't return: kexit traces it
 	SYS_wait   = {"wait", 1, sys_wait},
+	SYS_pipe   = {"pipe", 1, sys_pipe},
 	SYS_read   = {"read", 3, sys_read},
 	SYS_kill   = {"kill", 1, sys_kill},
+	SYS_fstat  = {"fstat", 2, sys_fstat},
+	SYS_chdir  = {"chdir", 1, sys_chdir},
 	SYS_dup    = {"dup", 1, sys_dup},
 	SYS_getpid = {"getpid", 0, sys_getpid},
 	SYS_sbrk   = {"sbrk", 2, sys_sbrk},
 	SYS_pause  = {"pause", 1, sys_pause},
 	SYS_uptime = {"uptime", 0, sys_uptime},
+	SYS_open   = {"open", 2, sys_open},
 	SYS_write  = {"write", 3, sys_write},
+	SYS_mknod  = {"mknod", 3, sys_mknod},
+	SYS_unlink = {"unlink", 1, sys_unlink},
+	SYS_link   = {"link", 2, sys_link},
+	SYS_mkdir  = {"mkdir", 1, sys_mkdir},
 	SYS_close  = {"close", 1, sys_close},
+	SYS_sync   = {"sync", 0, sys_sync},
 }
 
 syscall :: proc() {
@@ -105,6 +123,18 @@ argint :: proc(n: int) -> int {
 // copyout check it.
 argaddr :: proc(n: int) -> uintptr {
 	return uintptr(argraw(n))
+}
+
+// The 0-terminated string at user address `addr`, copied into `buf`.
+// ok is false if it isn't the process's or is too long for buf.
+fetchstr :: proc(addr: uintptr, buf: []u8) -> (s: string, ok: bool) {
+	p := myproc()
+	return copyinstr(p.pagetable, p.sz, buf, addr)
+}
+
+// The nth argument as a string (a path), copied into `buf`.
+argstr :: proc(n: int, buf: []u8) -> (s: string, ok: bool) {
+	return fetchstr(argaddr(n), buf)
 }
 
 // The u64 at user address `addr`. ok is false if it isn't the process's.

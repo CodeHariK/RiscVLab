@@ -98,7 +98,8 @@ run: $(KERNEL) $(DISK)
 # Boots each kernel, typing "hi" and Enter, and looks for the lines it
 # must have printed:
 #   - the kernel: the console echoes what is typed, and initcode writes
-#     "hello from user space" and then the line it read back;
+#     "hello from user space", the line it read back, and hello again
+#     after it went through a file on the disk and through a pipe;
 #   - the TRACE kernel: the superblock fsinit read from the disk (as
 #     stock mkfs made it), /init and /README found by path (their sizes
 #     those of user/_init and README), and initcode's system calls (whose trace lines
@@ -115,14 +116,21 @@ CHECK_FS    := "fs: 2000 blocks, 1953 data, 200 inodes, 31 log at 2, inodes at 3
 CHECK_LINES := "getpid() -> 1" "sbrk(4096, 2) -> 4096" "pause(2) -> 0" \
                "fork() -> 2" "exit(7)" "wait(4080) -> 2" \
                "kill(3) -> 0" "exit(-1)" "wait(4080) -> 3" "wait(0) -> -1" \
+               "open([0-9]*, 2) -> -1" "mknod([0-9]*, 1, 0) -> 0" "open([0-9]*, 2) -> 0" \
                "dup(0) -> 1" "dup(0) -> 2" "write(1, [0-9]*, 22) -> 22" \
-               "read(0, 4016, 64) -> 3" "close(2) -> 0" "write(2, [0-9]*, 1) -> -1"
+               "read(0, 4016, 64) -> 3" "close(2) -> 0" "write(2, [0-9]*, 1) -> -1" \
+               "mkdir([0-9]*) -> 0" "chdir([0-9]*) -> 0" "open([0-9]*, 514) -> 2" \
+               "write(2, [0-9]*, 22) -> 22" "link([0-9]*, [0-9]*) -> 0" "unlink([0-9]*) -> 0" \
+               "open([0-9]*, 0) -> -1" "open([0-9]*, 0) -> 2" "fstat(2, [0-9]*) -> 0" \
+               "read(2, 4016, 64) -> 22" "pipe([0-9]*) -> 0" "write(3, [0-9]*, 22) -> 22" \
+               "close(3) -> 0" "read(2, 4016, 64) -> 0"
 check: $(KERNEL) $(DISK)
 	@$(MAKE) --no-print-directory TRACE=1 all
-	@$(EMULATOR) $(KERNEL) $(CHECK_RUN) --until "you typed: hi" > build/check.log 2>&1; \
-	$(EMULATOR) build/trace/kernel $(CHECK_RUN) --until ", 1) -> -1" > build/check-trace.log 2>&1; \
+	@$(EMULATOR) $(KERNEL) $(CHECK_RUN) --until "pipe: hello from user space" > build/check.log 2>&1; \
+	$(EMULATOR) build/trace/kernel $(CHECK_RUN) --until "read(2, 4016, 64) -> 0" > build/check-trace.log 2>&1; \
 	ok=1; \
-	for line in "xv6odin kernel is booting" "hi" "hello from user space" "you typed: hi"; do \
+	for line in "xv6odin kernel is booting" "hi" "hello from user space" "you typed: hi" \
+	  "file: hello from user space" "pipe: hello from user space"; do \
 	  grep -q "^$$line$$" build/check.log || { echo "missing: $$line"; ok=0; }; \
 	done; \
 	for line in $(CHECK_FS); do \
@@ -134,7 +142,7 @@ check: $(KERNEL) $(DISK)
 	up=$$(sed -n 's/^pid 1 initcode: uptime() -> //p' build/check-trace.log | tr '\n' ' '); \
 	echo $$up | awk '{ exit !($$2 - $$1 >= 2) }' || ok=0; \
 	if [ $$ok = 1 ]; then \
-	  echo "PASS xv6odin: the disk's superblock, /init and /README; hello from user space; read, write, dup, close, fork, exit, wait, kill"; \
+	  echo "PASS xv6odin: the disk's superblock, /init and /README; hello from user space, through a file and a pipe; the file system calls; fork, exit, wait, kill"; \
 	else echo "FAIL xv6odin:"; cat build/check.log build/check-trace.log; exit 1; fi
 
 debug: $(KERNEL) $(DISK)

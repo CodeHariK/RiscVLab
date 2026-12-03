@@ -9,3 +9,5 @@ ROOTDEV :: 1 // device number of the file system's disk
 MAXOPBLOCKS :: 10 // most blocks one file system operation writes
 LOGBLOCKS :: MAXOPBLOCKS * 3 // most data blocks in the on-disk log
 NBUF :: MAXOPBLOCKS * 3 // blocks the buffer cache holds
+MAXARG :: 32 // most exec arguments
+MAXPATH :: 128 // longest path name

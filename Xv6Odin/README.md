@@ -113,18 +113,20 @@ pid 1 initcode: read(0, 4016, 64) -> 3
 ...
 ```
 
-Without TRACE, all the console shows is initcode's own writes:
+The console is a device file: initcode does what init does, open
+"console" and, when fs.img has none, mknod it (major CONSOLE) and open
+it again, as fd 0. read and write on it go through devsw[CONSOLE] to
+consoleread (a whole typed line) and consolewrite (uartwrite: the writer
+sleeps until the UART's interrupt says each byte is out). Then initcode
+sends hello through a file it makes on the disk (mkdir, chdir, open with
+O_CREATE, link, unlink, fstat) and through a pipe:
 
 ```
 hello from user space
 you typed: hi
+file: hello from user space
+pipe: hello from user space
 ```
-
-The console is a device file: userinit gives pid 1 the console as file
-descriptor 0 (init will open("console") once there is a file system),
-and read and write on it go through devsw[CONSOLE] to consoleread (a
-whole typed line) and consolewrite (uartwrite: the writer sleeps until
-the UART's interrupt says each byte is out).
 
 (A child's fork returns 0 through forkret, not syscall, so the trace
 doesn't show it.)
@@ -165,7 +167,8 @@ doesn't show it.)
         itrunc), directories (dirlookup, dirlink), paths (namei,
         nameiparent); a process's current directory. make TRACE=1 looks
         up /init and /README
-  - [ ] O7c files on disk, open, fstat, mknod, mkdir, chdir, link, unlink,
-        pipes
+  - [x] O7c files on disk and pipes in the file table (pipe.odin); open,
+        fstat, mknod, mkdir, chdir, link, unlink, pipe, sync; copyinstr,
+        argstr
   - [ ] O7d exec: stock /init from the disk, and sh's prompt
 - [ ] O8 stock xv6's user programs (init, sh, ls, ...), then usertests

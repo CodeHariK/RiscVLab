@@ -5,8 +5,7 @@ import "base:runtime"
 // Virtual memory: xv6's kernel/vm.c. The kernel's own page table
 // (kvmmake), which maps the devices and RAM at the addresses they have,
 // and turning paging on (kvminithart); a process's page table (uvm...),
-// and copying between it and the kernel (copyin, copyout). copyinstr
-// comes with exec and open.
+// and copying between it and the kernel (copyin, copyout, copyinstr).
 
 kernel_pagetable: Pagetable
 
@@ -328,6 +327,36 @@ copyin :: proc(pagetable: Pagetable, psz: uintptr, dst: rawptr, srcva: uintptr, 
 		src = va0 + PGSIZE
 	}
 	return 0
+}
+
+// Copies a 0-terminated string from user address `srcva` into `dst`,
+// stopping after the 0 or at the end of dst. The string (without the 0),
+// or ok false if an address isn't the process's or there is no 0 in
+// len(dst) bytes.
+copyinstr :: proc(pagetable: Pagetable, psz: uintptr, dst: []u8, srcva: uintptr) -> (s: string, ok: bool) {
+	src := srcva
+	n := 0
+	for n < len(dst) {
+		va0 := pgrounddown(src)
+		pa0 := walkaddr(pagetable, va0)
+		if pa0 == 0 {
+			pa0 = vmfault(pagetable, psz, va0, true)
+			if pa0 == 0 {
+				return "", false
+			}
+		}
+		// The rest of this page, a byte at a time.
+		page := ([^]u8)(rawptr(pa0))
+		for i := src - va0; i < PGSIZE && n < len(dst); i += 1 {
+			if page[i] == 0 {
+				return string(dst[:n]), true
+			}
+			dst[n] = page[i]
+			n += 1
+		}
+		src = va0 + PGSIZE
+	}
+	return "", false
 }
 
 // A process used an address below its size that has no page: memory sbrk

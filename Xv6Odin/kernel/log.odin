@@ -163,6 +163,23 @@ commit :: proc() {
 	}
 }
 
+// sync(): waits until what earlier calls changed is on the disk: for the
+// next commit, if one is due.
+sys_sync :: proc() -> u64 {
+	acquire(&log.lock)
+	if log.committing || log.outstanding > 0 {
+		n := log.ncommit + 1
+		for log.ncommit < n {
+			sleep_prepare(&log)
+			release(&log.lock)
+			sleep()
+			acquire(&log.lock)
+		}
+	}
+	release(&log.lock)
+	return 0
+}
+
 // Instead of bwrite, in a file system call: notes that b changed, and
 // keeps it in the cache until the commit writes it. A block changed
 // twice in one transaction is logged once.

@@ -292,15 +292,6 @@ userinit :: proc() {
 	copy(p.name[:], "initcode")
 	p.cwd = namei("/") // (no disk read: "/" is just iget)
 
-	// The console as file descriptor 0, read and write (init's
-	// open("console") once there is a file system, O7).
-	f := filealloc()
-	f.type = .DEVICE
-	f.major = CONSOLE
-	f.readable = true
-	f.writable = true
-	p.ofile[0] = f
-
 	p.state = .RUNNABLE
 	release(&p.lock)
 }

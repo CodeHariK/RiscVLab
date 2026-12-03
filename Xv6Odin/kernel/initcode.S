@@ -12,19 +12,33 @@
         .equ SYS_fork,    1
         .equ SYS_exit,    2
         .equ SYS_wait,    3
+        .equ SYS_pipe,    4
         .equ SYS_read,    5
         .equ SYS_kill,    6
+        .equ SYS_fstat,   8
+        .equ SYS_chdir,   9
         .equ SYS_dup,    10
-        .equ SYS_write,  16
-        .equ SYS_close,  21
         .equ SYS_getpid, 11
         .equ SYS_sbrk,   12
         .equ SYS_pause,  13
         .equ SYS_uptime, 14
+        .equ SYS_open,   15
+        .equ SYS_write,  16
+        .equ SYS_mknod,  17
+        .equ SYS_unlink, 18
+        .equ SYS_link,   19
+        .equ SYS_mkdir,  20
+        .equ SYS_close,  21
         .equ SBRK_LAZY,  2
+        .equ O_RDONLY,   0x000
+        .equ O_RDWR,     0x002
+        .equ O_CREATE,   0x200
+        .equ CONSOLE,    1      # the console's major device number
+        .equ T_FILE,     2      # an inode type (fstat's st.type)
         # The lengths of the strings at the end (li can't use labels below).
         .equ HELLO_LEN, 22   # "hello from user space\n"
         .equ TYPED_LEN, 11   # "you typed: "
+        .equ PREFIX_LEN, 6   # "file: ", "pipe: "
 
         .section .rodata.initcode, "a"
         .globl initcode
@@ -117,9 +131,26 @@ killchild2:
         li t1, -1
         bne a0, t1, fail
 
-        # The console: userinit opened it as fd 0 (init's open("console")
-        # once there is a file system); dup(0) twice makes 1 and 2, the
-        # standard output and error, as init does.
+        # The console, as init does: open("console") fails the first
+        # time (fs.img has none), so mknod makes the device file, and the
+        # second open gives fd 0. dup(0) twice makes 1 and 2, the
+        # standard output and error.
+        lla a0, console_path
+        li a1, O_RDWR
+        li a7, SYS_open
+        ecall
+        bgez a0, fail
+        lla a0, console_path
+        li a1, CONSOLE
+        li a2, 0
+        li a7, SYS_mknod
+        ecall
+        bnez a0, fail
+        lla a0, console_path
+        li a1, O_RDWR
+        li a7, SYS_open
+        ecall
+        bnez a0, fail
         li a0, 0
         li a7, SYS_dup
         ecall
@@ -174,12 +205,158 @@ killchild2:
         li t1, -1
         bne a0, t1, fail
 
+        # A file on the disk: mkdir("/dir"), chdir("/dir"), and "f" in
+        # it: open("f", O_CREATE | O_RDWR) gets fd 2 (close freed it),
+        # write(hello), close.
+        lla a0, dir_path
+        li a7, SYS_mkdir
+        ecall
+        bnez a0, fail
+        lla a0, dir_path
+        li a7, SYS_chdir
+        ecall
+        bnez a0, fail
+        lla a0, f_path
+        li a1, O_CREATE | O_RDWR
+        li a7, SYS_open
+        ecall
+        bltz a0, fail
+        mv s2, a0
+        mv a0, s2
+        lla a1, hello
+        li a2, HELLO_LEN
+        li a7, SYS_write
+        ecall
+        li t1, HELLO_LEN
+        bne a0, t1, fail
+        mv a0, s2
+        li a7, SYS_close
+        ecall
+
+        # link("f", "/g"), unlink("f"): the file is only /g now, and
+        # open("f") fails.
+        lla a0, f_path
+        lla a1, g_path
+        li a7, SYS_link
+        ecall
+        bnez a0, fail
+        lla a0, f_path
+        li a7, SYS_unlink
+        ecall
+        bnez a0, fail
+        lla a0, f_path
+        li a1, O_RDONLY
+        li a7, SYS_open
+        ecall
+        bgez a0, fail
+
+        # open("/g"): fstat says a file of 22 bytes (Stat: type at 8,
+        # size at 16); read them and write "file: " and them.
+        lla a0, g_path
+        li a1, O_RDONLY
+        li a7, SYS_open
+        ecall
+        bltz a0, fail
+        mv s2, a0
+        addi sp, sp, -32
+        mv a0, s2
+        mv a1, sp
+        li a7, SYS_fstat
+        ecall
+        bnez a0, fail
+        lh t0, 8(sp)
+        li t1, T_FILE
+        bne t0, t1, fail
+        ld t0, 16(sp)
+        li t1, HELLO_LEN
+        bne t0, t1, fail
+        addi sp, sp, 32
+        mv a0, s2
+        mv a1, sp
+        li a2, 64
+        li a7, SYS_read
+        ecall
+        li t1, HELLO_LEN
+        bne a0, t1, fail
+        lla a1, file_prefix
+        jal ra, print_line
+        mv a0, s2
+        li a7, SYS_close
+        ecall
+
+        # unlink("/g"); chdir("/"), unlink("/dir"): empty, so it goes.
+        lla a0, g_path
+        li a7, SYS_unlink
+        ecall
+        bnez a0, fail
+        lla a0, root_path
+        li a7, SYS_chdir
+        ecall
+        bnez a0, fail
+        lla a0, dir_path
+        li a7, SYS_unlink
+        ecall
+        bnez a0, fail
+
+        # A pipe: pipe(&fds) gives fds 2 (read) and 3 (write), as two
+        # 32-bit ints; write hello into it, close the write end, read:
+        # hello, then 0 (the end). Write "pipe: " and what came out.
+        addi sp, sp, -16
+        mv a0, sp
+        li a7, SYS_pipe
+        ecall
+        bnez a0, fail
+        lw s3, 0(sp)
+        lw s4, 4(sp)
+        addi sp, sp, 16
+        mv a0, s4
+        lla a1, hello
+        li a2, HELLO_LEN
+        li a7, SYS_write
+        ecall
+        li t1, HELLO_LEN
+        bne a0, t1, fail
+        mv a0, s4
+        li a7, SYS_close
+        ecall
+        mv a0, s3
+        mv a1, sp
+        li a2, 64
+        li a7, SYS_read
+        ecall
+        li t1, HELLO_LEN
+        bne a0, t1, fail
+        lla a1, pipe_prefix
+        jal ra, print_line
+        mv a0, s3
+        mv a1, sp
+        li a2, 64
+        li a7, SYS_read
+        ecall
+        bnez a0, fail
+        mv a0, s3
+        li a7, SYS_close
+        ecall
+
         # Then sleep, a second at a time, for ever.
 forever:
         li a0, 10
         li a7, SYS_pause
         ecall
         j forever
+
+        # Writes the 6-byte prefix at a1, then the 22 bytes at sp, to fd 1.
+print_line:
+        li a0, 1
+        li a2, PREFIX_LEN
+        li a7, SYS_write
+        ecall
+        li a0, 1
+        mv a1, sp
+        li a2, HELLO_LEN
+        li a7, SYS_write
+        ecall
+        ret
 
         # Something came back wrong: init exits, and the kernel panics
         # ("init exiting").
@@ -200,4 +377,18 @@ typed_end:
         .if typed_end - typed != TYPED_LEN
         .error "TYPED_LEN"
         .endif
+file_prefix:
+        .ascii "file: "
+pipe_prefix:
+        .ascii "pipe: "
+console_path:
+        .asciz "console"
+dir_path:
+        .asciz "/dir"
+f_path:
+        .asciz "f"
+g_path:
+        .asciz "/g"
+root_path:
+        .asciz "/"
 initcode_end:

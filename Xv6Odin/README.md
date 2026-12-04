@@ -18,6 +18,8 @@ file is named after the xv6 file it ports (`start.odin` is
 make            # build/kernel, an ELF starting at 0x80000000
 make run        # on the emulator, the console in this terminal (Ctrl-A x quits)
 make check      # boot into stock xv6's sh, type ls, a pipe and echo, check the output
+make usertests  # stock xv6's usertests -q: 69 tests, about 7 minutes
+make usertests FULL=1   # all 75 tests, about 21 minutes
 make TRACE=1    # a kernel that prints every system call (build/trace/kernel)
 make debug      # open it in the step debugger: the Source tab shows the Odin code
 ```
@@ -159,4 +161,7 @@ doesn't show it.)
   - [x] O7d exec (elf.odin, exec.odin: the segments, a guard page and
         the stack with argv; sys_exec); forkret execs stock /init, which
         starts sh
-- [ ] O8 stock xv6's user programs (init, sh, ls, ...), then usertests
+- [x] O8 stock xv6's user programs run (init, sh, ls, wc, forktest,
+      ...), and its usertests pass: the quick set (69 tests, about 7
+      minutes) and the full one (75 tests, about 21 minutes), as stock
+      xv6's kernel does on the emulator (about 5 and 14 minutes)

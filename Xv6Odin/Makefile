@@ -3,6 +3,8 @@
 #   make            build build/kernel (an ELF starting at 0x80000000)
 #   make run        run it on rvemu with the console (Ctrl-A x quits)
 #   make check      boot into stock sh, type commands, check the output
+#   make usertests  run stock xv6's usertests -q (about 7 minutes;
+#                   FULL=1: every test, much longer)
 #   make TRACE=1    print every system call (build/trace/kernel)
 #   make debug      open it in the debugger (rvdbg)
 #   make clean
@@ -61,7 +63,7 @@ endif
 LLC_FLAGS  := -mtriple=riscv64 -mattr=+m,+a,+c,+f,+d -target-abi=lp64d \
               -code-model=medium -O2 -function-sections -data-sections -filetype=obj
 
-.PHONY: all run check debug clean
+.PHONY: all run check usertests debug clean
 
 all: $(KERNEL)
 
@@ -125,6 +127,23 @@ check: $(KERNEL) $(DISK)
 	if [ $$ok = 1 ]; then \
 	  echo "PASS xv6odin: stock init and sh from the disk: ls, a pipe, echo"; \
 	else echo "FAIL xv6odin:"; cat build/check.log build/check-trace.log; exit 1; fi
+
+# Stock xv6's own test suite, typed into sh: fork, exec, pipes, the file
+# system, running out of memory and disk, bad pointers, deliberate faults
+# (the "usertrap(): unexpected scause" lines are tests faulting on
+# purpose: the kernel kills that process and the test says OK). The run
+# ends at "ALL TESTS PASSED", "SOME TESTS FAILED" or a panic; the output
+# goes to build/usertests.log as it runs.
+USERTESTS := usertests$(if $(FULL),, -q)
+usertests: $(KERNEL) $(DISK)
+	@echo "running \"$(USERTESTS)\" (output in $(BUILD)/usertests.log)..."
+	@$(EMULATOR) $(KERNEL) --disk $(DISK) --input "$$(printf '$(USERTESTS)\r')" \
+	  --until "ALL TESTS PASSED" --until "SOME TESTS FAILED" --until panic > $(BUILD)/usertests.log 2>&1; \
+	tests=$$(grep -c '^test ' $(BUILD)/usertests.log); \
+	if grep -q "ALL TESTS PASSED" $(BUILD)/usertests.log; then \
+	  echo "PASS xv6odin usertests: $$tests tests, ALL TESTS PASSED"; \
+	else echo "FAIL xv6odin usertests ($$tests tests started); the end of the output:"; \
+	  tail -20 $(BUILD)/usertests.log; exit 1; fi
 
 debug: $(KERNEL) $(DISK)
 	$(DEBUGGER) $(KERNEL) --disk $(DISK)

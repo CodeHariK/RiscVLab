@@ -1,0 +1,62 @@
+# TinyLab
+
+A small computer and a small operating system for learning how an OS
+works, without the weight of a real architecture. The little sibling of
+RiscVLab's emulator and Xv6Odin: same ideas, much less to read.
+
+- **The machine** runs RISC-V's 32-bit base instructions (RV32IM), so
+  gcc builds programs for it, but everything around the instructions is
+  made simple: two modes, six control registers that are plain memory
+  addresses, a trap that saves every register by itself, two-level
+  paging, and three simple devices. The spec: [docs/machine.md](docs/machine.md).
+- **TinyOS** is a kernel in C in the spirit of xv6: processes, fork /
+  exec / exit / wait, system calls, a page table per process, a file
+  system, pipes, a shell. Without machine mode, a trampoline, spinlocks,
+  the PLIC, virtio or the file system log.
+
+Why it exists, and how each part compares with RISC-V and xv6:
+[../docs/simplification.md](../docs/simplification.md).
+
+## Layout
+
+| Folder | What | Language |
+|---|---|---|
+| `docs/` | the machine spec (then the OS's design) | - |
+| `machine/` | the emulator | Odin |
+| `os/` | TinyOS, the kernel | C, two small assembly files |
+| `user/` | user programs and their library | C |
+
+The emulator is in Odin, like RiscVLab's: what a learner reads here
+(the fetch loop, decoding, the bus, the devices) carries straight over to
+the full RISC-V emulator next door, which is built the same way.
+
+No debugger: the emulator has `--trace` (each instruction, its pc, mode
+and the register it changed) and prints a crash report (registers,
+cause, address) when something goes wrong.
+
+## Plan
+
+Each step is small and has a `make check`.
+
+| Step | What | Check |
+|---|---|---|
+| T1 | The machine spec, docs/machine.md | reviewed before any code |
+| T2 | Emulator: RV32IM, the bus, RAM, UART output, ELF loading, `--trace` | a test program prints "hello" |
+| T3 | Control registers, traps (the frame push), `iret`, `ecall`, crash report | test programs trap and return |
+| T4 | The interrupt controller, the timer, UART input, `wfi` | a program counts timer ticks, echoes typed keys |
+| T5 | Paging | a program runs in user mode under a page table and faults on purpose |
+| T6 | The disk | a program reads and writes blocks |
+| K1 | TinyOS boots and prints | |
+| K2 | The page allocator, paging on | |
+| K3 | Traps and the timer | |
+| K4 | Processes, the scheduler, `swtch`, sleep and wakeup | |
+| K5 | User mode and system calls | |
+| K6 | fork, exit, wait, kill | |
+| K7 | The disk driver, buffer cache, file system, pipes | |
+| K8 | exec, the shell, user programs, a test suite | ls, a pipe, the tests |
+
+## Needs
+
+The Odin compiler (Homebrew `odin`) for the emulator, and riscv64-elf
+gcc and binutils (Homebrew `riscv64-elf-gcc`, which carries the rv32im
+libraries) for TinyOS and the user programs.

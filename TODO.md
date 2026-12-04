@@ -93,6 +93,17 @@ and, where it teaches something new, a lesson.
       the virtio disk (done: stock init and sh run), O8 stock xv6's user programs and
       usertests (done: quick 69 and full 75 pass)
 
+## TinyLab
+
+A simple machine (RV32IM instructions, two modes, memory-mapped control
+registers, a CPU-saved trap frame, two-level paging, three simple
+devices) and TinyOS, a small xv6-like kernel in C, for beginners. Plan
+and steps: [TinyLab/README.md](TinyLab/README.md).
+
+- [x] T1 the machine spec (TinyLab/docs/machine.md)
+- [ ] T2..T6 the emulator, in Odin
+- [ ] K1..K8 TinyOS
+
 ## Graphics and games
 
 - [ ] Framebuffer device: pixels in memory, shown in a window / Display tab

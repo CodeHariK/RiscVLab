@@ -6,6 +6,7 @@ A learning project: a RISC-V emulator and an xv6 port, both written in [Odin](ht
 |---|---|---|
 | `emulator/` | RISC-V emulator modelled on QEMU's `virt` board | macOS (host) |
 | `Xv6Odin/` | Port of MIT's xv6-riscv kernel and user programs | riscv64, freestanding |
+| `TinyLab/` | A small 32-bit machine (RV32IM instructions, a simple machine around them) and TinyOS, a small xv6-like kernel in C, for beginners | macOS (host) / the TinyLab machine |
 | `tests/` | Lessons, our own test programs, the official `riscv-tests` runner | host |
 | `docs/` | How the emulator is built, and reference pages (also in the debugger's Docs window) | - |
 

@@ -1,0 +1,59 @@
+package machine
+
+// The CPU: 32 registers of 32 bits and the program counter, and the step
+// that runs one instruction: fetch the word at pc, look at its opcode,
+// run it, move pc on.
+
+Cpu :: struct {
+	x:  [32]u32, // x0..x31; x0 always reads 0
+	pc: u32, // the address of the next instruction
+}
+
+cpu: Cpu
+
+// Why the machine stopped. (Until traps come in T3, anything wrong stops
+// it.)
+Stop :: enum {
+	None, // not stopped: go on
+	Ebreak, // the program ran `ebreak`: its way to say it is done, for now
+	Illegal, // an instruction this machine doesn't have (yet)
+	Fetch_Fault, // pc isn't in RAM
+	Step_Limit, // ran --max-steps instructions
+}
+
+// The starting state (docs/machine.md: Starting): pc at the program's
+// first instruction, sp at the top of RAM, a0 the RAM size, the rest 0.
+cpu_reset :: proc(entry: u32) {
+	cpu = {}
+	cpu.pc = entry
+	cpu.x[2] = RAM_BASE + u32(len(ram)) // sp
+	cpu.x[10] = u32(len(ram)) // a0
+}
+
+// Writes register r; writes to x0 are thrown away, so it stays 0.
+reg_write :: proc(r: u32, value: u32) {
+	if r != 0 {
+		cpu.x[r] = value
+	}
+}
+
+// Runs the instruction at pc.
+cpu_step :: proc() -> Stop {
+	inst, ok := ram_read_u32(cpu.pc)
+	if !ok {
+		return .Fetch_Fault
+	}
+	stop: Stop
+	switch opcode(inst) {
+	case OP_IMM:
+		stop = exec_op_imm(inst)
+	case SYSTEM:
+		stop = exec_system(inst)
+	case:
+		stop = .Illegal
+	}
+	if stop == .None {
+		cpu.pc += 4 // every instruction is 4 bytes
+	}
+	return stop
+}

@@ -41,7 +41,12 @@ Each step is small and has a `make check`.
 | Step | What | Check |
 |---|---|---|
 | T1 | The machine spec, docs/machine.md | reviewed before any code |
-| T2 | Emulator: RV32IM, the bus, RAM, UART output, ELF loading, `--trace` | a test program prints "hello" |
+| T2a (done) | The skeleton: RAM, a raw program image, the fetch / decode / execute loop, `addi`, `ebreak` stops and prints the registers | `li a0, 42` gives a0 = 42 |
+| T2b | The rest of the arithmetic, `lui`, `auipc` | known values in the register dump |
+| T2c | Jumps and branches | a loop adds 1..10; a call returns |
+| T2d | Loads and stores, the bus, UART output | "hello" |
+| T2e | Multiply and divide | mul / div / rem, divide by zero, overflow |
+| T2f | ELF loading, `--trace` | the tests as ELF; a trace |
 | T3 | Control registers, traps (the frame push), `iret`, `ecall`, crash report | test programs trap and return |
 | T4 | The interrupt controller, the timer, UART input, `wfi` | a program counts timer ticks, echoes typed keys |
 | T5 | Paging | a program runs in user mode under a page table and faults on purpose |
@@ -54,6 +59,17 @@ Each step is small and has a `make check`.
 | K6 | fork, exit, wait, kill | |
 | K7 | The disk driver, buffer cache, file system, pipes | |
 | K8 | exec, the shell, user programs, a test suite | ls, a pipe, the tests |
+
+## Build and run
+
+```
+make                               # the emulator: build/tinyemu
+make check                         # build tests/*.s and check each against its "# expect:" lines
+build/tinyemu build/tests/t2a_addi.bin [--max-steps N]
+```
+
+A program runs until `ebreak` (until traps exist, its way of saying it
+is done); then tinyemu prints why it stopped and the registers.
 
 ## Needs
 

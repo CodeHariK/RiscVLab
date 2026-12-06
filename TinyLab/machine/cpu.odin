@@ -11,12 +11,17 @@ Cpu :: struct {
 
 cpu: Cpu
 
+// Where pc goes after the instruction running now: the next one (pc + 4)
+// unless it is a jump or a taken branch, which sets it.
+next_pc: u32
+
 // Why the machine stopped. (Until traps come in T3, anything wrong stops
 // it.)
 Stop :: enum {
 	None, // not stopped: go on
 	Ebreak, // the program ran `ebreak`: its way to say it is done, for now
 	Illegal, // an instruction this machine doesn't have (yet)
+	Misaligned_Jump, // a jump or branch to an address that isn't a multiple of 4
 	Fetch_Fault, // pc isn't in RAM
 	Step_Limit, // ran --max-steps instructions
 }
@@ -43,6 +48,7 @@ cpu_step :: proc() -> Stop {
 	if !ok {
 		return .Fetch_Fault
 	}
+	next_pc = cpu.pc + 4 // every instruction is 4 bytes
 	stop: Stop
 	switch opcode(inst) {
 	case OP_IMM:
@@ -53,13 +59,19 @@ cpu_step :: proc() -> Stop {
 		reg_write(rd(inst), imm_u(inst))
 	case AUIPC:
 		reg_write(rd(inst), cpu.pc + imm_u(inst))
+	case BRANCH:
+		stop = exec_branch(inst)
+	case JAL:
+		stop = exec_jal(inst)
+	case JALR:
+		stop = exec_jalr(inst)
 	case SYSTEM:
 		stop = exec_system(inst)
 	case:
 		stop = .Illegal
 	}
 	if stop == .None {
-		cpu.pc += 4 // every instruction is 4 bytes
+		cpu.pc = next_pc
 	}
 	return stop
 }

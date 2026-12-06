@@ -1,6 +1,7 @@
 package machine
 
-// The base instructions (RV32I): arithmetic so far, and ebreak to stop.
+// The base instructions (RV32I): arithmetic, jumps and branches so far,
+// and ebreak to stop.
 //
 // Registers hold plain 32-bit patterns. Whether a pattern is a signed or
 // an unsigned number is up to the instruction: add, sub and the logic
@@ -67,6 +68,72 @@ exec_op :: proc(inst: u32) -> Stop {
 		return .Illegal
 	}
 	reg_write(rd(inst), alu(f3, alt, cpu.x[rs1(inst)], cpu.x[rs2(inst)]))
+	return .None
+}
+
+// Jumps and branches set next_pc. A target that isn't a multiple of 4
+// stops the machine before anything is written (docs/machine.md: a fault,
+// cause 0, once traps exist).
+
+jump_to :: proc(target: u32) -> Stop {
+	if target % 4 != 0 {
+		return .Misaligned_Jump
+	}
+	next_pc = target
+	return .None
+}
+
+// jal rd, offset: rd = the return address (pc + 4), jump to pc + offset.
+// `call f` is jal ra, f; `j label` is jal zero, label (rd x0: no link).
+exec_jal :: proc(inst: u32) -> Stop {
+	stop := jump_to(cpu.pc + imm_j(inst))
+	if stop == .None {
+		reg_write(rd(inst), cpu.pc + 4)
+	}
+	return stop
+}
+
+// jalr rd, offset(rs1): jump to rs1 + offset (bit 0 cleared), rd = pc + 4.
+// `ret` is jalr zero, 0(ra). The target is worked out before rd is
+// written: rd may be rs1.
+exec_jalr :: proc(inst: u32) -> Stop {
+	if funct3(inst) != 0 {
+		return .Illegal
+	}
+	target := (cpu.x[rs1(inst)] + imm_i(inst)) & ~u32(1)
+	stop := jump_to(target)
+	if stop == .None {
+		reg_write(rd(inst), cpu.pc + 4)
+	}
+	return stop
+}
+
+// BRANCH: if rs1 <compare> rs2, jump to pc + offset; else go on. blt and
+// bge compare signed, bltu and bgeu unsigned. (bgt, ble and the rest are
+// the assembler swapping rs1 and rs2.)
+exec_branch :: proc(inst: u32) -> Stop {
+	a := cpu.x[rs1(inst)]
+	b := cpu.x[rs2(inst)]
+	taken: bool
+	switch funct3(inst) {
+	case 0b000:
+		taken = a == b // beq
+	case 0b001:
+		taken = a != b // bne
+	case 0b100:
+		taken = i32(a) < i32(b) // blt
+	case 0b101:
+		taken = i32(a) >= i32(b) // bge
+	case 0b110:
+		taken = a < b // bltu
+	case 0b111:
+		taken = a >= b // bgeu
+	case:
+		return .Illegal // 0b010 and 0b011 are not branches
+	}
+	if taken {
+		return jump_to(cpu.pc + imm_b(inst))
+	}
 	return .None
 }
 

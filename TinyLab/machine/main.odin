@@ -84,6 +84,8 @@ report :: proc(stop: Stop, steps: int) {
 		why = "ebreak"
 	case .Illegal:
 		why = "illegal instruction"
+	case .Misaligned_Jump:
+		why = "misaligned jump"
 	case .Fetch_Fault:
 		why = "pc outside RAM"
 	case .Step_Limit:

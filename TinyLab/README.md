@@ -42,7 +42,7 @@ Each step is small and has a `make check`.
 |---|---|---|
 | T1 | The machine spec, docs/machine.md | reviewed before any code |
 | T2a (done) | The skeleton: RAM, a raw program image, the fetch / decode / execute loop, `addi`, `ebreak` stops and prints the registers | `li a0, 42` gives a0 = 42 |
-| T2b | The rest of the arithmetic, `lui`, `auipc` | known values in the register dump |
+| T2b (done) | The rest of the arithmetic, `lui`, `auipc` | known values in the register dump; a bad encoding stops |
 | T2c | Jumps and branches | a loop adds 1..10; a call returns |
 | T2d | Loads and stores, the bus, UART output | "hello" |
 | T2e | Multiply and divide | mul / div / rem, divide by zero, overflow |

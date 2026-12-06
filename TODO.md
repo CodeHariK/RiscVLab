@@ -101,7 +101,7 @@ devices) and TinyOS, a small xv6-like kernel in C, for beginners. Plan
 and steps: [TinyLab/README.md](TinyLab/README.md).
 
 - [x] T1 the machine spec (TinyLab/docs/machine.md)
-- [ ] T2..T6 the emulator, in Odin (T2a: the skeleton, done)
+- [ ] T2..T6 the emulator, in Odin (T2a skeleton, T2b arithmetic: done)
 - [ ] K1..K8 TinyOS
 
 ## Graphics and games

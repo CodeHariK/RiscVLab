@@ -47,6 +47,12 @@ cpu_step :: proc() -> Stop {
 	switch opcode(inst) {
 	case OP_IMM:
 		stop = exec_op_imm(inst)
+	case OP:
+		stop = exec_op(inst)
+	case LUI:
+		reg_write(rd(inst), imm_u(inst))
+	case AUIPC:
+		reg_write(rd(inst), cpu.pc + imm_u(inst))
 	case SYSTEM:
 		stop = exec_system(inst)
 	case:

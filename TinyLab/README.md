@@ -46,7 +46,7 @@ Each step is small and has a `make check`.
 | T2c (done) | Jumps and branches | every branch taken and not; a loop adds 1..10; a call returns; a misaligned jump stops |
 | T2d (done) | Loads and stores, the bus, UART output | "hello"; every width, signed and unsigned; load and store faults stop |
 | T2e (done) | Multiply and divide | mul / mulh* / div / rem, divide by zero, overflow |
-| T2f | ELF loading, `--trace` | the tests as ELF; a trace |
+| T2f (done) | ELF loading, `--trace` | the tests as ELF; a trace of registers and stores |
 | T3 | Control registers, traps (the frame push), `iret`, `ecall`, crash report | test programs trap and return |
 | T4 | The interrupt controller, the timer, UART input, `wfi` | a program counts timer ticks, echoes typed keys |
 | T5 | Paging | a program runs in user mode under a page table and faults on purpose |
@@ -65,11 +65,15 @@ Each step is small and has a `make check`.
 ```
 make                               # the emulator: build/tinyemu
 make check                         # build tests/*.s and check each against its "# expect:" lines
-build/tinyemu build/tests/t2a_addi.bin [--max-steps N]
+build/tinyemu build/tests/t2d_hello.elf [--trace] [--max-steps N]
 ```
 
-A program runs until `ebreak` (until traps exist, its way of saying it
-is done); then tinyemu prints why it stopped and the registers.
+tinyemu loads a 32-bit RISC-V ELF file. A program runs until `ebreak`
+(until traps exist, its way of saying it is done); then tinyemu prints
+why it stopped and the registers. `--trace` prints a line per
+instruction on stderr: its pc, its bits, and the register or memory it
+changed (`riscv64-elf-objdump -d` gives each address's instruction
+name).
 
 ## Needs
 

@@ -124,10 +124,14 @@ exec_store :: proc(inst: u32) -> Stop {
 	case:
 		return .Illegal
 	}
-	if !bus_store(address, size, cpu.x[rs2(inst)]) {
+	value := cpu.x[rs2(inst)]
+	if !bus_store(address, size, value) {
 		stop_address = address
 		return .Store_Fault
 	}
+	effect.store_size = size
+	effect.store_addr = address
+	effect.store_value = value
 	return .None
 }
 

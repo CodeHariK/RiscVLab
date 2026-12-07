@@ -9,11 +9,11 @@ CROSS   ?= riscv64-elf-
 BUILD   := build
 EMU     := $(BUILD)/tinyemu
 
-# The test programs: RV32IM, linked to start at RAM_BASE (0x80000000),
-# as raw images (objcopy -O binary).
+# The test programs: RV32IM ELF files, linked by tests/link.ld to start
+# at RAM_BASE (0x80000000).
 ARCH    := -march=rv32im -mabi=ilp32
 TESTS   := $(wildcard tests/*.s)
-TEST_BINS := $(patsubst tests/%.s,$(BUILD)/tests/%.bin,$(TESTS))
+TEST_ELFS := $(patsubst tests/%.s,$(BUILD)/tests/%.elf,$(TESTS))
 
 .PHONY: all check clean
 
@@ -23,13 +23,12 @@ $(EMU): $(wildcard machine/*.odin)
 	@mkdir -p $(BUILD)
 	$(ODIN) build machine -out:$@ -vet -debug
 
-$(BUILD)/tests/%.bin: tests/%.s
+$(BUILD)/tests/%.elf: tests/%.s tests/link.ld
 	@mkdir -p $(BUILD)/tests
 	$(CROSS)as $(ARCH) $< -o $(BUILD)/tests/$*.o
-	$(CROSS)ld -m elf32lriscv -Ttext=0x80000000 $(BUILD)/tests/$*.o -o $(BUILD)/tests/$*.elf
-	$(CROSS)objcopy -O binary $(BUILD)/tests/$*.elf $@
+	$(CROSS)ld -m elf32lriscv -T tests/link.ld $(BUILD)/tests/$*.o -o $@
 
-check: $(EMU) $(TEST_BINS)
+check: $(EMU) $(TEST_ELFS)
 	@sh tests/check.sh $(EMU) $(BUILD)/tests $(TESTS)
 
 clean:

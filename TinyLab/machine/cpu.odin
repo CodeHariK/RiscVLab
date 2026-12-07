@@ -18,6 +18,19 @@ next_pc: u32
 // The address a load or store fault was about, for the report.
 stop_address: u32
 
+// What the last step did, for --trace (trace.odin): the instruction, the
+// register it wrote, the memory it stored to.
+Effect :: struct {
+	fetched:     bool, // was an instruction fetched at all?
+	inst:        u32,
+	rd:          u32, // the register written; 0: none
+	store_size:  u32, // bytes stored; 0: none
+	store_addr:  u32,
+	store_value: u32,
+}
+
+effect: Effect
+
 // Why the machine stopped. (Until traps come in T3, anything wrong stops
 // it.)
 Stop :: enum {
@@ -44,15 +57,19 @@ cpu_reset :: proc(entry: u32) {
 reg_write :: proc(r: u32, value: u32) {
 	if r != 0 {
 		cpu.x[r] = value
+		effect.rd = r
 	}
 }
 
 // Runs the instruction at pc.
 cpu_step :: proc() -> Stop {
+	effect = {}
 	inst, ok := ram_read(cpu.pc, 4) // code runs from RAM only
 	if !ok {
 		return .Fetch_Fault
 	}
+	effect.fetched = true
+	effect.inst = inst
 	next_pc = cpu.pc + 4 // every instruction is 4 bytes
 	stop: Stop
 	switch opcode(inst) {

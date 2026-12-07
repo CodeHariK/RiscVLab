@@ -6,14 +6,16 @@ import "core:strconv"
 
 // tinyemu: runs a program on the TinyLab machine.
 //
-//   tinyemu <program.bin> [--max-steps N]
+//   tinyemu <program.elf> [--trace] [--max-steps N]
 //
-// The program is a raw image (objcopy -O binary), loaded at RAM_BASE and
-// started there. When it stops, tinyemu says why and prints the
-// registers.
+// The program is a 32-bit RISC-V ELF file (elf.odin). When it stops,
+// tinyemu says why and prints the registers. --trace prints each
+// instruction as it runs (trace.odin), on stderr, so the program's own
+// output stays on stdout.
 
 main :: proc() {
 	path := ""
+	trace := false
 	max_steps := 1_000_000
 	args := os.args[1:]
 	for i := 0; i < len(args); i += 1 {
@@ -25,6 +27,8 @@ main :: proc() {
 			}
 			max_steps = n
 			i += 1
+		} else if args[i] == "--trace" {
+			trace = true
 		} else if path == "" {
 			path = args[i]
 		} else {
@@ -35,18 +39,18 @@ main :: proc() {
 		usage()
 	}
 
-	image, read_err := os.read_entire_file(path, context.allocator)
+	file, read_err := os.read_entire_file(path, context.allocator)
 	if read_err != nil {
 		fmt.eprintfln("tinyemu: cannot read %s: %v", path, read_err)
 		os.exit(2)
 	}
 	ram_init(RAM_SIZE_DEFAULT)
-	if len(image) > len(ram) {
-		fmt.eprintfln("tinyemu: %s is larger than RAM", path)
+	entry, load_err := elf_load(file)
+	if load_err != "" {
+		fmt.eprintfln("tinyemu: cannot load %s: %s", path, load_err)
 		os.exit(2)
 	}
-	copy(ram, image)
-	cpu_reset(RAM_BASE)
+	cpu_reset(entry)
 
 	steps := 0
 	stop := Stop.None
@@ -55,14 +59,18 @@ main :: proc() {
 			stop = .Step_Limit
 			break
 		}
+		pc := cpu.pc
 		stop = cpu_step()
 		steps += 1
+		if trace {
+			trace_step(pc)
+		}
 	}
 	report(stop, steps)
 }
 
 usage :: proc() {
-	fmt.eprintln("usage: tinyemu <program.bin> [--max-steps N]")
+	fmt.eprintln("usage: tinyemu <program.elf> [--trace] [--max-steps N]")
 	os.exit(2)
 }
 

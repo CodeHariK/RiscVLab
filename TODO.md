@@ -101,7 +101,8 @@ devices) and TinyOS, a small xv6-like kernel in C, for beginners. Plan
 and steps: [TinyLab/README.md](TinyLab/README.md).
 
 - [x] T1 the machine spec (TinyLab/docs/machine.md)
-- [ ] T2..T6 the emulator, in Odin (T2a skeleton, T2b arithmetic, T2c jumps and branches, T2d memory and UART output, T2e multiply and divide: done)
+- [x] T2 the emulator's CPU: RV32IM, the bus, UART output, ELF loading, --trace
+- [ ] T3..T6 the rest of the machine: traps, interrupts and the timer, paging, the disk
 - [ ] K1..K8 TinyOS
 - [ ] Maybe later, a debugger: step back by replay from a snapshot (as in
       "Maybe later" below), no undo log; the machine is repeatable by

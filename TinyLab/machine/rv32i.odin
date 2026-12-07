@@ -1,7 +1,7 @@
 package machine
 
-// The base instructions (RV32I): arithmetic, jumps and branches so far,
-// and ebreak to stop.
+// The base instructions (RV32I): arithmetic, loads and stores, jumps and
+// branches, and ebreak to stop (until traps).
 //
 // Registers hold plain 32-bit patterns. Whether a pattern is a signed or
 // an unsigned number is up to the instruction: add, sub and the logic
@@ -68,6 +68,63 @@ exec_op :: proc(inst: u32) -> Stop {
 		return .Illegal
 	}
 	reg_write(rd(inst), alu(f3, alt, cpu.x[rs1(inst)], cpu.x[rs2(inst)]))
+	return .None
+}
+
+// Loads and stores: the address is rs1 + a signed 12-bit offset; the bus
+// (bus.odin) says what is there. A byte or a halfword loaded into a
+// 32-bit register is extended: lb and lh copy its top bit (signed), lbu
+// and lhu fill with zeros (unsigned).
+
+// LOAD: rd = the 1, 2 or 4 bytes at rs1 + offset.
+exec_load :: proc(inst: u32) -> Stop {
+	address := cpu.x[rs1(inst)] + imm_i(inst)
+	size: u32
+	signed := false
+	switch funct3(inst) {
+	case 0b000:
+		size, signed = 1, true // lb
+	case 0b001:
+		size, signed = 2, true // lh
+	case 0b010:
+		size = 4 // lw
+	case 0b100:
+		size = 1 // lbu
+	case 0b101:
+		size = 2 // lhu
+	case:
+		return .Illegal
+	}
+	value, ok := bus_load(address, size)
+	if !ok {
+		stop_address = address
+		return .Load_Fault
+	}
+	if signed {
+		value = sign_extend(value, 8 * size)
+	}
+	reg_write(rd(inst), value)
+	return .None
+}
+
+// STORE: the low 1, 2 or 4 bytes of rs2 to rs1 + offset (sb sh sw).
+exec_store :: proc(inst: u32) -> Stop {
+	address := cpu.x[rs1(inst)] + imm_s(inst)
+	size: u32
+	switch funct3(inst) {
+	case 0b000:
+		size = 1 // sb
+	case 0b001:
+		size = 2 // sh
+	case 0b010:
+		size = 4 // sw
+	case:
+		return .Illegal
+	}
+	if !bus_store(address, size, cpu.x[rs2(inst)]) {
+		stop_address = address
+		return .Store_Fault
+	}
 	return .None
 }
 

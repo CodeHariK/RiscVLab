@@ -15,6 +15,9 @@ cpu: Cpu
 // unless it is a jump or a taken branch, which sets it.
 next_pc: u32
 
+// The address a load or store fault was about, for the report.
+stop_address: u32
+
 // Why the machine stopped. (Until traps come in T3, anything wrong stops
 // it.)
 Stop :: enum {
@@ -22,6 +25,8 @@ Stop :: enum {
 	Ebreak, // the program ran `ebreak`: its way to say it is done, for now
 	Illegal, // an instruction this machine doesn't have (yet)
 	Misaligned_Jump, // a jump or branch to an address that isn't a multiple of 4
+	Load_Fault, // a load from an address with nothing there (stop_address)
+	Store_Fault, // a store to an address with nothing there (stop_address)
 	Fetch_Fault, // pc isn't in RAM
 	Step_Limit, // ran --max-steps instructions
 }
@@ -44,7 +49,7 @@ reg_write :: proc(r: u32, value: u32) {
 
 // Runs the instruction at pc.
 cpu_step :: proc() -> Stop {
-	inst, ok := ram_read_u32(cpu.pc)
+	inst, ok := ram_read(cpu.pc, 4) // code runs from RAM only
 	if !ok {
 		return .Fetch_Fault
 	}
@@ -59,6 +64,10 @@ cpu_step :: proc() -> Stop {
 		reg_write(rd(inst), imm_u(inst))
 	case AUIPC:
 		reg_write(rd(inst), cpu.pc + imm_u(inst))
+	case LOAD:
+		stop = exec_load(inst)
+	case STORE:
+		stop = exec_store(inst)
 	case BRANCH:
 		stop = exec_branch(inst)
 	case JAL:

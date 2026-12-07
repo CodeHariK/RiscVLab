@@ -86,12 +86,23 @@ report :: proc(stop: Stop, steps: int) {
 		why = "illegal instruction"
 	case .Misaligned_Jump:
 		why = "misaligned jump"
+	case .Load_Fault:
+		why = "load fault"
+	case .Store_Fault:
+		why = "store fault"
 	case .Fetch_Fault:
 		why = "pc outside RAM"
 	case .Step_Limit:
 		why = "step limit"
 	}
-	fmt.printfln("stopped: %s at pc=%08x after %d steps", why, cpu.pc, steps)
+	if uart_line_open {
+		fmt.println() // the program's last line had no newline: end it
+	}
+	fmt.printf("stopped: %s at pc=%08x after %d steps", why, cpu.pc, steps)
+	if stop == .Load_Fault || stop == .Store_Fault {
+		fmt.printf(" (address %08x)", stop_address)
+	}
+	fmt.println()
 	for r in 0 ..< 32 {
 		sep := "\n" if r % 4 == 3 else " "
 		fmt.printf("%s=%08x%s", REG_NAMES[r], cpu.x[r], sep)

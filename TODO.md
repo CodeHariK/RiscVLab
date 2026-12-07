@@ -103,6 +103,9 @@ and steps: [TinyLab/README.md](TinyLab/README.md).
 - [x] T1 the machine spec (TinyLab/docs/machine.md)
 - [ ] T2..T6 the emulator, in Odin (T2a skeleton, T2b arithmetic, T2c jumps and branches, T2d memory and UART output: done)
 - [ ] K1..K8 TinyOS
+- [ ] Maybe later, a debugger: step back by replay from a snapshot (as in
+      "Maybe later" below), no undo log; the machine is repeatable by
+      design (time counted in instructions)
 
 ## Graphics and games
 
@@ -145,6 +148,16 @@ delegation, extensions), not the instructions.
 
 ## Maybe later
 
+- [ ] Debugger: step back by replay instead of an undo log. People step a
+      few hundred instructions by hand, so: when stepping starts (the
+      program opens, or a Run stops) save one snapshot (registers, pc,
+      devices, RAM); Prev restores it and replays the k - 1 steps since.
+      Removes core/history.odin, the per-step undo record and its hooks
+      (reg_write, stores, CSRs, device undo, clock_jump, the TLB flush),
+      --check-undo and the second build (rvemu-check). Devices only need
+      save / restore. Console input typed in the debugger is recorded with
+      its step so a replay sees it at the same moment. Prev before the
+      snapshot: replay from reset (slow, rare) or not offered.
 - [ ] Pre-decoded instruction cache (2-3x faster interpreter)
 - [ ] WebAssembly build of the debugger
 - [ ] Bitmap or own TrueType font rendering

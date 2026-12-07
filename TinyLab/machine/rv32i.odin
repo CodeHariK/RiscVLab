@@ -58,11 +58,14 @@ exec_op_imm :: proc(inst: u32) -> Stop {
 }
 
 // OP: rd = rs1 <op> rs2 (add sub sll slt sltu xor srl sra or and).
-// funct7 is 0, or 0100000 for sub and sra. (0000001 is multiply and
-// divide: T2e.)
+// funct7 is 0, or 0100000 for sub and sra; 0000001 is multiply and
+// divide (rv32m.odin).
 exec_op :: proc(inst: u32) -> Stop {
 	f3 := funct3(inst)
 	f7 := funct7(inst)
+	if f7 == 0b0000001 {
+		return exec_muldiv(inst)
+	}
 	alt := f7 == 0b0100000
 	if !(f7 == 0 || (alt && (f3 == 0b000 || f3 == 0b101))) {
 		return .Illegal

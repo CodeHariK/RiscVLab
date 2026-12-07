@@ -45,7 +45,7 @@ Each step is small and has a `make check`.
 | T2b (done) | The rest of the arithmetic, `lui`, `auipc` | known values in the register dump; a bad encoding stops |
 | T2c (done) | Jumps and branches | every branch taken and not; a loop adds 1..10; a call returns; a misaligned jump stops |
 | T2d (done) | Loads and stores, the bus, UART output | "hello"; every width, signed and unsigned; load and store faults stop |
-| T2e | Multiply and divide | mul / div / rem, divide by zero, overflow |
+| T2e (done) | Multiply and divide | mul / mulh* / div / rem, divide by zero, overflow |
 | T2f | ELF loading, `--trace` | the tests as ELF; a trace |
 | T3 | Control registers, traps (the frame push), `iret`, `ecall`, crash report | test programs trap and return |
 | T4 | The interrupt controller, the timer, UART input, `wfi` | a program counts timer ticks, echoes typed keys |

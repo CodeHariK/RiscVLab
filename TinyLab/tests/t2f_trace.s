@@ -5,7 +5,7 @@
 # expect: 80000004 fea12e23 [81fffffc]=0000002a
 # expect: 80000008 fea10e23 [81fffffc]=2a
 # expect: 8000000c 00100073
-# expect: stopped: ebreak at pc=8000000c after 4 steps
+# expect: stopped: breakpoint at pc=8000000c after 4 steps
 
         .text
         .globl _start

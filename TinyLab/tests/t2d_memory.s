@@ -1,6 +1,6 @@
 # T2d: loads and stores of each width, little-endian byte order, sign and
 # zero extension, a misaligned load.
-# expect: stopped: ebreak
+# expect: stopped: breakpoint
 # expect: a0=12345678
 # expect: a1=00000078
 # expect: a2=00000012

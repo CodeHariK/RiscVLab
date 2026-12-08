@@ -1,5 +1,7 @@
-# T2d: a store to a device offset with no register is a fault too.
-# expect: stopped: store fault at pc=80000008 after 3 steps (address f0002010)
+# T2d: a store to a device offset with no register is a store access
+# fault (scause 7).
+# expect: stopped: store access fault at pc=80000008 after 3 steps
+# expect: scause=00000007 stval=f0002010
 
         .text
         .globl _start

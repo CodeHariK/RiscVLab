@@ -104,7 +104,7 @@ of in sepc and sstatus.
 | Number | Name | What |
 |---|---|---|
 | 0x100 | sstatus | bit 1: SIE, interrupts on; bit 18: SUM, kernel mode may use user pages (RISC-V's bits); the other bits read 0 |
-| 0x105 | stvec | where every trap jumps |
+| 0x105 | stvec | where every trap jumps (bits 1..0 read 0: RISC-V's "direct" mode only) |
 | 0x140 | sscratch | the kernel stack a trap from user mode switches to (its top) |
 | 0x142 | scause | why the last trap happened (below) |
 | 0x143 | stval | the last trap's detail: the bad address, or the illegal instruction's bits |
@@ -153,6 +153,10 @@ interrupt.
 
 An interrupt is taken between two instructions, when sstatus.SIE is 1 and
 some device is pending and enabled (PENDING & ENABLE != 0).
+
+While stvec is 0 (no handler yet), a trap stops the machine instead, and
+tinyemu reports it: the cause, stval and the registers. Small test
+programs end that way, with `ebreak`.
 
 ### What the CPU does on a trap
 

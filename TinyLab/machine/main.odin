@@ -86,31 +86,25 @@ REG_NAMES := [32]string {
 //   stopped: ebreak at pc=80000004 after 2 steps
 //   zero=00000000 ra=00000000 sp=82000000 gp=00000000
 report :: proc(stop: Stop, steps: int) {
-	why: string
-	switch stop {
-	case .None, .Ebreak:
-		why = "ebreak"
-	case .Illegal:
-		why = "illegal instruction"
-	case .Misaligned_Jump:
-		why = "misaligned jump"
-	case .Load_Fault:
-		why = "load fault"
-	case .Store_Fault:
-		why = "store fault"
-	case .Fetch_Fault:
-		why = "pc outside RAM"
-	case .Step_Limit:
-		why = "step limit"
-	}
 	if uart_line_open {
 		fmt.println() // the program's last line had no newline: end it
 	}
-	fmt.printf("stopped: %s at pc=%08x after %d steps", why, cpu.pc, steps)
-	if stop == .Load_Fault || stop == .Store_Fault {
-		fmt.printf(" (address %08x)", stop_address)
+	why: string
+	switch stop {
+	case .Step_Limit:
+		why = "step limit"
+	case .Frame_Fault:
+		why = "a trap's frame couldn't be written (sp or sscratch not in RAM)"
+	case .None:
+		why = "?"
+	case .Ebreak, .Ecall, .Illegal, .Misaligned_Jump, .Load_Fault, .Store_Fault, .Fetch_Fault:
+		why = cause_name(csrs.scause) // a trap with no handler (stvec 0)
 	}
-	fmt.println()
+	fmt.printfln("stopped: %s at pc=%08x after %d steps", why, cpu.pc, steps)
+	if stop != .Step_Limit {
+		mode := "kernel" if cpu.mode == .Kernel else "user"
+		fmt.printfln("scause=%08x stval=%08x mode=%s", csrs.scause, csrs.stval, mode)
+	}
 	for r in 0 ..< 32 {
 		sep := "\n" if r % 4 == 3 else " "
 		fmt.printf("%s=%08x%s", REG_NAMES[r], cpu.x[r], sep)

@@ -1,7 +1,7 @@
 # T2c: jumps and branches. Every branch kind, taken and not taken: a wrong
 # outcome jumps to `fail`, which sets s3 to 0xbad. Then a loop, a call
 # and a jalr.
-# expect: stopped: ebreak at pc=
+# expect: stopped: breakpoint at pc=
 # expect: s3=00000001
 # expect: a0=00000037
 # expect: a1=0000002a

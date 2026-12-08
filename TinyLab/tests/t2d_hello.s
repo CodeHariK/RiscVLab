@@ -1,6 +1,6 @@
 # T2d: print a string through the UART, a byte at a time.
 # expect: hello from TinyLab
-# expect: stopped: ebreak
+# expect: stopped: breakpoint
 
         .equ  UART_DATA, 0xF0002000
 

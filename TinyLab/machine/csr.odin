@@ -60,7 +60,7 @@ csr_write :: proc(number: u32, value: u32) {
 	case CSR_SSTATUS:
 		csrs.sstatus = value & (SSTATUS_SIE | SSTATUS_SUM)
 	case CSR_STVEC:
-		csrs.stvec = value
+		csrs.stvec = value & ~u32(3) // bits 1..0 read 0 (RISC-V's MODE: direct only)
 	case CSR_SSCRATCH:
 		csrs.sscratch = value
 	case CSR_SCAUSE:

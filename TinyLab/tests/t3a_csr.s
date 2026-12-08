@@ -46,5 +46,6 @@ _start:
         csrr  s3, satp          # MODE and the 22-bit page number: 0x803fffff
         csrw  satp, zero        # paging off again
 
+        csrw  stvec, zero       # no trap handler: the illegal instruction below stops the machine
         csrr  a7, 0x7c0         # no CSR 0x7c0: illegal instruction
         ebreak                  # not reached

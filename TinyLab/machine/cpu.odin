@@ -1,12 +1,19 @@
 package machine
 
-// The CPU: 32 registers of 32 bits and the program counter, and the step
-// that runs one instruction: fetch the word at pc, look at its opcode,
-// run it, move pc on.
+// The CPU: 32 registers of 32 bits, the program counter and the mode, and
+// the step that runs one instruction: fetch the word at pc, look at its
+// opcode, run it, move pc on; or, if it went wrong, take a trap.
+
+// RISC-V's supervisor (S) and user (U) modes: kernel and user here.
+Mode :: enum u8 {
+	User,
+	Kernel,
+}
 
 Cpu :: struct {
-	x:  [32]u32, // x0..x31; x0 always reads 0
-	pc: u32, // the address of the next instruction
+	x:    [32]u32, // x0..x31; x0 always reads 0
+	pc:   u32, // the address of the next instruction
+	mode: Mode,
 }
 
 cpu: Cpu
@@ -15,8 +22,9 @@ cpu: Cpu
 // unless it is a jump or a taken branch, which sets it.
 next_pc: u32
 
-// The address a load or store fault was about, for the report.
-stop_address: u32
+// What a failed instruction was about: the address of a load or store
+// fault, or a misaligned jump's target. It becomes stval.
+fault_address: u32
 
 // What the last step did, for --trace (trace.odin): the instruction, the
 // register it wrote, the memory it stored to.
@@ -27,20 +35,23 @@ Effect :: struct {
 	store_size:  u32, // bytes stored; 0: none
 	store_addr:  u32,
 	store_value: u32,
+	trapped:     bool, // did it take a trap? (scause and stval say why)
 }
 
 effect: Effect
 
-// Why the machine stopped. (Until traps come in T3, anything wrong stops
-// it.)
+// How an instruction ended. Anything but None is a trap (trap.odin); a
+// trap with no handler yet (stvec 0) stops the machine, as do the last two.
 Stop :: enum {
-	None, // not stopped: go on
-	Ebreak, // the program ran `ebreak`: its way to say it is done, for now
-	Illegal, // an instruction this machine doesn't have (yet)
+	None, // fine: go on
+	Ebreak, // the program ran `ebreak`
+	Ecall, // the program ran `ecall`
+	Illegal, // an instruction this machine doesn't have
 	Misaligned_Jump, // a jump or branch to an address that isn't a multiple of 4
-	Load_Fault, // a load from an address with nothing there (stop_address)
-	Store_Fault, // a store to an address with nothing there (stop_address)
+	Load_Fault, // a load from an address with nothing there (fault_address)
+	Store_Fault, // a store to an address with nothing there (fault_address)
 	Fetch_Fault, // pc isn't in RAM
+	Frame_Fault, // a trap couldn't write its frame: the stack isn't in RAM
 	Step_Limit, // ran --max-steps instructions
 }
 
@@ -49,6 +60,7 @@ Stop :: enum {
 cpu_reset :: proc(entry: u32) {
 	cpu = {}
 	cpu.pc = entry
+	cpu.mode = .Kernel
 	cpu.x[2] = RAM_BASE + u32(len(ram)) // sp
 	cpu.x[10] = u32(len(ram)) // a0
 }
@@ -61,9 +73,30 @@ reg_write :: proc(r: u32, value: u32) {
 	}
 }
 
-// Runs the instruction at pc.
+// Runs the instruction at pc. If it goes wrong, the CPU takes a trap
+// (trap.odin) and the next step runs the handler; with no handler yet the
+// machine stops, and cpu_step returns why.
 cpu_step :: proc() -> Stop {
 	effect = {}
+	stop := execute()
+	if stop == .None {
+		cpu.pc = next_pc
+		return .None
+	}
+	cause, value := trap_cause(stop)
+	csrs.scause = cause
+	csrs.stval = value
+	if csrs.stvec == 0 {
+		return stop // no handler yet: stop here (the report says why)
+	}
+	if !take_trap() {
+		return .Frame_Fault
+	}
+	return .None
+}
+
+// Fetches the instruction at pc and runs it.
+execute :: proc() -> Stop {
 	inst, ok := ram_read(cpu.pc, 4) // code runs from RAM only
 	if !ok {
 		return .Fetch_Fault
@@ -95,9 +128,6 @@ cpu_step :: proc() -> Stop {
 		stop = exec_system(inst)
 	case:
 		stop = .Illegal
-	}
-	if stop == .None {
-		cpu.pc = next_pc
 	}
 	return stop
 }

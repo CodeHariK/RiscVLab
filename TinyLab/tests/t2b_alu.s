@@ -1,5 +1,5 @@
 # T2b: the rest of the arithmetic, lui and auipc.
-# expect: stopped: ebreak at pc=8000006c after 28 steps
+# expect: stopped: breakpoint at pc=8000006c after 28 steps
 # expect: a0=00000001
 # expect: a1=00000000
 # expect: a2=00000001

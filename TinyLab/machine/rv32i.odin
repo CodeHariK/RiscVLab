@@ -100,7 +100,7 @@ exec_load :: proc(inst: u32) -> Stop {
 	}
 	value, ok := bus_load(address, size)
 	if !ok {
-		stop_address = address
+		fault_address = address
 		return .Load_Fault
 	}
 	if signed {
@@ -126,7 +126,7 @@ exec_store :: proc(inst: u32) -> Stop {
 	}
 	value := cpu.x[rs2(inst)]
 	if !bus_store(address, size, value) {
-		stop_address = address
+		fault_address = address
 		return .Store_Fault
 	}
 	effect.store_size = size
@@ -141,6 +141,7 @@ exec_store :: proc(inst: u32) -> Stop {
 
 jump_to :: proc(target: u32) -> Stop {
 	if target % 4 != 0 {
+		fault_address = target
 		return .Misaligned_Jump
 	}
 	next_pc = target
@@ -203,13 +204,18 @@ exec_branch :: proc(inst: u32) -> Stop {
 
 EBREAK :: 0x00100073
 
-// SYSTEM: the CSR instructions (funct3 != 0, csr.odin), and ebreak. (ecall,
-// wfi and iret come with traps.)
+ECALL :: 0x00000073
+
+// SYSTEM: the CSR instructions (funct3 != 0, csr.odin), ecall and ebreak:
+// both trap on purpose (trap.odin). (iret: T3c; wfi: T4.)
 exec_system :: proc(inst: u32) -> Stop {
 	if funct3(inst) != 0 {
 		return exec_csr(inst)
 	}
-	if inst == EBREAK {
+	switch inst {
+	case ECALL:
+		return .Ecall
+	case EBREAK:
 		return .Ebreak
 	}
 	return .Illegal

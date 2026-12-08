@@ -1,6 +1,6 @@
 # T2e: multiply and divide, with the spec's results for dividing by zero
 # and for the one signed overflow.
-# expect: stopped: ebreak
+# expect: stopped: breakpoint
 # expect: a0=ffffffcf
 # expect: a1=00000000
 # expect: a2=00000001

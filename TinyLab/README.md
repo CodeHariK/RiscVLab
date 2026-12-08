@@ -48,7 +48,7 @@ Each step is small and has a `make check`.
 | T2e (done) | Multiply and divide | mul / mulh* / div / rem, divide by zero, overflow |
 | T2f (done) | ELF loading, `--trace` | the tests as ELF; a trace of registers and stores |
 | T3a (done) | The six CSRs and the CSR instructions | read, write, set and clear bits; an unknown CSR is illegal |
-| T3b | The trap: the frame push, the jump to stvec (with stvec 0, a trap stops the machine) | a handler sees scause, stval, the saved registers |
+| T3b (done) | The trap: the frame push, the jump to stvec (with stvec 0, a trap stops the machine) | a handler sees scause, stval, the saved registers |
 | T3c | `iret` | an `ecall` handler returns; every register comes back |
 | T3d | Kernel and user mode: `iret` into user mode, a trap back on the sscratch stack | a user-mode `ecall` arrives as scause 8, on the kernel stack |
 | T4 | The interrupt controller, the timer, UART input, `wfi` | a program counts timer ticks, echoes typed keys |
@@ -71,9 +71,9 @@ make check                         # build tests/*.s and check each against its 
 build/tinyemu build/tests/t2d_hello.elf [--trace] [--max-steps N]
 ```
 
-tinyemu loads a 32-bit RISC-V ELF file. A program runs until `ebreak`
-(until traps exist, its way of saying it is done); then tinyemu prints
-why it stopped and the registers. `--trace` prints a line per
+tinyemu loads a 32-bit RISC-V ELF file. A program runs until a trap
+with no handler (stvec 0), usually its `ebreak`; then tinyemu prints why
+it stopped (the trap's name, scause, stval, the mode) and the registers. `--trace` prints a line per
 instruction on stderr: its pc, its bits, and the register or memory it
 changed (`riscv64-elf-objdump -d` gives each address's instruction
 name).

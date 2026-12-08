@@ -206,8 +206,8 @@ EBREAK :: 0x00100073
 
 ECALL :: 0x00000073
 
-// SYSTEM: the CSR instructions (funct3 != 0, csr.odin), ecall and ebreak:
-// both trap on purpose (trap.odin). (iret: T3c; wfi: T4.)
+// SYSTEM: the CSR instructions (funct3 != 0, csr.odin), ecall and ebreak
+// (both trap on purpose), and iret (trap.odin). (wfi: T4.)
 exec_system :: proc(inst: u32) -> Stop {
 	if funct3(inst) != 0 {
 		return exec_csr(inst)
@@ -217,6 +217,8 @@ exec_system :: proc(inst: u32) -> Stop {
 		return .Ecall
 	case EBREAK:
 		return .Ebreak
+	case IRET:
+		return exec_iret()
 	}
 	return .Illegal
 }

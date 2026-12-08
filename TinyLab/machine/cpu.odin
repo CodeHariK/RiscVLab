@@ -36,6 +36,7 @@ Effect :: struct {
 	store_addr:  u32,
 	store_value: u32,
 	trapped:     bool, // did it take a trap? (scause and stval say why)
+	returned:    bool, // was it an iret?
 }
 
 effect: Effect

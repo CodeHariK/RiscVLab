@@ -4,7 +4,7 @@ package machine
 // for the kernel (ecall), the CPU stops what it was doing and runs the
 // kernel's handler at stvec. It saves everything the handler could
 // disturb on the kernel stack first, in one 144-byte trap frame, so that
-// `iret` (T3c) can put it all back.
+// `iret` can put it all back.
 
 // scause values: RISC-V's numbers. (Page faults, 12 13 15: T5. Interrupts,
 // with bit 31 set: T4.)
@@ -105,4 +105,46 @@ take_trap :: proc() -> bool {
 	cpu.pc = csrs.stvec
 	effect.trapped = true
 	return true
+}
+
+IRET :: 0x10200073 // RISC-V's sret encoding: `sret` in the assembler
+
+// iret: undoes a trap, from the frame at sp. Loads pc, x1..x31 (sp
+// among them, so sp ends as it was before the trap), the mode (SPP) and
+// SIE (SPIE). A handler ends with it, sp back at the frame. Kernel mode
+// only (from user mode: illegal). If the frame isn't in RAM it is a load
+// access fault, and nothing changes.
+exec_iret :: proc() -> Stop {
+	if cpu.mode != .Kernel {
+		return .Illegal
+	}
+	frame := cpu.x[2]
+	// Read it all first: a fault halfway must leave everything as it was.
+	saved: [32]u32 // saved[0]: pc (x0's slot), saved[n]: xn
+	for n in u32(0) ..< 32 {
+		value, ok := ram_read(frame + 4 * n, 4)
+		if !ok {
+			fault_address = frame + 4 * n
+			return .Load_Fault
+		}
+		saved[n] = value
+	}
+	status, ok := ram_read(frame + FRAME_STATUS, 4)
+	if !ok {
+		fault_address = frame + FRAME_STATUS
+		return .Load_Fault
+	}
+
+	for n in 1 ..< 32 {
+		cpu.x[n] = saved[n]
+	}
+	cpu.mode = .Kernel if status & STATUS_SPP != 0 else .User
+	if status & STATUS_SPIE != 0 {
+		csrs.sstatus |= SSTATUS_SIE
+	} else {
+		csrs.sstatus &~= SSTATUS_SIE
+	}
+	next_pc = saved[0]
+	effect.returned = true
+	return .None
 }

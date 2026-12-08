@@ -187,7 +187,9 @@ before returning, so the program goes on after it.
 ### iret
 
 `iret` undoes a trap, from the frame at sp: it loads x1..x31 (sp last),
-pc, the mode and SIE from it. So the handler's end is: return from
+pc, the mode (SPP) and SIE (SPIE) from it. In user mode it is an illegal
+instruction; with sp not pointing at RAM it is a load access fault, and
+nothing changes. So the handler's end is: return from
 `trap`, with sp back at the frame, and `iret`. The kernel's whole trap
 entry in assembly:
 

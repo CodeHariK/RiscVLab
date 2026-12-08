@@ -203,8 +203,12 @@ exec_branch :: proc(inst: u32) -> Stop {
 
 EBREAK :: 0x00100073
 
-// SYSTEM: only ebreak for now. (ecall, wfi and iret come with traps.)
+// SYSTEM: the CSR instructions (funct3 != 0, csr.odin), and ebreak. (ecall,
+// wfi and iret come with traps.)
 exec_system :: proc(inst: u32) -> Stop {
+	if funct3(inst) != 0 {
+		return exec_csr(inst)
+	}
 	if inst == EBREAK {
 		return .Ebreak
 	}

@@ -271,5 +271,11 @@ The simple versions live in [TinyLab](../TinyLab/README.md):
   The emulator stays in Odin, like RiscVLab's, so what a learner reads
   in it carries over to the full emulator.
 - No debugger: a `--trace` and a crash report instead.
-- Proposed in the spec, not yet confirmed: memory-mapped control
-  registers, and no file system log.
+- The control registers stay RISC-V CSRs, with RISC-V's names, numbers
+  and instructions (sstatus, stvec, sscratch, scause, stval, satp;
+  Zicsr), with simpler contents, so what is learned carries over. The
+  kernel uses a line of inline assembly per access.
+- Not simplified further than needed: scause holds RISC-V's cause
+  numbers, and paging is RISC-V's Sv32. The CPU still pushes the whole
+  trap frame (the one big simplification kept).
+- Proposed in the spec, not yet confirmed: no file system log.

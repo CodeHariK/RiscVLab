@@ -59,7 +59,7 @@ elf_load :: proc(file: []u8) -> (entry: u32, error: string) {
 	//    sets this flag when any code does; this machine has only 4-byte
 	//    instructions, so such a program would stop at its first one.
 	if read_u32(file, 36) & EF_RISCV_RVC != 0 {
-		return 0, "built with compressed instructions (use -march=rv32im)"
+		return 0, "built with compressed instructions (use -march=rv32im_zicsr)"
 	}
 
 	// 5. The program headers: a table of e_phnum entries, each e_phentsize

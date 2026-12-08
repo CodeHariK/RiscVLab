@@ -6,8 +6,8 @@ RiscVLab's emulator and Xv6Odin: same ideas, much less to read.
 
 - **The machine** runs RISC-V's 32-bit base instructions (RV32IM), so
   gcc builds programs for it, but everything around the instructions is
-  made simple: two modes, six control registers that are plain memory
-  addresses, a trap that saves every register by itself, two-level
+  made smaller: two modes, six CSRs (RISC-V's names and instructions),
+  a trap that saves every register by itself, two-level
   paging, and three simple devices. The spec: [docs/machine.md](docs/machine.md).
 - **TinyOS** is a kernel in C in the spirit of xv6: processes, fork /
   exec / exit / wait, system calls, a page table per process, a file
@@ -47,9 +47,12 @@ Each step is small and has a `make check`.
 | T2d (done) | Loads and stores, the bus, UART output | "hello"; every width, signed and unsigned; load and store faults stop |
 | T2e (done) | Multiply and divide | mul / mulh* / div / rem, divide by zero, overflow |
 | T2f (done) | ELF loading, `--trace` | the tests as ELF; a trace of registers and stores |
-| T3 | Control registers, traps (the frame push), `iret`, `ecall`, crash report | test programs trap and return |
+| T3a (done) | The six CSRs and the CSR instructions | read, write, set and clear bits; an unknown CSR is illegal |
+| T3b | The trap: the frame push, the jump to stvec (with stvec 0, a trap stops the machine) | a handler sees scause, stval, the saved registers |
+| T3c | `iret` | an `ecall` handler returns; every register comes back |
+| T3d | Kernel and user mode: `iret` into user mode, a trap back on the sscratch stack | a user-mode `ecall` arrives as scause 8, on the kernel stack |
 | T4 | The interrupt controller, the timer, UART input, `wfi` | a program counts timer ticks, echoes typed keys |
-| T5 | Paging | a program runs in user mode under a page table and faults on purpose |
+| T5 | Paging (RISC-V's Sv32) | a program runs in user mode under a page table and faults on purpose |
 | T6 | The disk | a program reads and writes blocks |
 | K1 | TinyOS boots and prints | |
 | K2 | The page allocator, paging on | |

@@ -9,9 +9,9 @@ CROSS   ?= riscv64-elf-
 BUILD   := build
 EMU     := $(BUILD)/tinyemu
 
-# The test programs: RV32IM ELF files, linked by tests/link.ld to start
+# The test programs: RV32IM + Zicsr ELF files, linked by tests/link.ld to start
 # at RAM_BASE (0x80000000).
-ARCH    := -march=rv32im -mabi=ilp32
+ARCH    := -march=rv32im_zicsr -mabi=ilp32
 TESTS   := $(wildcard tests/*.s)
 TEST_ELFS := $(patsubst tests/%.s,$(BUILD)/tests/%.elf,$(TESTS))
 

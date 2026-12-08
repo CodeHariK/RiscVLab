@@ -82,8 +82,12 @@ csr_write :: proc(number: u32, value: u32) {
 //   csrrwi / csrrsi / csrrci: the same with rs1's field as a constant, 0..31
 //
 // csrrs and csrrc with nothing to set or clear (rs1 = x0, or 0) only read:
-// that is `csrr rd, csr`. (T3d: in user mode, all of them are illegal.)
+// that is `csrr rd, csr`. In user mode all of them are illegal: the CSRs
+// are the kernel's.
 exec_csr :: proc(inst: u32) -> Stop {
+	if cpu.mode != .Kernel {
+		return .Illegal
+	}
 	number := inst >> 20
 	old, ok := csr_read(number)
 	if !ok {

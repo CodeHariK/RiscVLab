@@ -49,8 +49,8 @@ Each step is small and has a `make check`.
 | T2f (done) | ELF loading, `--trace` | the tests as ELF; a trace of registers and stores |
 | T3a (done) | The six CSRs and the CSR instructions | read, write, set and clear bits; an unknown CSR is illegal |
 | T3b (done) | The trap: the frame push, the jump to stvec (with stvec 0, a trap stops the machine) | a handler sees scause, stval, the saved registers |
-| T3c | `iret` | an `ecall` handler returns; every register comes back |
-| T3d | Kernel and user mode: `iret` into user mode, a trap back on the sscratch stack | a user-mode `ecall` arrives as scause 8, on the kernel stack |
+| T3c (done) | `iret` | an `ecall` handler returns a result; every other register comes back; user-mode `iret` is illegal |
+| T3d (done) | Kernel and user mode: `iret` into user mode, a trap back on the sscratch stack | a user-mode `ecall` arrives as scause 8, on the kernel stack; CSRs are illegal in user mode |
 | T4 | The interrupt controller, the timer, UART input, `wfi` | a program counts timer ticks, echoes typed keys |
 | T5 | Paging (RISC-V's Sv32) | a program runs in user mode under a page table and faults on purpose |
 | T6 | The disk | a program reads and writes blocks |

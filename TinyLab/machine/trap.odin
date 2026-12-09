@@ -6,8 +6,7 @@ package machine
 // disturb on the kernel stack first, in one 144-byte trap frame, so that
 // `iret` can put it all back.
 
-// scause values: RISC-V's numbers. (Page faults, 12 13 15: T5. Interrupts,
-// with bit 31 set: T4.)
+// scause values: RISC-V's numbers. (Page faults, 12 13 15: T5.)
 CAUSE_MISALIGNED_FETCH :: 0 // a jump to an address not a multiple of 4
 CAUSE_FETCH_ACCESS :: 1 // pc where there is no RAM
 CAUSE_ILLEGAL :: 2 // not an instruction this machine has
@@ -16,6 +15,9 @@ CAUSE_LOAD_ACCESS :: 5 // a load from an address with nothing there
 CAUSE_STORE_ACCESS :: 7 // a store to an address with nothing there
 CAUSE_ECALL_USER :: 8 // ecall in user mode: a system call
 CAUSE_ECALL_KERNEL :: 9 // ecall in kernel mode
+CAUSE_INTERRUPT :: u32(1 << 31) // set in scause for an interrupt
+CAUSE_TIMER_INTERRUPT :: CAUSE_INTERRUPT | 5 // 0x80000005
+CAUSE_DEVICE_INTERRUPT :: CAUSE_INTERRUPT | 9 // 0x80000009
 
 // The trap frame: pc at 0 (x0's slot: x0 is always 0), xn at 4 * n, the
 // status word at 128, then 12 unused bytes so sp stays a multiple of 16.
@@ -66,6 +68,10 @@ cause_name :: proc(cause: u32) -> string {
 		return "ecall from user mode"
 	case CAUSE_ECALL_KERNEL:
 		return "ecall from kernel mode"
+	case CAUSE_TIMER_INTERRUPT:
+		return "timer interrupt"
+	case CAUSE_DEVICE_INTERRUPT:
+		return "device interrupt"
 	}
 	return "unknown cause"
 }

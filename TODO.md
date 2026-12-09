@@ -102,7 +102,7 @@ and steps: [TinyLab/README.md](TinyLab/README.md).
 
 - [x] T1 the machine spec (TinyLab/docs/machine.md)
 - [x] T2 the emulator's CPU: RV32IM, the bus, UART output, ELF loading, --trace
-- [ ] T3..T6 the rest of the machine: traps (T3 done), interrupts and the timer, paging, the disk
+- [ ] T3..T6 the rest of the machine: traps (T3 done), interrupts and the timer (T4a timer: done), paging, the disk
 - [ ] K1..K8 TinyOS
 - [ ] Maybe later, a debugger: step back by replay from a snapshot (as in
       "Maybe later" below), no undo log; the machine is repeatable by

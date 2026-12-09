@@ -97,7 +97,7 @@ report :: proc(stop: Stop, steps: int) {
 		why = "a trap's frame couldn't be written (sp or sscratch not in RAM)"
 	case .None:
 		why = "?"
-	case .Ebreak, .Ecall, .Illegal, .Misaligned_Jump, .Load_Fault, .Store_Fault, .Fetch_Fault:
+	case .Ebreak, .Ecall, .Illegal, .Misaligned_Jump, .Load_Fault, .Store_Fault, .Fetch_Fault, .Interrupt:
 		why = cause_name(csrs.scause) // a trap with no handler (stvec 0)
 	}
 	fmt.printfln("stopped: %s at pc=%08x after %d steps", why, cpu.pc, steps)

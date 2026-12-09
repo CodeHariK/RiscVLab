@@ -2,8 +2,9 @@
 
 A 32-bit computer simple enough to learn an OS on. Its instructions are
 RISC-V's (RV32IM), so gcc and binutils build programs for it. Everything
-else is RISC-V made smaller: two modes, six CSRs (with RISC-V's names
-and numbers), one trap rule, two-level paging, three devices.
+else is RISC-V made smaller: two modes, a few CSRs (with RISC-V's names
+and numbers), one trap rule, two-level paging, a timer and three
+devices.
 
 What is different from RISC-V, and why: [../../docs/simplification.md](../../docs/simplification.md).
 
@@ -14,10 +15,10 @@ What is different from RISC-V, and why: [../../docs/simplification.md](../../doc
 | Instructions | RV32I + M + Zicsr (the CSR instructions), every instruction 4 bytes, plus `wfi` and `iret` |
 | Registers | x0..x31, 32 bits each (x0 is always 0), and pc |
 | Modes | kernel and user |
-| Control registers | 6 CSRs: sstatus, stvec, sscratch, scause, stval, satp |
+| Control registers | 14 CSRs, RISC-V's: sstatus, sie, sip, stvec, sscratch, scause, stval, satp, and the timer's time, timeh, stimecmp, stimecmph |
 | Traps | the CPU pushes every register on the kernel stack and jumps to one handler; `iret` pops them |
 | Paging | RISC-V's Sv32: two levels, 4 KB pages (and 4 MB megapages), 32-bit entries |
-| Devices | interrupt controller + timer, UART, disk |
+| Devices | the timer (CSRs), an interrupt controller, UART, disk |
 | RAM | 32 MB from 0x80000000 (`--ram` changes the size) |
 
 ## Memory map (physical addresses)
@@ -25,7 +26,7 @@ What is different from RISC-V, and why: [../../docs/simplification.md](../../doc
 | Address | What |
 |---|---|
 | 0x80000000 .. 0x80000000 + RAM size | RAM |
-| 0xF0001000 | interrupt controller and timer |
+| 0xF0001000 | interrupt controller |
 | 0xF0002000 | UART |
 | 0xF0003000 | disk |
 
@@ -85,7 +86,7 @@ here. There is no machine mode (M).
 | Mode | Can do |
 |---|---|
 | kernel | the CSRs, `iret`, `wfi`, `sfence.vma`, and the memory its page table allows (all of it with paging off) |
-| user | the memory its page table allows (pages with U set); with paging off, all of it, as in RISC-V without memory protection. The CSR instructions, `iret`, `wfi` and `sfence.vma` are illegal (cause 2) |
+| user | the memory its page table allows (pages with U set); with paging off, all of it, as in RISC-V without memory protection. Reading `time` and `timeh`. The other CSR instructions, `iret`, `wfi` and `sfence.vma` are illegal (cause 2) |
 
 The machine starts in kernel mode. The only way from user mode to kernel
 mode is a trap; the only way back is `iret`. (TinyOS turns paging on
@@ -94,8 +95,8 @@ kernel.)
 
 ## Control registers (CSRs)
 
-Six CSRs (control and status registers), read and written with RISC-V's
-CSR instructions, by RISC-V's names and numbers for the supervisor's
+CSRs (control and status registers), read and written with RISC-V's CSR
+instructions, by RISC-V's names and numbers for the supervisor's
 registers, so what is learned here carries over to RISC-V. Their
 contents are simpler than RISC-V's: TinyLab has no machine mode, and the
 CPU saves the trap's pc, mode and SIE in the trap frame (below) instead
@@ -103,12 +104,16 @@ of in sepc and sstatus.
 
 | Number | Name | What |
 |---|---|---|
-| 0x100 | sstatus | bit 1: SIE, interrupts on; bit 18: SUM, kernel mode may use user pages (RISC-V's bits); the other bits read 0 |
+| 0x100 | sstatus | bit 1: SIE, interrupts on (in kernel mode); bit 18: SUM, kernel mode may use user pages (RISC-V's bits); the other bits read 0 |
+| 0x104 | sie | which interrupts may happen: bit 5 STIE (the timer), bit 9 SEIE (the devices) |
 | 0x105 | stvec | where every trap jumps (bits 1..0 read 0: RISC-V's "direct" mode only) |
 | 0x140 | sscratch | the kernel stack a trap from user mode switches to (its top) |
 | 0x142 | scause | why the last trap happened (below) |
 | 0x143 | stval | the last trap's detail: the bad address, or the illegal instruction's bits |
+| 0x144 | sip | which interrupts are pending (read-only here): bit 5 STIP, time >= stimecmp; bit 9 SEIP, a device is pending and enabled in the interrupt controller |
+| 0x14D, 0x15D | stimecmp, stimecmph | the timer's compare value, low and high 32 bits (below). Starts at all ones: no timer interrupt |
 | 0x180 | satp | paging: bit 31 MODE (1 = Sv32, 0 = off), bits 21..0 the top-level table's physical page number (its address / 4096). Bits 30..22 (RISC-V's ASID) read 0 |
+| 0xC01, 0xC81 | time, timeh | the time, low and high 32 bits (below). Read-only (a write is illegal); user mode may read them (`rdtime`) |
 
 The instructions read the old value into rd and write the new one, all in
 one step:
@@ -120,9 +125,10 @@ one step:
 | csrrc rd, csr, rs1 | rd = csr; csr = csr AND NOT rs1 (clears bits) | csrc csr, rs1 |
 | csrrwi, csrrsi, csrrci | the same with a 5-bit constant (0..31) in place of rs1 | csrwi, csrsi, csrci |
 
-csrrs and csrrc with rs1 = x0 (or a constant 0) only read. All six CSRs
-can be written. A CSR number not in the table, or any CSR instruction in
-user mode, is an illegal instruction (cause 2).
+csrrs and csrrc with rs1 = x0 (or a constant 0) only read. A CSR number
+not in the table, a write to time or timeh, or in user mode any CSR
+instruction but a read of time or timeh, is an illegal instruction
+(cause 2). Writes to sip are ignored.
 
 In C, each access is one line of inline assembly:
 `asm volatile("csrw stvec, %0" : : "r"(vector));`.
@@ -151,8 +157,12 @@ interrupt.
 | 0x80000005 | interrupt: the timer | 0 |
 | 0x80000009 | interrupt: a device, the UART or the disk (which: the interrupt controller's PENDING) | 0 |
 
-An interrupt is taken between two instructions, when sstatus.SIE is 1 and
-some device is pending and enabled (PENDING & ENABLE != 0).
+An interrupt is taken between two instructions, when it is pending and
+enabled (sip & sie != 0) and, in kernel mode, sstatus.SIE is 1. In user
+mode it is taken whatever SIE says, as in RISC-V: a user program can't
+turn the kernel's interrupts off. When both are pending, the device
+interrupt goes first (RISC-V's order). The frame's pc is the instruction
+that hasn't run yet.
 
 While stvec is 0 (no handler yet), a trap stops the machine instead, and
 tinyemu reports it: the cause, stval and the registers. Small test
@@ -245,29 +255,42 @@ a megapage's PPN[0] isn't 0.
 The CPU keeps recent translations (a TLB). After changing a page table
 or satp, run `sfence.vma` to empty it, as on RISC-V.
 
-## Interrupt controller and timer (0xF0001000)
+## The timer
 
-One bit per device in each register:
+As RISC-V's (the Sstc extension). `time` counts the CPU's steps: one per
+instruction run, and one per interrupt taken, so every run is the same. While the CPU waits in `wfi`,
+time jumps ahead to the next interrupt.
+
+Each is 64 bits, as two CSRs on a 32-bit machine: time / timeh and
+stimecmp / stimecmph. The timer interrupt is pending (sip.STIP) while
+time >= stimecmp; the kernel's handler moves stimecmp forward, which
+also ends it. Setting a new compare value in two 32-bit halves needs
+care, as on any RV32 RISC-V: write stimecmp = all ones, then stimecmph,
+then stimecmp, so no half-written value is ever in the past.
+
+Reading the time takes care too, since the low half can wrap between the
+two reads: read timeh, time, then timeh again, and start over if it
+changed.
+
+## Interrupt controller (0xF0001000)
+
+The devices' interrupts, gathered into one: sip.SEIP is on while some
+device is pending and enabled here (RISC-V machines have the PLIC for
+this). One bit per device in each register:
 
 | Bit | Device |
 |---|---|
-| 0 | timer |
-| 1 | UART |
-| 2 | disk |
+| 0 | UART |
+| 1 | disk |
 
 | Offset | Name | Access | What |
 |---|---|---|---|
 | 0x00 | PENDING | read | the devices asking for attention now |
 | 0x04 | ENABLE | read / write | the devices allowed to interrupt |
-| 0x08 | PERIOD | read / write | the timer: a tick every PERIOD instructions; 0 = off |
-| 0x0C | TICK_ACK | write | any value: the timer's pending bit off (until the next tick) |
 
 A device's pending bit goes off when the kernel deals with it at the
 device: the UART when its waiting bytes are read, the disk when DONE is
-acknowledged, the timer with TICK_ACK.
-
-Time on this machine is counted in instructions, so every run is the
-same. While the CPU waits in `wfi`, time jumps to the next interrupt.
+acknowledged.
 
 ## UART (0xF0002000)
 

@@ -14,6 +14,7 @@ Cpu :: struct {
 	x:    [32]u32, // x0..x31; x0 always reads 0
 	pc:   u32, // the address of the next instruction
 	mode: Mode,
+	time: u64, // instructions run so far: the time CSR (interrupts.odin)
 }
 
 cpu: Cpu
@@ -53,6 +54,7 @@ Stop :: enum {
 	Store_Fault, // a store to an address with nothing there (fault_address)
 	Fetch_Fault, // pc isn't in RAM
 	Frame_Fault, // a trap couldn't write its frame: the stack isn't in RAM
+	Interrupt, // an interrupt with no handler (stvec 0)
 	Step_Limit, // ran --max-steps instructions
 }
 
@@ -62,6 +64,8 @@ cpu_reset :: proc(entry: u32) {
 	cpu = {}
 	cpu.pc = entry
 	cpu.mode = .Kernel
+	csrs = {}
+	csrs.stimecmp = ~u64(0) // no timer interrupt until the kernel sets one
 	cpu.x[2] = RAM_BASE + u32(len(ram)) // sp
 	cpu.x[10] = u32(len(ram)) // a0
 }
@@ -79,6 +83,19 @@ reg_write :: proc(r: u32, value: u32) {
 // machine stops, and cpu_step returns why.
 cpu_step :: proc() -> Stop {
 	effect = {}
+	cpu.time += 1 // time counts steps: every run is the same
+	// An interrupt waiting? It is taken before the next instruction runs.
+	if cause, ok := interrupt_to_take(); ok {
+		csrs.scause = cause
+		csrs.stval = 0
+		if csrs.stvec == 0 {
+			return .Interrupt // no handler yet: stop here
+		}
+		if !take_trap() {
+			return .Frame_Fault
+		}
+		return .None
+	}
 	stop := execute()
 	if stop == .None {
 		cpu.pc = next_pc

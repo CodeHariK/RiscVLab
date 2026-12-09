@@ -6,7 +6,7 @@ RiscVLab's emulator and Xv6Odin: same ideas, much less to read.
 
 - **The machine** runs RISC-V's 32-bit base instructions (RV32IM), so
   gcc builds programs for it, but everything around the instructions is
-  made smaller: two modes, six CSRs (RISC-V's names and instructions),
+  made smaller: two modes, a few CSRs (RISC-V's names and instructions),
   a trap that saves every register by itself, two-level
   paging, and three simple devices. The spec: [docs/machine.md](docs/machine.md).
 - **TinyOS** is a kernel in C in the spirit of xv6: processes, fork /
@@ -51,7 +51,9 @@ Each step is small and has a `make check`.
 | T3b (done) | The trap: the frame push, the jump to stvec (with stvec 0, a trap stops the machine) | a handler sees scause, stval, the saved registers |
 | T3c (done) | `iret` | an `ecall` handler returns a result; every other register comes back; user-mode `iret` is illegal |
 | T3d (done) | Kernel and user mode: `iret` into user mode, a trap back on the sscratch stack | a user-mode `ecall` arrives as scause 8, on the kernel stack; CSRs are illegal in user mode |
-| T4 | The interrupt controller, the timer, UART input, `wfi` | a program counts timer ticks, echoes typed keys |
+| T4a (done) | The timer (time / stimecmp, RISC-V's), sie / sip, taking an interrupt | 5 timer interrupts; SIE holds one back in kernel mode, not in user mode; time is read-only |
+| T4b | `wfi`, with time jumping ahead while the CPU waits | a program sleeps in `wfi` between ticks |
+| T4c | The device interrupt controller, UART input (`--input`) | typed text arrives by interrupt and is echoed |
 | T5 | Paging (RISC-V's Sv32) | a program runs in user mode under a page table and faults on purpose |
 | T6 | The disk | a program reads and writes blocks |
 | K1 | TinyOS boots and prints | |

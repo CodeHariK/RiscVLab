@@ -10,6 +10,7 @@ import "core:fmt"
 //   80000008 00100073                      ebreak: nothing changed
 //   8000000c 00000000 trap scause=00000002 stval=00000000 -> 80000100
 //   80000120 10200073 iret -> 80000010 kernel
+//   80000028 10500073 wfi: time +99988 -> 99999   (the next step is at time 100000)
 //
 // (No disassembler here: `riscv64-elf-objdump -d program.elf` lists the
 // same addresses with each instruction's name.)
@@ -30,6 +31,9 @@ trace_step :: proc(pc: u32) {
 		// Only the bytes stored: 2 hex digits per byte.
 		mask := u32(0xffff_ffff) >> (32 - 8 * effect.store_size)
 		fmt.eprintf(" [%08x]=%0*x", effect.store_addr, int(2 * effect.store_size), effect.store_value & mask)
+	}
+	if effect.waited != 0 {
+		fmt.eprintf(" wfi: time +%d -> %d", effect.waited, cpu.time)
 	}
 	if effect.returned {
 		mode := "kernel" if cpu.mode == .Kernel else "user"

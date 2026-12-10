@@ -10,6 +10,32 @@ package machine
 // In kernel mode one is taken only with sstatus.SIE on; in user mode
 // always (a user program can't turn the kernel's interrupts off).
 
+WFI :: 0x10500073
+
+// wfi: wait for an interrupt. Kernel mode only (in user mode: illegal).
+// Nothing runs while waiting, so instead of stepping through empty time
+// the clock jumps to the moment the timer will fire; the next step then
+// takes the interrupt (if SIE is on; with SIE off, wfi just ends and the
+// kernel goes on). It waits for an interrupt that is enabled in sie,
+// whatever SIE says, as RISC-V's wfi does. With nothing enabled that
+// could ever come, it would wait for ever: the machine stops.
+exec_wfi :: proc() -> Stop {
+	if cpu.mode != .Kernel {
+		return .Illegal
+	}
+	if interrupts_pending() & csrs.sie != 0 {
+		return .None // one is waiting already
+	}
+	if csrs.sie & INTERRUPT_TIMER != 0 && csrs.stimecmp > cpu.time {
+		// The next step adds 1: it will see time == stimecmp.
+		effect.waited = csrs.stimecmp - 1 - cpu.time
+		cpu.time = csrs.stimecmp - 1
+		return .None
+	}
+	// (T4c: typed input can wake it too.)
+	return .Wait_Forever
+}
+
 // sip: the interrupts pending now.
 interrupts_pending :: proc() -> u32 {
 	pending: u32 = 0

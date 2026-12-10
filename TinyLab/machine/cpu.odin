@@ -38,6 +38,7 @@ Effect :: struct {
 	store_value: u32,
 	trapped:     bool, // did it take a trap? (scause and stval say why)
 	returned:    bool, // was it an iret?
+	waited:      u64, // wfi: how far time jumped
 }
 
 effect: Effect
@@ -55,6 +56,7 @@ Stop :: enum {
 	Fetch_Fault, // pc isn't in RAM
 	Frame_Fault, // a trap couldn't write its frame: the stack isn't in RAM
 	Interrupt, // an interrupt with no handler (stvec 0)
+	Wait_Forever, // wfi with no interrupt enabled that could wake it
 	Step_Limit, // ran --max-steps instructions
 }
 

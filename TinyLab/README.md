@@ -30,9 +30,9 @@ The emulator is in Odin, like RiscVLab's: what a learner reads here
 (the fetch loop, decoding, the bus, the devices) carries straight over to
 the full RISC-V emulator next door, which is built the same way.
 
-No debugger: the emulator has `--trace` (each instruction, its pc, mode
-and the register it changed) and prints a crash report (registers,
-cause, address) when something goes wrong.
+Until the debugger UI comes (step T7), the emulator has `--trace` (each
+instruction, its pc and the register it changed) and prints a report
+(registers, scause, stval, the mode) when a program stops.
 
 ## Plan
 
@@ -52,10 +52,11 @@ Each step is small and has a `make check`.
 | T3c (done) | `iret` | an `ecall` handler returns a result; every other register comes back; user-mode `iret` is illegal |
 | T3d (done) | Kernel and user mode: `iret` into user mode, a trap back on the sscratch stack | a user-mode `ecall` arrives as scause 8, on the kernel stack; CSRs are illegal in user mode |
 | T4a (done) | The timer (time / stimecmp, RISC-V's), sie / sip, taking an interrupt | 5 timer interrupts; SIE holds one back in kernel mode, not in user mode; time is read-only |
-| T4b | `wfi`, with time jumping ahead while the CPU waits | a program sleeps in `wfi` between ticks |
+| T4b (done) | `wfi`, with time jumping ahead while the CPU waits | 5 ticks 100000 apart in 93 steps; a wfi nothing can wake stops |
 | T4c | The device interrupt controller, UART input (`--input`) | typed text arrives by interrupt and is echoed |
 | T5 | Paging (RISC-V's Sv32) | a program runs in user mode under a page table and faults on purpose |
 | T6 | The disk | a program reads and writes blocks |
+| T7 | A debugger UI: a cut-down copy of RiscVLab's (raylib + Clay, the same layout), with registers and the mode, disassembly with breakpoints, memory, the CSRs and the trap frame, the console, the C source. Prev by replay from a snapshot (the machine is repeatable), no undo history; no Docs window. A small RV32IM + Zicsr disassembler | step through a test program, Prev back, run to a breakpoint |
 | K1 | TinyOS boots and prints | |
 | K2 | The page allocator, paging on | |
 | K3 | Traps and the timer | |

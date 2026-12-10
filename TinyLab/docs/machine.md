@@ -66,9 +66,10 @@ RV32I and M, as the RISC-V unprivileged spec defines them:
 
 - `iret` is encoded as RISC-V's `sret` (0x10200073), so the GNU assembler
   writes it as `sret`.
-- `wfi` waits until an enabled interrupt is pending, even with
-  interrupts off (it doesn't take the interrupt then: it only stops
-  waiting).
+- `wfi` waits until an interrupt enabled in sie is pending, even with
+  SIE off (it doesn't take the interrupt then: it only stops waiting).
+  Kernel mode only. With nothing enabled that could ever wake it,
+  tinyemu stops the machine.
 - `sfence.vma` empties the TLB (its operands are ignored: it empties all
   of it).
 - Not there: compressed instructions (C), atomics (A), floating point

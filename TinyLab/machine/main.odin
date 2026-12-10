@@ -93,6 +93,8 @@ report :: proc(stop: Stop, steps: int) {
 	switch stop {
 	case .Step_Limit:
 		why = "step limit"
+	case .Wait_Forever:
+		why = "wfi with no interrupt enabled to wake it"
 	case .Frame_Fault:
 		why = "a trap's frame couldn't be written (sp or sscratch not in RAM)"
 	case .None:
@@ -101,7 +103,7 @@ report :: proc(stop: Stop, steps: int) {
 		why = cause_name(csrs.scause) // a trap with no handler (stvec 0)
 	}
 	fmt.printfln("stopped: %s at pc=%08x after %d steps", why, cpu.pc, steps)
-	if stop != .Step_Limit {
+	if stop != .Step_Limit && stop != .Wait_Forever {
 		mode := "kernel" if cpu.mode == .Kernel else "user"
 		fmt.printfln("scause=%08x stval=%08x mode=%s", csrs.scause, csrs.stval, mode)
 	}

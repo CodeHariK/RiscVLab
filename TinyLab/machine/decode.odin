@@ -23,6 +23,7 @@ OP :: 0b0110011 // arithmetic on two registers: add ...
 LUI :: 0b0110111 // load upper immediate
 AUIPC :: 0b0010111 // add upper immediate to pc
 LOAD :: 0b0000011 // lb lh lw lbu lhu
+MISC_MEM :: 0b0001111 // fence
 STORE :: 0b0100011 // sb sh sw
 BRANCH :: 0b1100011 // beq bne blt bge bltu bgeu
 JAL :: 0b1101111 // jump and link

@@ -103,7 +103,8 @@ and steps: [TinyLab/README.md](TinyLab/README.md).
 - [x] T1 the machine spec (TinyLab/docs/machine.md)
 - [x] T2 the emulator's CPU: RV32IM, the bus, UART output, ELF loading, --trace
 - [ ] T3..T6 the rest of the machine: traps (T3 done), interrupts and the timer (T4 done), paging, the disk
-- [ ] T7 a debugger UI, after T6 and before TinyOS: a cut-down copy of
+- [ ] T7 a debugger UI (moved before T5 / T6; T7a, the machine as a library
+      and a disassembler checked against objdump: done): a cut-down copy of
       RiscVLab's (registers, disassembly with breakpoints, memory, CSRs and
       the trap frame, console, C source); Prev by replay from a snapshot
       (as in "Maybe later" below), no undo log; no Docs window

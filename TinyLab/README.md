@@ -22,7 +22,8 @@ Why it exists, and how each part compares with RISC-V and xv6:
 | Folder | What | Language |
 |---|---|---|
 | `docs/` | the machine spec (then the OS's design) | - |
-| `machine/` | the emulator | Odin |
+| `machine/` | the machine: CPU, CSRs, traps, devices, ELF loading, the disassembler (no files, no terminal) | Odin |
+| `cli/` | tinyemu, the command-line emulator (`--trace`, `--disasm`) | Odin |
 | `os/` | TinyOS, the kernel | C, two small assembly files |
 | `user/` | user programs and their library | C |
 
@@ -56,7 +57,12 @@ Each step is small and has a `make check`.
 | T4c (done) | The device interrupt controller, UART input (`--input`) | typed text arrives by interrupt and is echoed in capitals |
 | T5 | Paging (RISC-V's Sv32) | a program runs in user mode under a page table and faults on purpose |
 | T6 | The disk | a program reads and writes blocks |
-| T7 | A debugger UI: a cut-down copy of RiscVLab's (raylib + Clay, the same layout), with registers and the mode, disassembly with breakpoints, memory, the CSRs and the trap frame, the console, the C source. Prev by replay from a snapshot (the machine is repeatable), no undo history; no Docs window. A small RV32IM + Zicsr disassembler | step through a test program, Prev back, run to a breakpoint |
+| T7a (done) | The machine as a library (`machine/`), tinyemu in `cli/`; a disassembler (objdump's text, checked against it), `--disasm`, and the trace shows each instruction | 25 programs' code matches objdump |
+| T7b | The debugger window (`debugger/`, a cut-down copy of RiscVLab's, raylib + Clay): registers and the mode, the disassembly around pc, Step, Reset | open a test program and step through it |
+| T7c | Run and breakpoints (click a disassembly line) | run to a breakpoint |
+| T7d | The CSRs, and the trap frame shown as a struct when a trap is taken | step into a trap handler |
+| T7e | The console: the UART's output, and typing into it | t4c_echo, typed in the window |
+| T7f | Prev, by replay from a snapshot (no undo history) | step back through a trap and an iret |
 | K1 | TinyOS boots and prints | |
 | K2 | The page allocator, paging on | |
 | K3 | Traps and the timer | |
@@ -70,16 +76,18 @@ Each step is small and has a `make check`.
 
 ```
 make                               # the emulator: build/tinyemu
-make check                         # build tests/*.s and check each against its "# expect:" lines
+make check                         # build tests/*.s, check each against its "# expect:" lines,
+                                   # and compare the disassembler with objdump's
 build/tinyemu build/tests/t2d_hello.elf [--trace] [--input TEXT] [--max-steps N]
+build/tinyemu build/tests/t2d_hello.elf --disasm      # list its code
 ```
 
 tinyemu loads a 32-bit RISC-V ELF file. A program runs until a trap
 with no handler (stvec 0), usually its `ebreak`; then tinyemu prints why
-it stopped (the trap's name, scause, stval, the mode) and the registers. `--trace` prints a line per
-instruction on stderr: its pc, its bits, and the register or memory it
-changed (`riscv64-elf-objdump -d` gives each address's instruction
-name).
+it stopped (the trap's name, scause, stval, the mode) and the registers.
+`--trace` prints a line per instruction on stderr: its pc, its bits,
+its text (as `riscv64-elf-objdump -d -M no-aliases` writes it), and the
+register or memory it changed, or the trap it took.
 
 ## Needs
 

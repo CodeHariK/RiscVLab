@@ -149,6 +149,12 @@ execute :: proc() -> Stop {
 		stop = exec_jal(inst)
 	case JALR:
 		stop = exec_jalr(inst)
+	case MISC_MEM:
+		// fence: orders memory accesses for other harts and devices. With
+		// one hart that does each access at once, there is nothing to do.
+		if funct3(inst) != 0 {
+			stop = .Illegal
+		}
 	case SYSTEM:
 		stop = exec_system(inst)
 	case:

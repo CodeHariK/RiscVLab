@@ -1,7 +1,5 @@
 package machine
 
-import "core:os"
-
 // The UART: the console (docs/machine.md: UART). A byte written to DATA
 // appears on the terminal at once. Typed input waits in uart_input (all
 // of --input, typed ahead before the program starts) until the program
@@ -34,9 +32,9 @@ uart_pending :: proc() -> bool {
 	return uart_has_input() && uart_control & 1 != 0
 }
 
-// Did the program's output end in the middle of a line? (So the stop
-// report starts on a line of its own.)
-uart_line_open: bool
+// Where a byte written to DATA goes: the front end's choice (tinyemu:
+// the terminal; tinydbg: its Console panel). nil: nowhere.
+uart_output: proc(c: u8)
 
 uart_load :: proc(offset: u32) -> (value: u32, ok: bool) {
 	switch offset {
@@ -58,9 +56,9 @@ uart_load :: proc(offset: u32) -> (value: u32, ok: bool) {
 uart_store :: proc(offset: u32, value: u32) -> bool {
 	switch offset {
 	case UART_DATA:
-		c := u8(value)
-		os.write(os.stdout, []u8{c})
-		uart_line_open = c != '\n'
+		if uart_output != nil {
+			uart_output(u8(value))
+		}
 		return true
 	case UART_STATUS:
 		return true // read-only: a write does nothing

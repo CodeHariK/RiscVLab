@@ -18,6 +18,11 @@ package machine
 //  20  p_memsz: bytes in memory (the rest are zeros)
 
 PT_LOAD :: 1
+PF_X :: 1 // p_flags: the segment holds code
+
+// Where the program's code is: its executable segments, from the lowest
+// address to the end of the highest (for --disasm and the debugger).
+code_start, code_end: u32
 EM_RISCV :: 243
 EF_RISCV_RVC :: 1
 
@@ -65,6 +70,7 @@ elf_load :: proc(file: []u8) -> (entry: u32, error: string) {
 	// 5. The program headers: a table of e_phnum entries, each e_phentsize
 	//    bytes, starting e_phoff bytes into the file. Each entry describes
 	//    a segment: a run of bytes to put somewhere in memory.
+	code_start, code_end = 0xffff_ffff, 0
 	phoff := read_u32(file, 28)
 	phentsize := read_u16(file, 42)
 	phnum := read_u16(file, 44)
@@ -80,6 +86,7 @@ elf_load :: proc(file: []u8) -> (entry: u32, error: string) {
 		vaddr := read_u32(file, ph + 8) // the address they go to
 		filesz := read_u32(file, ph + 16) // how many bytes the file holds
 		memsz := read_u32(file, ph + 20) // how many it takes in memory
+		flags := read_u32(file, ph + 24) // 1: code (X), 2: writable, 4: readable
 
 		// A broken file could claim bytes past its own end, or fewer bytes
 		// in memory than in the file: refuse it rather than copy garbage.
@@ -96,6 +103,10 @@ elf_load :: proc(file: []u8) -> (entry: u32, error: string) {
 		//    so the address minus RAM_BASE is the index into the array.
 		start := vaddr - RAM_BASE
 		copy(ram[start:start + filesz], file[offset:offset + filesz])
+		if flags & PF_X != 0 {
+			code_start = min(code_start, vaddr)
+			code_end = max(code_end, vaddr + filesz)
+		}
 		// The memsz - filesz bytes after them are .bss: variables that
 		// start at zero, so the file doesn't store them. RAM is still all
 		// zeros (nothing ran yet), so there is nothing to clear.

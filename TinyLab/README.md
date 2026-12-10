@@ -24,6 +24,7 @@ Why it exists, and how each part compares with RISC-V and xv6:
 | `docs/` | the machine spec (then the OS's design) | - |
 | `machine/` | the machine: CPU, CSRs, traps, devices, ELF loading, the disassembler (no files, no terminal) | Odin |
 | `cli/` | tinyemu, the command-line emulator (`--trace`, `--disasm`) | Odin |
+| `debugger/` | tinydbg, the debugger window (RiscVLab's ui package: the same look) | Odin |
 | `os/` | TinyOS, the kernel | C, two small assembly files |
 | `user/` | user programs and their library | C |
 
@@ -31,9 +32,9 @@ The emulator is in Odin, like RiscVLab's: what a learner reads here
 (the fetch loop, decoding, the bus, the devices) carries straight over to
 the full RISC-V emulator next door, which is built the same way.
 
-Until the debugger UI comes (step T7), the emulator has `--trace` (each
-instruction, its pc and the register it changed) and prints a report
-(registers, scause, stval, the mode) when a program stops.
+Debugging: `tinydbg`, a window to step through a program (T7, coming
+in steps), and tinyemu's `--trace` (each instruction, its pc and what it
+changed) and the report it prints when a program stops.
 
 ## Plan
 
@@ -58,7 +59,7 @@ Each step is small and has a `make check`.
 | T5 | Paging (RISC-V's Sv32) | a program runs in user mode under a page table and faults on purpose |
 | T6 | The disk | a program reads and writes blocks |
 | T7a (done) | The machine as a library (`machine/`), tinyemu in `cli/`; a disassembler (objdump's text, checked against it), `--disasm`, and the trace shows each instruction | 25 programs' code matches objdump |
-| T7b | The debugger window (`debugger/`, a cut-down copy of RiscVLab's, raylib + Clay): registers and the mode, the disassembly around pc, Step, Reset | open a test program and step through it |
+| T7b (done) | The debugger window (`debugger/`: RiscVLab's ui package, raylib + Clay): registers and the mode, the disassembly around pc, Step, Reset | open a test program and step through it |
 | T7c | Run and breakpoints (click a disassembly line) | run to a breakpoint |
 | T7d | The CSRs, and the trap frame shown as a struct when a trap is taken | step into a trap handler |
 | T7e | The console: the UART's output, and typing into it | t4c_echo, typed in the window |
@@ -80,6 +81,8 @@ make check                         # build tests/*.s, check each against its "# 
                                    # and compare the disassembler with objdump's
 build/tinyemu build/tests/t2d_hello.elf [--trace] [--input TEXT] [--max-steps N]
 build/tinyemu build/tests/t2d_hello.elf --disasm      # list its code
+make debugger                      # the debugger: build/tinydbg
+build/tinydbg build/tests/t3b_trap.elf [--input TEXT]  # Step (or the right arrow), Reset
 ```
 
 tinyemu loads a 32-bit RISC-V ELF file. A program runs until a trap

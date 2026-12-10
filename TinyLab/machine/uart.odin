@@ -2,9 +2,11 @@ package machine
 
 import "core:os"
 
-// The UART: the console (docs/machine.md: UART). So far only output: a
-// byte written to DATA appears on the terminal at once. Typed input and
-// the interrupt come in T4.
+// The UART: the console (docs/machine.md: UART). A byte written to DATA
+// appears on the terminal at once. Typed input waits in uart_input (all
+// of --input, typed ahead before the program starts) until the program
+// reads DATA; while a byte waits and CONTROL bit 0 is set, the UART asks
+// for an interrupt (interrupt_controller.odin).
 //
 // Each register is reached at its own offset, with a load or store of any
 // size (a store's low byte is the one sent). An offset with no register
@@ -18,6 +20,20 @@ UART_CONTROL :: 0x08 // bit 0: interrupt when a typed byte is waiting
 
 uart_control: u32
 
+// Typed input not read yet: uart_input[uart_input_next:].
+uart_input: []u8
+uart_input_next: int
+
+uart_has_input :: proc() -> bool {
+	return uart_input_next < len(uart_input)
+}
+
+// Is the UART asking for an interrupt? While a typed byte waits, if the
+// program asked for that (CONTROL bit 0).
+uart_pending :: proc() -> bool {
+	return uart_has_input() && uart_control & 1 != 0
+}
+
 // Did the program's output end in the middle of a line? (So the stop
 // report starts on a line of its own.)
 uart_line_open: bool
@@ -25,9 +41,14 @@ uart_line_open: bool
 uart_load :: proc(offset: u32) -> (value: u32, ok: bool) {
 	switch offset {
 	case UART_DATA:
-		return 0, true // nothing typed (input: T4)
+		if !uart_has_input() {
+			return 0, true // nothing typed
+		}
+		c := uart_input[uart_input_next]
+		uart_input_next += 1
+		return u32(c), true
 	case UART_STATUS:
-		return 0, true
+		return 1 if uart_has_input() else 0, true
 	case UART_CONTROL:
 		return uart_control, true
 	}

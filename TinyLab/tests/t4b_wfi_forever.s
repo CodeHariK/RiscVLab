@@ -1,6 +1,6 @@
 # T4b: wfi with no interrupt enabled could never end: the machine stops.
 # (In user mode wfi is illegal.)
-# expect: stopped: wfi with no interrupt enabled to wake it at pc=80000000
+# expect: stopped: wfi with nothing left that could wake it at pc=80000000
 
         .text
         .globl _start

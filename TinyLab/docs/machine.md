@@ -297,6 +297,9 @@ acknowledged.
 
 The console: bytes out to the terminal, typed bytes in.
 
+tinyemu's `--input TEXT` is typed input: all of it waiting from the
+start, as if typed ahead.
+
 | Offset | Name | Access | What |
 |---|---|---|---|
 | 0x00 | DATA | read / write | write: send a byte (at once: there is no waiting). Read: the next typed byte, or 0 if none |

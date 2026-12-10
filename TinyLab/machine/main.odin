@@ -6,12 +6,13 @@ import "core:strconv"
 
 // tinyemu: runs a program on the TinyLab machine.
 //
-//   tinyemu <program.elf> [--trace] [--max-steps N]
+//   tinyemu <program.elf> [--trace] [--input TEXT] [--max-steps N]
 //
 // The program is a 32-bit RISC-V ELF file (elf.odin). When it stops,
 // tinyemu says why and prints the registers. --trace prints each
 // instruction as it runs (trace.odin), on stderr, so the program's own
-// output stays on stdout.
+// output stays on stdout. --input gives the UART typed input: all of it
+// waiting from the start, as if typed ahead.
 
 main :: proc() {
 	path := ""
@@ -29,6 +30,9 @@ main :: proc() {
 			i += 1
 		} else if args[i] == "--trace" {
 			trace = true
+		} else if args[i] == "--input" && i + 1 < len(args) {
+			uart_input = transmute([]u8)args[i + 1] // typed ahead: waiting from the start
+			i += 1
 		} else if path == "" {
 			path = args[i]
 		} else {
@@ -70,7 +74,7 @@ main :: proc() {
 }
 
 usage :: proc() {
-	fmt.eprintln("usage: tinyemu <program.elf> [--trace] [--max-steps N]")
+	fmt.eprintln("usage: tinyemu <program.elf> [--trace] [--input TEXT] [--max-steps N]")
 	os.exit(2)
 }
 
@@ -94,7 +98,7 @@ report :: proc(stop: Stop, steps: int) {
 	case .Step_Limit:
 		why = "step limit"
 	case .Wait_Forever:
-		why = "wfi with no interrupt enabled to wake it"
+		why = "wfi with nothing left that could wake it"
 	case .Frame_Fault:
 		why = "a trap's frame couldn't be written (sp or sscratch not in RAM)"
 	case .None:

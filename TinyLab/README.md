@@ -53,7 +53,7 @@ Each step is small and has a `make check`.
 | T3d (done) | Kernel and user mode: `iret` into user mode, a trap back on the sscratch stack | a user-mode `ecall` arrives as scause 8, on the kernel stack; CSRs are illegal in user mode |
 | T4a (done) | The timer (time / stimecmp, RISC-V's), sie / sip, taking an interrupt | 5 timer interrupts; SIE holds one back in kernel mode, not in user mode; time is read-only |
 | T4b (done) | `wfi`, with time jumping ahead while the CPU waits | 5 ticks 100000 apart in 93 steps; a wfi nothing can wake stops |
-| T4c | The device interrupt controller, UART input (`--input`) | typed text arrives by interrupt and is echoed |
+| T4c (done) | The device interrupt controller, UART input (`--input`) | typed text arrives by interrupt and is echoed in capitals |
 | T5 | Paging (RISC-V's Sv32) | a program runs in user mode under a page table and faults on purpose |
 | T6 | The disk | a program reads and writes blocks |
 | T7 | A debugger UI: a cut-down copy of RiscVLab's (raylib + Clay, the same layout), with registers and the mode, disassembly with breakpoints, memory, the CSRs and the trap frame, the console, the C source. Prev by replay from a snapshot (the machine is repeatable), no undo history; no Docs window. A small RV32IM + Zicsr disassembler | step through a test program, Prev back, run to a breakpoint |
@@ -71,7 +71,7 @@ Each step is small and has a `make check`.
 ```
 make                               # the emulator: build/tinyemu
 make check                         # build tests/*.s and check each against its "# expect:" lines
-build/tinyemu build/tests/t2d_hello.elf [--trace] [--max-steps N]
+build/tinyemu build/tests/t2d_hello.elf [--trace] [--input TEXT] [--max-steps N]
 ```
 
 tinyemu loads a 32-bit RISC-V ELF file. A program runs until a trap

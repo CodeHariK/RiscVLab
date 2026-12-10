@@ -43,8 +43,10 @@ Effect :: struct {
 
 effect: Effect
 
-// How an instruction ended. Anything but None is a trap (trap.odin); a
-// trap with no handler yet (stvec 0) stops the machine, as do the last two.
+// How a step ended. None: fine, go on. Ebreak .. Fetch_Fault are traps
+// (trap.odin): taken, or with no handler yet (stvec 0) the machine stops,
+// as it does for Interrupt (an interrupt with no handler). Frame_Fault,
+// Wait_Forever and Step_Limit always stop it.
 Stop :: enum {
 	None, // fine: go on
 	Ebreak, // the program ran `ebreak`
@@ -56,7 +58,7 @@ Stop :: enum {
 	Fetch_Fault, // pc isn't in RAM
 	Frame_Fault, // a trap couldn't write its frame: the stack isn't in RAM
 	Interrupt, // an interrupt with no handler (stvec 0)
-	Wait_Forever, // wfi with no interrupt enabled that could wake it
+	Wait_Forever, // wfi with nothing left that could wake it
 	Step_Limit, // ran --max-steps instructions
 }
 
@@ -102,6 +104,9 @@ cpu_step :: proc() -> Stop {
 	if stop == .None {
 		cpu.pc = next_pc
 		return .None
+	}
+	if stop == .Wait_Forever {
+		return stop // not a trap: the machine stops, whatever stvec says
 	}
 	cause, value := trap_cause(stop)
 	csrs.scause = cause

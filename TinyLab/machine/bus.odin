@@ -10,6 +10,8 @@ bus_load :: proc(address: u32, size: u32) -> (value: u32, ok: bool) {
 	switch {
 	case address >= RAM_BASE && address < RAM_BASE + u32(len(ram)):
 		return ram_read(address, size)
+	case address >= INTC_BASE && address < INTC_BASE + DEVICE_SIZE:
+		return intc_load(address - INTC_BASE)
 	case address >= UART_BASE && address < UART_BASE + DEVICE_SIZE:
 		return uart_load(address - UART_BASE)
 	}
@@ -20,6 +22,8 @@ bus_store :: proc(address: u32, size: u32, value: u32) -> bool {
 	switch {
 	case address >= RAM_BASE && address < RAM_BASE + u32(len(ram)):
 		return ram_write(address, size, value)
+	case address >= INTC_BASE && address < INTC_BASE + DEVICE_SIZE:
+		return intc_store(address - INTC_BASE, value)
 	case address >= UART_BASE && address < UART_BASE + DEVICE_SIZE:
 		return uart_store(address - UART_BASE, value)
 	}

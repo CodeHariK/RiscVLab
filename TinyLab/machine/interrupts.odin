@@ -6,7 +6,8 @@ package machine
 //
 // Two kinds, each a bit in sip (pending) and sie (enabled), RISC-V's:
 //   STIP / STIE (bit 5): the timer, pending while time >= stimecmp
-//   SEIP / SEIE (bit 9): a device, through the interrupt controller (T4c)
+//   SEIP / SEIE (bit 9): a device, through the interrupt controller
+//                        (interrupt_controller.odin)
 // In kernel mode one is taken only with sstatus.SIE on; in user mode
 // always (a user program can't turn the kernel's interrupts off).
 
@@ -32,7 +33,8 @@ exec_wfi :: proc() -> Stop {
 		cpu.time = csrs.stimecmp - 1
 		return .None
 	}
-	// (T4c: typed input can wake it too.)
+	// No timer to wait for, and no device interrupt pending: typed input
+	// is all there from the start (--input), so nothing else can come.
 	return .Wait_Forever
 }
 
@@ -42,7 +44,9 @@ interrupts_pending :: proc() -> u32 {
 	if cpu.time >= csrs.stimecmp {
 		pending |= INTERRUPT_TIMER
 	}
-	// (T4c: INTERRUPT_DEVICE, from the interrupt controller.)
+	if intc_pending() & intc_enable != 0 {
+		pending |= INTERRUPT_DEVICE
+	}
 	return pending
 }
 

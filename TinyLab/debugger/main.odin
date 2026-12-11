@@ -12,7 +12,7 @@ import ui "../../emulator/debugger/ui"
 
 // tinydbg: the TinyLab machine in a window, a step at a time.
 //
-//   tinydbg <program.elf> [--input TEXT] [--steps N] [--screenshot FILE]
+//   tinydbg <program.elf> [--input TEXT] [--steps N] [--back N] [--screenshot FILE]
 //
 // The look (colours, fonts, buttons, tables) is RiscVLab's debugger's:
 // this package uses its ui package as it is, and Clay and raylib from
@@ -20,9 +20,10 @@ import ui "../../emulator/debugger/ui"
 // the layout (layout.odin) and its panels (panel_*.odin, encoding.odin),
 // and the controls (input.odin).
 //
-// --steps runs N steps after opening the program, and --screenshot saves
-// the window as a PNG once it has been drawn, then quits: a way to look at
-// the UI without clicking.
+// --steps runs N steps after opening the program, --back then presses
+// Prev N times, and --screenshot saves the window as a PNG once it has
+// been drawn, then quits: a way to look at the UI without clicking.
+// (--steps 16 --back 1 must look exactly like --steps 15.)
 
 main :: proc() {
 	os.exit(run())
@@ -31,7 +32,7 @@ main :: proc() {
 run :: proc() -> int {
 	options, ok := parse_arguments(os.args)
 	if !ok {
-		fmt.eprintln("usage: tinydbg <program.elf> [--input TEXT] [--steps N] [--screenshot FILE]")
+		fmt.eprintln("usage: tinydbg <program.elf> [--input TEXT] [--steps N] [--back N] [--screenshot FILE]")
 		return 2
 	}
 	session: Session
@@ -40,6 +41,9 @@ run :: proc() -> int {
 	}
 	for _ in 0 ..< options.steps {
 		session_step(&session)
+	}
+	for _ in 0 ..< options.back {
+		session_prev(&session)
 	}
 
 	clay_memory := init_clay()
@@ -108,6 +112,7 @@ Options :: struct {
 	path:       string,
 	input:      string,
 	steps:      int,
+	back:       int,
 	screenshot: string,
 }
 
@@ -126,6 +131,13 @@ parse_arguments :: proc(args: []string) -> (options: Options, ok: bool) {
 				return {}, false
 			}
 			options.steps = steps
+		case args[i] == "--back" && has_value:
+			i += 1
+			back, parsed := strconv.parse_int(args[i])
+			if !parsed || back < 0 {
+				return {}, false
+			}
+			options.back = back
 		case args[i] == "--screenshot" && has_value:
 			i += 1
 			options.screenshot = args[i]

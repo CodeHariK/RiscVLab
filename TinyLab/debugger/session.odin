@@ -91,6 +91,23 @@ session_step :: proc(session: ^Session) {
 	}
 }
 
+// Goes back one step, by replay: loads the program again and runs the
+// steps before the last one. The machine does the same thing every time
+// (time counts steps, the UART's input is the same), so it ends exactly
+// where it was a step ago, and nothing has to be recorded on the way
+// forward. People step a few hundred instructions by hand, so the replay
+// is quick.
+session_prev :: proc(session: ^Session) {
+	if session.steps == 0 {
+		return
+	}
+	target := session.steps - 1
+	session_reset(session)
+	for session.steps < target && session.stopped == .None {
+		session_step(session)
+	}
+}
+
 @(private = "file")
 console_output :: proc(c: u8) {
 	append(&current.console, c)

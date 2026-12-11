@@ -61,8 +61,8 @@ Each step is small and has a `make check`.
 | T7a (done) | The machine as a library (`machine/`), tinyemu in `cli/`; a disassembler (objdump's text, checked against it), `--disasm`, and the trace shows each instruction | 25 programs' code matches objdump |
 | T7b (done) | The debugger window (`debugger/`: RiscVLab's ui package, raylib + Clay): registers and the mode, the disassembly around pc, Step, Reset | open a test program and step through it |
 | T7d (done) | The CSRs and what each value means; the trap frame being handled, beside the registers; the Encoding panel (the instruction at pc, field by field) | step into a trap handler (t3c_iret) |
-| T7e | The console: the UART's output, and typing into it | t4c_echo, typed in the window |
-| T7f | Prev, by replay from a snapshot (no undo history) | step back through a trap and an iret |
+| T7f (done) | Prev (the left arrow), by replay: load the program again, run the steps before the last one (no undo history) | `--steps 28 --back 4` looks exactly like `--steps 24`, across a trap and an iret |
+| T7e | The console: the UART's output, and typing into it (recorded with its step, so Prev replays it) | t4c_echo, typed in the window |
 | T7c (later) | Run and breakpoints (click a disassembly line) | run to a breakpoint |
 | K1 | TinyOS boots and prints | |
 | K2 | The page allocator, paging on | |
@@ -82,7 +82,7 @@ make check                         # build tests/*.s, check each against its "# 
 build/tinyemu build/tests/t2d_hello.elf [--trace] [--input TEXT] [--max-steps N]
 build/tinyemu build/tests/t2d_hello.elf --disasm      # list its code
 make debugger                      # the debugger: build/tinydbg
-build/tinydbg build/tests/t3b_trap.elf [--input TEXT]  # Step (or the right arrow), Reset
+build/tinydbg build/tests/t3b_trap.elf [--input TEXT]  # Step / Prev (the arrows), Reset
 ```
 
 tinyemu loads a 32-bit RISC-V ELF file. A program runs until a trap

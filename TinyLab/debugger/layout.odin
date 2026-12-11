@@ -8,7 +8,7 @@ import m "../machine"
 // The window:
 //
 //   +----------------------------------------------------------------+
-//   | [Reset] [Step >]   program   step   pc   mode   status          |
+//   | [Reset] [< Prev] [Step >]   program   step   pc   mode   status |
 //   +-----------------------------+-----------------+----------------+
 //   | Disassembly                 | Registers       | CSRs           |
 //   | the code around pc          | pc, x0..x31,    | the mode, each |
@@ -67,6 +67,7 @@ toolbar :: proc(session: ^Session) {
 	colors := ui.palette()
 	if clay.UI(clay.ID("Toolbar"))({layout = {sizing = {width = clay.SizingGrow()}, childGap = 8, childAlignment = {y = .Center}}}) {
 		ui.button(BUTTON_RESET, "Reset")
+		ui.button(BUTTON_PREV, "< Prev")
 		ui.button(BUTTON_STEP, "Step >")
 		if clay.UI()({layout = {sizing = {width = clay.SizingFixed(16)}}}) {}
 		mode := "kernel" if m.cpu.mode == .Kernel else "user"
@@ -85,7 +86,7 @@ status_text :: proc(session: ^Session) -> string {
 	switch session.stopped {
 	case .None:
 		if !session.has_last {
-			return "ready: Step (or the right arrow) runs the instruction at pc"
+			return "ready: Step (or the right arrow) runs the instruction at pc; Prev (the left arrow) goes back"
 		}
 		if session.last.trapped {
 			return fmt.tprintf("took a trap: %s", m.cause_name(m.csrs.scause))

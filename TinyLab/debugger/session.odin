@@ -35,12 +35,17 @@ Session :: struct {
 @(private = "file")
 current: ^Session
 
+// Opens the program at `path` (an absolute path, kept: the caller's
+// string must last) with `input` as its typed input. If it can't be read
+// or loaded, says why on the terminal and returns false; the program that
+// was open stays open if the file couldn't be read.
 session_open :: proc(session: ^Session, path: string, input: string) -> bool {
 	file, error := os.read_entire_file(path, context.allocator)
 	if error != nil {
 		fmt.eprintfln("tinydbg: cannot read %s: %v", path, error)
 		return false
 	}
+	delete(session.file)
 	session.path = path
 	session.name = filepath.base(path)
 	session.file = file

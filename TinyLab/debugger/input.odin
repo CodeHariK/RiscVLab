@@ -5,6 +5,8 @@ import rl "vendor:raylib"
 import ui "../../emulator/debugger/ui"
 
 // The controls:
+//   Programs (button, or P)           the Programs window (window_programs.odin),
+//                                     which then takes every key and click
 //   Reset  (button)                   load the program again
 //   Prev   (button, or left arrow)    go back one instruction (by replay:
 //                                     session_prev)
@@ -19,6 +21,14 @@ BUTTON_STEP :: "StepButton"
 BUTTON_THEME :: "ThemeButton"
 
 handle_input :: proc(session: ^Session) {
+	if programs_window.open {
+		programs_window_input(session)
+		return
+	}
+	if clicked(BUTTON_PROGRAMS) || rl.IsKeyPressed(.P) {
+		programs_window_open()
+		return
+	}
 	if clicked(BUTTON_RESET) {
 		session_reset(session)
 	}
@@ -30,10 +40,10 @@ handle_input :: proc(session: ^Session) {
 	}
 	if clicked(BUTTON_THEME) {
 		ui.settings_next_theme()
+		settings_save(session)
 	}
 }
 
-@(private = "file")
 clicked :: proc(id: string) -> bool {
 	return rl.IsMouseButtonPressed(.LEFT) && clay.PointerOver(clay.ID(id))
 }

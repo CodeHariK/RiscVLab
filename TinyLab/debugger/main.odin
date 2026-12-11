@@ -12,7 +12,11 @@ import ui "../../emulator/debugger/ui"
 
 // tinydbg: the TinyLab machine in a window, a step at a time.
 //
-//   tinydbg <program.elf> [--input TEXT] [--steps N] [--back N] [--screenshot FILE]
+//   tinydbg [program.elf] [--input TEXT] [--steps N] [--back N] [--programs] [--screenshot FILE]
+//
+// With no program it opens the one open last time (settings.odin), or
+// else the first test program; the Programs button (or P) picks another.
+// A test program gets its "# args: --input" text unless --input is given.
 //
 // The look (colours, fonts, buttons, tables) is RiscVLab's debugger's:
 // this package uses its ui package as it is, and Clay and raylib from
@@ -23,6 +27,7 @@ import ui "../../emulator/debugger/ui"
 // --steps runs N steps after opening the program, --back then presses
 // Prev N times, and --screenshot saves the window as a PNG once it has
 // been drawn, then quits: a way to look at the UI without clicking.
+// --programs opens the Programs window (for its picture).
 // (--steps 16 --back 1 must look exactly like --steps 15.)
 
 main :: proc() {
@@ -32,11 +37,20 @@ main :: proc() {
 run :: proc() -> int {
 	options, ok := parse_arguments(os.args)
 	if !ok {
-		fmt.eprintln("usage: tinydbg <program.elf> [--input TEXT] [--steps N] [--back N] [--screenshot FILE]")
+		fmt.eprintln("usage: tinydbg [program.elf] [--input TEXT] [--steps N] [--back N] [--programs] [--screenshot FILE]")
 		return 2
 	}
+	// A scripted run (a picture for testing) leaves the settings alone.
+	saving = options.steps == 0 && options.back == 0 && !options.programs && options.screenshot == ""
+	programs_load()
+	last_program := settings_load()
+	path, input := choose_program(options, last_program)
+	if path == "" {
+		fmt.eprintln("tinydbg: no program: give one, or build the test programs (make check)")
+		return 1
+	}
 	session: Session
-	if !session_open(&session, options.path, options.input) {
+	if !session_open(&session, path, input) {
 		return 1
 	}
 	for _ in 0 ..< options.steps {
@@ -45,6 +59,7 @@ run :: proc() -> int {
 	for _ in 0 ..< options.back {
 		session_prev(&session)
 	}
+	programs_window.open = options.programs
 
 	clay_memory := init_clay()
 	defer free(clay_memory)
@@ -108,9 +123,33 @@ save_screenshot :: proc(path: string) -> bool {
 	return true
 }
 
+// The program to open, and its input: the one given, else the last one
+// (if it is still there), else the first test program.
+@(private = "file")
+choose_program :: proc(options: Options, last_program: string) -> (path: string, input: string) {
+	path = options.path
+	if path == "" && last_program != "" && os.exists(last_program) {
+		path = last_program
+	}
+	if path == "" && len(programs) > 0 {
+		path = programs[0].path
+	}
+	if path == "" {
+		return "", ""
+	}
+	path = strings.clone(absolute(path))
+	input = options.input
+	if index := program_find(path); index >= 0 && !options.has_input {
+		input = programs[index].input
+	}
+	return path, input
+}
+
 Options :: struct {
 	path:       string,
 	input:      string,
+	has_input:  bool, // --input was given (perhaps as "")
+	programs:   bool, // --programs
 	steps:      int,
 	back:       int,
 	screenshot: string,
@@ -124,6 +163,7 @@ parse_arguments :: proc(args: []string) -> (options: Options, ok: bool) {
 		case args[i] == "--input" && has_value:
 			i += 1
 			options.input = args[i]
+			options.has_input = true
 		case args[i] == "--steps" && has_value:
 			i += 1
 			steps, parsed := strconv.parse_int(args[i])
@@ -138,6 +178,8 @@ parse_arguments :: proc(args: []string) -> (options: Options, ok: bool) {
 				return {}, false
 			}
 			options.back = back
+		case args[i] == "--programs":
+			options.programs = true
 		case args[i] == "--screenshot" && has_value:
 			i += 1
 			options.screenshot = args[i]
@@ -147,7 +189,7 @@ parse_arguments :: proc(args: []string) -> (options: Options, ok: bool) {
 			return {}, false
 		}
 	}
-	return options, options.path != ""
+	return options, true
 }
 
 // Gives Clay its memory and the text-measuring callback.

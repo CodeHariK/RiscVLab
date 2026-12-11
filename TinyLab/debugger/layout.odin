@@ -8,7 +8,7 @@ import m "../machine"
 // The window:
 //
 //   +----------------------------------------------------------------+
-//   | [Reset] [< Prev] [Step >]   program   step   pc   mode   status |
+//   | [Programs] [Reset] [< Prev] [Step >]   program  step  pc  mode  |
 //   +-----------------------------+-----------------+----------------+
 //   | Disassembly                 | Registers       | CSRs           |
 //   | the code around pc          | pc, x0..x31,    | the mode, each |
@@ -59,6 +59,7 @@ build_layout :: proc(session: ^Session, frame_time: f32) -> clay.ClayArray(clay.
 			}
 		}
 	}
+	programs_window_layout(session) // on top, when open
 	return clay.EndLayout(frame_time)
 }
 
@@ -66,6 +67,7 @@ build_layout :: proc(session: ^Session, frame_time: f32) -> clay.ClayArray(clay.
 toolbar :: proc(session: ^Session) {
 	colors := ui.palette()
 	if clay.UI(clay.ID("Toolbar"))({layout = {sizing = {width = clay.SizingGrow()}, childGap = 8, childAlignment = {y = .Center}}}) {
+		ui.button(BUTTON_PROGRAMS, "Programs")
 		ui.button(BUTTON_RESET, "Reset")
 		ui.button(BUTTON_PREV, "< Prev")
 		ui.button(BUTTON_STEP, "Step >")

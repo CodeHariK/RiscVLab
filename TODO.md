@@ -106,7 +106,8 @@ and steps: [TinyLab/README.md](TinyLab/README.md).
 - [ ] T7 a debugger UI (moved before T5 / T6; T7a, the machine as a library
       and a disassembler checked against objdump, T7b, the window with the
       registers, disassembly and Step, T7d, the CSRs, the trap frame and the
-      Encoding panel, T7f, Prev by replay from the start: done; T7c, Run
+      Encoding panel, T7f, Prev by replay from the start, T7g, the Programs
+      window and saved settings: done; T7c, Run
       and breakpoints: later): a cut-down copy of
       RiscVLab's (registers, disassembly with breakpoints, memory, CSRs and
       the trap frame, console, C source); Prev by replay from a snapshot

@@ -60,10 +60,10 @@ Each step is small and has a `make check`.
 | T6 | The disk | a program reads and writes blocks |
 | T7a (done) | The machine as a library (`machine/`), tinyemu in `cli/`; a disassembler (objdump's text, checked against it), `--disasm`, and the trace shows each instruction | 25 programs' code matches objdump |
 | T7b (done) | The debugger window (`debugger/`: RiscVLab's ui package, raylib + Clay): registers and the mode, the disassembly around pc, Step, Reset | open a test program and step through it |
-| T7c | Run and breakpoints (click a disassembly line) | run to a breakpoint |
-| T7d | The CSRs, and the trap frame shown as a struct when a trap is taken | step into a trap handler |
+| T7d (done) | The CSRs and what each value means; the trap frame being handled, beside the registers; the Encoding panel (the instruction at pc, field by field) | step into a trap handler (t3c_iret) |
 | T7e | The console: the UART's output, and typing into it | t4c_echo, typed in the window |
 | T7f | Prev, by replay from a snapshot (no undo history) | step back through a trap and an iret |
+| T7c (later) | Run and breakpoints (click a disassembly line) | run to a breakpoint |
 | K1 | TinyOS boots and prints | |
 | K2 | The page allocator, paging on | |
 | K3 | Traps and the timer | |

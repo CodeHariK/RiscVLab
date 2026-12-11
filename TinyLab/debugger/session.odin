@@ -20,6 +20,15 @@ Session :: struct {
 	last:      m.Effect, // what the last step did
 	has_last:  bool,
 	console:   [dynamic]u8, // what the program printed through the UART
+	// The traps not yet returned from, newest last: each one's frame
+	// address (sp just after the trap). The Registers panel shows the
+	// newest one; an iret drops it.
+	frames:    [dynamic]u32,
+	// The CSRs before the last step (CSR_ROWS order, panel_csrs.odin):
+	// the ones it changed are highlighted.
+	csrs_before: [len(CSR_ROWS)]u32,
+	// Has a trap (taken, or stopping the machine) set scause and stval yet?
+	has_cause: bool,
 }
 
 // The session whose program is running: the UART's output goes there.
@@ -51,7 +60,9 @@ session_reset :: proc(session: ^Session) -> string {
 	session.steps = 0
 	session.stopped = .None
 	session.has_last = false
+	session.has_cause = false
 	clear(&session.console)
+	clear(&session.frames)
 	return error
 }
 
@@ -61,10 +72,23 @@ session_step :: proc(session: ^Session) {
 		return
 	}
 	session.last_pc = m.cpu.pc
+	session.csrs_before = csr_values()
 	session.stopped = m.cpu_step()
 	session.last = m.effect
 	session.has_last = true
 	session.steps += 1
+	if session.last.trapped {
+		append(&session.frames, m.cpu.x[2]) // sp = the frame, after a trap
+		session.has_cause = true
+	}
+	if session.last.returned && len(session.frames) > 0 {
+		pop(&session.frames)
+	}
+	#partial switch session.stopped {
+	case .None, .Wait_Forever, .Step_Limit:
+	case:
+		session.has_cause = true // a trap with no handler: scause says which
+	}
 }
 
 @(private = "file")

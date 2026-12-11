@@ -7,20 +7,21 @@ import m "../machine"
 
 // The window:
 //
-//   +-------------------------------------------------------------+
-//   | [Reset] [Step >]   program   step   pc   mode   status       |
-//   +------------------------------------+------------------------+
-//   | Disassembly                        | Registers              |
-//   | the code around pc; pc's line      | pc, x0..x31; the one   |
-//   | highlighted                        | the last step wrote    |
-//   +------------------------------------+------------------------+
+//   +----------------------------------------------------------------+
+//   | [Reset] [Step >]   program   step   pc   mode   status          |
+//   +-----------------------------+-----------------+----------------+
+//   | Disassembly                 | Registers       | CSRs           |
+//   | the code around pc          | pc, x0..x31,    | the mode, each |
+//   +-----------------------------+ and the trap    | CSR and what   |
+//   | Encoding                    | frame being     | it means       |
+//   | the instruction at pc       | handled         |                |
+//   +-----------------------------+-----------------+----------------+
+//
+// Each panel is in its own file: panel_disassembly.odin, panel_encoding.odin,
+// panel_registers.odin, panel_csrs.odin.
 //
 // Built again every frame from the machine's state; its strings use the
 // temp allocator, freed once the frame is drawn.
-
-// Lines of code shown above the pc's line.
-LINES_BEFORE_PC :: 8
-LINE_HEIGHT :: 24 // the Code font (18) + its padding and gap
 
 build_layout :: proc(session: ^Session, frame_time: f32) -> clay.ClayArray(clay.RenderCommand) {
 	colors := ui.palette()
@@ -36,13 +37,25 @@ build_layout :: proc(session: ^Session, frame_time: f32) -> clay.ClayArray(clay.
 	}) {
 		toolbar(session)
 		if clay.UI(clay.ID("Panels"))({layout = {sizing = {clay.SizingGrow(), clay.SizingGrow()}, childGap = ui.PANEL_GAP}}) {
-			if clay.UI(clay.ID("DisassemblyPanel"))(panel_style({clay.SizingPercent(0.62), clay.SizingGrow()})) {
-				panel_title("Disassembly")
-				disassembly(session)
+			if clay.UI(clay.ID("CodeColumn"))({
+				layout = {sizing = {clay.SizingPercent(0.46), clay.SizingGrow()}, layoutDirection = .TopToBottom, childGap = ui.PANEL_GAP},
+			}) {
+				if clay.UI(clay.ID("DisassemblyPanel"))(panel_style({clay.SizingGrow(), clay.SizingGrow()})) {
+					panel_title("Disassembly")
+					disassembly(session)
+				}
+				if clay.UI(clay.ID("EncodingPanel"))(panel_style({clay.SizingGrow(), clay.SizingFit()})) {
+					panel_title("Encoding (the instruction at pc)")
+					encoding_panel()
+				}
 			}
-			if clay.UI(clay.ID("RegistersPanel"))(panel_style({clay.SizingGrow(), clay.SizingGrow()})) {
+			if clay.UI(clay.ID("RegistersPanel"))(panel_style({clay.SizingPercent(0.25), clay.SizingGrow()})) {
 				panel_title("Registers")
 				registers(session)
+			}
+			if clay.UI(clay.ID("CsrsPanel"))(panel_style({clay.SizingGrow(), clay.SizingGrow()})) {
+				panel_title("CSRs")
+				csrs(session)
 			}
 		}
 	}
@@ -93,76 +106,6 @@ status_text :: proc(session: ^Session) -> string {
 	return ""
 }
 
-// The code around pc, a line per instruction: address, bits, text. The
-// pc's line is highlighted; the instruction the last step ran is marked.
-@(private = "file")
-disassembly :: proc(session: ^Session) {
-	colors := ui.palette()
-	pc := m.cpu.pc
-	lines := 30
-	if area := clay.GetElementData(clay.ID("DisassemblyPanel")); area.found {
-		lines = max(5, int(area.boundingBox.height) / LINE_HEIGHT - 2)
-	}
-	first := m.code_start
-	if pc >= m.code_start && pc < m.code_end && pc - m.code_start > 4 * LINES_BEFORE_PC {
-		first = pc - 4 * LINES_BEFORE_PC
-	}
-	buffer: [64]u8
-	for i in 0 ..< lines {
-		address := first + u32(4 * i)
-		if address + 4 > m.code_end {
-			break
-		}
-		inst, _ := m.ram_read(address, 4)
-		mark := "  "
-		if session.has_last && address == session.last_pc {
-			mark = "> " // the instruction the last step ran
-		}
-		text := fmt.tprintf("%s%08x  %08x  %s", mark, address, inst, m.disassemble(buffer[:], address, inst))
-		background := colors.current_line if address == pc else ui.COLOR_NONE
-		if clay.UI()({layout = {sizing = {width = clay.SizingGrow()}, padding = {6, 6, 2, 2}}, backgroundColor = background, cornerRadius = clay.CornerRadiusAll(4)}) {
-			clay.TextDynamic(text, ui.text_config(.Code, colors.text))
-		}
-	}
-}
-
-// pc, then x0..x31 with their ABI names; the register the last step wrote
-// is highlighted.
-@(private = "file")
-registers :: proc(session: ^Session) {
-	colors := ui.palette()
-	rows := make([dynamic]ui.Table_Row, 0, 33, context.temp_allocator)
-	append(&rows, ui.Table_Row{cells = ui.cells({text = "pc"}, {}, {text = fmt.tprintf("%08x", m.cpu.pc)}), color = colors.accent})
-	changed := -1
-	if session.has_last && session.last.rd != 0 {
-		changed = int(session.last.rd)
-	}
-	for r in 0 ..< 32 {
-		value := m.cpu.x[r]
-		append(&rows, ui.Table_Row{
-			cells = ui.cells(
-				{text = fmt.tprintf("x%d", r)},
-				{text = m.REGISTER_NAMES[r]},
-				{text = fmt.tprintf("%08x", value)},
-				{text = small_number(value), color = colors.text_dim},
-			),
-			background = colors.changed if r == changed else ui.COLOR_NONE,
-		})
-	}
-	ui.table(clay.ID("RegisterTable"), rows[:])
-}
-
-// A register's value in decimal too, when it looks like a number rather
-// than an address or a bit pattern (-65535..65535, not 0).
-@(private = "file")
-small_number :: proc(value: u32) -> string {
-	n := i32(value)
-	if n == 0 || n > 0xffff || n < -0xffff {
-		return ""
-	}
-	return fmt.tprintf("%d", n)
-}
-
 @(private = "file")
 panel_title :: proc(title: string) {
 	colors := ui.palette()
@@ -180,5 +123,18 @@ panel_style :: proc(sizing: clay.Sizing) -> clay.ElementDeclaration {
 		cornerRadius = clay.CornerRadiusAll(ui.CORNER_RADIUS),
 		border = {colors.border, clay.BorderOutside(ui.BORDER_WIDTH)},
 		clip = {horizontal = true, vertical = true},
+	}
+}
+
+// Text that wraps at the edge of panel `panel`. A panel clips, and in
+// Clay a clipping element lets its children be as wide as they like, so
+// text inside it only wraps in a box given the panel's width (last frame).
+wrapped_text :: proc(panel: string, text: string, config: clay.TextElementConfig) {
+	sizing := clay.Sizing{width = clay.SizingGrow()}
+	if area := clay.GetElementData(clay.ID(panel)); area.found {
+		sizing.width = clay.SizingFixed(max(area.boundingBox.width - 2 * ui.PANEL_PADDING, 100))
+	}
+	if clay.UI()({layout = {sizing = sizing}}) {
+		clay.TextDynamic(text, config)
 	}
 }

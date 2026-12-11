@@ -17,7 +17,8 @@ import ui "../../emulator/debugger/ui"
 // The look (colours, fonts, buttons, tables) is RiscVLab's debugger's:
 // this package uses its ui package as it is, and Clay and raylib from
 // its vendor folder. What is TinyLab's own is the session (session.odin),
-// the layout (layout.odin) and the controls (input.odin).
+// the layout (layout.odin) and its panels (panel_*.odin, encoding.odin),
+// and the controls (input.odin).
 //
 // --steps runs N steps after opening the program, and --screenshot saves
 // the window as a PNG once it has been drawn, then quits: a way to look at

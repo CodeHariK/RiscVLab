@@ -5,7 +5,7 @@ import clay "../../emulator/vendor/clay-odin"
 import ui "../../emulator/debugger/ui"
 import m "../machine"
 
-// The Disassembly panel.
+// The Disassembly tab.
 
 // Lines of code shown above the pc's line.
 LINES_BEFORE_PC :: 8
@@ -17,8 +17,8 @@ disassembly :: proc(session: ^Session) {
 	colors := ui.palette()
 	pc := m.cpu.pc
 	lines := 30
-	if area := clay.GetElementData(clay.ID("DisassemblyPanel")); area.found {
-		lines = max(5, int(area.boundingBox.height) / LINE_HEIGHT - 2)
+	if box, found := panel_box(.Code); found {
+		lines = max(5, int(box.height) / LINE_HEIGHT - 3)
 	}
 	first := m.code_start
 	if pc >= m.code_start && pc < m.code_end && pc - m.code_start > 4 * LINES_BEFORE_PC {

@@ -6,17 +6,18 @@ import "core:os"
 import "core:path/filepath"
 import ui "../../emulator/debugger/ui"
 
-// tinydbg remembers the theme and the last program opened, in the user's
-// config folder (~/Library/Application Support/TinyLab/tinydbg.json on
+// tinydbg remembers the theme, the tab each panel shows, the Memory
+// tab's layout and the last program opened, in the user's config folder (~/Library/Application Support/TinyLab/tinydbg.json on
 // macOS), not in the repository:
 //
 //   {
 //     "theme": "Dark",
-//     "last_program": "build/tests/t3c_iret.elf"
+//     "selected_tab": {"Code": "Source", "Registers": "Registers", ...},
+//     "last_program": "/.../TinyLab/build/tests/t3c_iret.elf"
 //   }
 //
 // Loaded once at startup (settings_load); saved (settings_save) when the
-// theme changes and when a program is opened. The theme is written by
+// theme or the tab changes and when a program is opened. The theme is written by
 // name; a field missing from the file keeps its default, and unknown ones
 // are ignored, so files from older or newer builds load.
 
@@ -29,6 +30,8 @@ SETTINGS_FILE :: "tinydbg.json"
 
 Saved_Settings :: struct {
 	theme:        ui.Theme_Choice,
+	selected_tab: [Panel]Tab,
+	memory_layout: Memory_Layout,
 	last_program: string,
 }
 
@@ -58,12 +61,18 @@ settings_load :: proc() -> (last_program: string) {
 	if read_error != nil {
 		return "" // the first run: nothing saved yet
 	}
-	saved := Saved_Settings{theme = ui.settings.theme}
+	saved := Saved_Settings{theme = ui.settings.theme, selected_tab = selected_tab, memory_layout = memory_layout}
 	if error := json.unmarshal(data, &saved, allocator = context.temp_allocator); error != nil {
 		fmt.eprintfln("tinydbg: ignoring %s: %v", path, error)
 		return ""
 	}
 	ui.settings.theme = saved.theme
+	memory_layout = saved.memory_layout
+	for tab, panel in saved.selected_tab {
+		if tab_panel(tab) == panel {
+			selected_tab[panel] = tab // a tab its panel has (else the default)
+		}
+	}
 	return saved.last_program
 }
 
@@ -77,7 +86,12 @@ settings_save :: proc(session: ^Session) {
 	if path == "" {
 		return
 	}
-	saved := Saved_Settings{theme = ui.settings.theme, last_program = session.path}
+	saved := Saved_Settings{
+		theme         = ui.settings.theme,
+		selected_tab  = selected_tab,
+		memory_layout = memory_layout,
+		last_program  = session.path,
+	}
 	data, marshal_error := json.marshal(saved, {pretty = true, use_enum_names = true}, context.temp_allocator)
 	if marshal_error != nil {
 		return

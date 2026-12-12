@@ -5,7 +5,7 @@ import clay "../../emulator/vendor/clay-odin"
 import ui "../../emulator/debugger/ui"
 import m "../machine"
 
-// The CSRs panel: the mode, then every CSR with its number, value and
+// The CSRs tab: the mode, then every CSR with its number, value and
 // what the value means; the ones the last step changed are highlighted.
 //
 //   mode       kernel
@@ -60,8 +60,8 @@ csrs :: proc(session: ^Session) {
 		})
 	}
 	options := ui.TABLE_LIST
-	if area := clay.GetElementData(clay.ID("CsrsPanel")); area.found {
-		options.width = area.boundingBox.width - 2 * ui.PANEL_PADDING // the meanings wrap
+	if box, found := panel_box(.Side); found {
+		options.width = box.width - 2 * ui.PANEL_PADDING // the meanings wrap
 	}
 	ui.table(clay.ID("CsrTable"), table[:], options)
 }

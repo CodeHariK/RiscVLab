@@ -5,7 +5,7 @@ import clay "../../emulator/vendor/clay-odin"
 import ui "../../emulator/debugger/ui"
 import m "../machine"
 
-// The Registers panel: pc, then x0..x31 with their ABI names; the
+// The Registers tab: pc, then x0..x31 with their ABI names; the
 // register the last step wrote is highlighted. While a trap is being
 // handled (taken, no iret yet), a last column shows its trap frame: what
 // the CPU saved, and what iret will load back.
@@ -45,7 +45,7 @@ registers :: proc(session: ^Session) {
 				{text = fmt.tprintf("x%d", r)},
 				{text = m.REGISTER_NAMES[r]},
 				{text = fmt.tprintf("%08x", value)},
-				{text = small_number(value), color = colors.text_dim},
+				{text = small_number(value, r == changed), color = colors.text_dim},
 				saved,
 			),
 			background = colors.changed if r == changed else ui.COLOR_NONE,
@@ -97,11 +97,13 @@ frame_cell :: proc(session: ^Session, frame: u32, offset: u32, show: bool) -> ui
 }
 
 // A register's value in decimal too, when it looks like a number rather
-// than an address or a bit pattern (-65535..65535, not 0).
+// than an address or a bit pattern (-65535..65535). 0 only for the
+// register the last step wrote (`written`): that it wrote a 0 is news,
+// the other zeros aren't.
 @(private = "file")
-small_number :: proc(value: u32) -> string {
+small_number :: proc(value: u32, written: bool) -> string {
 	n := i32(value)
-	if n == 0 || n > 0xffff || n < -0xffff {
+	if (n == 0 && !written) || n > 0xffff || n < -0xffff {
 		return ""
 	}
 	return fmt.tprintf("%d", n)

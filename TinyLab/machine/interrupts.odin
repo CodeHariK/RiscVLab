@@ -33,8 +33,10 @@ exec_wfi :: proc() -> Stop {
 		cpu.time = csrs.stimecmp - 1
 		return .None
 	}
-	// No timer to wait for, and no device interrupt pending: typed input
-	// is all there from the start (--input), so nothing else can come.
+	// No timer to wait for, and no device interrupt pending. In tinyemu
+	// typed input is all there from the start (--input), so nothing else
+	// can come. (tinydbg lets the program go on if something is typed in
+	// its Console: the wfi runs again, and the interrupt is taken.)
 	return .Wait_Forever
 }
 

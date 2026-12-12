@@ -8,12 +8,21 @@ import m "../machine"
 // The program being debugged: its file (kept, so Reset can load it again)
 // and how far it has run. The machine itself is the machine package's
 // state (machine/).
+//
+// Typing in the Console is recorded with the step it came at, so Prev's
+// replay hands each byte to the UART at the same moment, and the program
+// does exactly what it did:
+//
+//   typed: {step 12, 'h'}, {step 12, 'i'}, {step 30, '\n'}
+//
+// A byte typed at step 12 is in the UART's input from step 12 on (before
+// step 13 runs). Typing after going back drops what was typed later.
 
 Session :: struct {
 	path:      string,
 	name:      string, // the file's name, for the toolbar
 	file:      []u8,
-	input:     string, // --input: the UART's typed input
+	input:     string, // --input: typed ahead, before the program starts
 	steps:     int, // steps run since the program was loaded
 	stopped:   m.Stop, // why it stopped; .None while it can go on
 	last_pc:   u32, // where the last step ran (its trace line)
@@ -29,6 +38,22 @@ Session :: struct {
 	csrs_before: [len(CSR_ROWS)]u32,
 	// Has a trap (taken, or stopping the machine) set scause and stval yet?
 	has_cause: bool,
+	typed:     [dynamic]Typed_Byte, // what was typed in the Console
+	typed_fed: int, // how many of them the UART has been given
+	// The UART's input: `input`, then the typed bytes given so far
+	// (m.uart_input is this; it is set again whenever it grows).
+	uart_bytes: [dynamic]u8,
+	// The latest load or store any step made (the Memory tab's focus when
+	// nothing newer is going on).
+	recent_access: Access,
+	last_access:   Access, // the load or store the last step made, if any
+	source:     Source, // for the Source tab (source.odin)
+	has_source: bool,
+}
+
+Typed_Byte :: struct {
+	step: int, // session.steps when it was typed
+	char: u8,
 }
 
 // The session whose program is running: the UART's output goes there.
@@ -50,6 +75,9 @@ session_open :: proc(session: ^Session, path: string, input: string) -> bool {
 	session.name = filepath.base(path)
 	session.file = file
 	session.input = input
+	clear(&session.typed) // a new program: nothing typed yet
+	source_free(&session.source)
+	session.source, session.has_source = source_load(path)
 	if load_error := session_reset(session); load_error != "" {
 		fmt.eprintfln("tinydbg: cannot load %s: %s", path, load_error)
 		return false
@@ -57,9 +85,12 @@ session_open :: proc(session: ^Session, path: string, input: string) -> bool {
 	return true
 }
 
-// The program loaded again, the machine as it starts.
+// The program loaded again, the machine as it starts. What was typed is
+// kept (Prev replays it); Reset forgets it first (session_restart).
 session_reset :: proc(session: ^Session) -> string {
-	error := m.machine_load(session.file, transmute([]u8)session.input)
+	clear(&session.uart_bytes)
+	append(&session.uart_bytes, ..transmute([]u8)session.input)
+	error := m.machine_load(session.file, session.uart_bytes[:])
 	current = session
 	m.uart_output = console_output
 	session.steps = 0
@@ -68,7 +99,46 @@ session_reset :: proc(session: ^Session) -> string {
 	session.has_cause = false
 	clear(&session.console)
 	clear(&session.frames)
+	session.recent_access = {}
+	session.last_access = {}
+	session.typed_fed = 0
+	feed_typed(session) // anything typed before the first step
 	return error
+}
+
+// Reset: the program loaded again, and what was typed forgotten.
+session_restart :: proc(session: ^Session) {
+	clear(&session.typed)
+	session_reset(session)
+}
+
+// A byte typed in the Console now, at this step. What was typed at later
+// steps (before going back) is dropped: the program's future changes.
+session_type :: proc(session: ^Session, char: u8) {
+	for len(session.typed) > 0 && session.typed[len(session.typed) - 1].step > session.steps {
+		pop(&session.typed)
+	}
+	append(&session.typed, Typed_Byte{session.steps, char})
+	feed_typed(session)
+}
+
+// Gives the UART every typed byte whose step has come. If the program was
+// waiting for ever (wfi with nothing that could wake it), it can go on
+// now: the byte may wake it.
+@(private = "file")
+feed_typed :: proc(session: ^Session) {
+	fed := false
+	for session.typed_fed < len(session.typed) && session.typed[session.typed_fed].step <= session.steps {
+		append(&session.uart_bytes, session.typed[session.typed_fed].char)
+		session.typed_fed += 1
+		fed = true
+	}
+	if fed {
+		m.uart_input = session.uart_bytes[:] // the buffer may have moved
+		if session.stopped == .Wait_Forever {
+			session.stopped = .None
+		}
+	}
 }
 
 // Runs one step, unless the machine has stopped.
@@ -78,8 +148,14 @@ session_step :: proc(session: ^Session) {
 	}
 	session.last_pc = m.cpu.pc
 	session.csrs_before = csr_values()
+	access := next_access()
 	session.stopped = m.cpu_step()
 	session.last = m.effect
+	session.last_access = {}
+	if access.kind != .None && session.last.fetched {
+		session.recent_access = access // the instruction ran (not an interrupt instead)
+		session.last_access = access
+	}
 	session.has_last = true
 	session.steps += 1
 	if session.last.trapped {
@@ -94,6 +170,7 @@ session_step :: proc(session: ^Session) {
 	case:
 		session.has_cause = true // a trap with no handler: scause says which
 	}
+	feed_typed(session) // what was typed at this step (a replay)
 }
 
 // Goes back one step, by replay: loads the program again and runs the

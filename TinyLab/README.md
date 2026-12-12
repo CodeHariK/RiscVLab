@@ -61,9 +61,14 @@ Each step is small and has a `make check`.
 | T7a (done) | The machine as a library (`machine/`), tinyemu in `cli/`; a disassembler (objdump's text, checked against it), `--disasm`, and the trace shows each instruction | 25 programs' code matches objdump |
 | T7b (done) | The debugger window (`debugger/`: RiscVLab's ui package, raylib + Clay): registers and the mode, the disassembly around pc, Step, Reset | open a test program and step through it |
 | T7d (done) | The CSRs and what each value means; the trap frame being handled, beside the registers; the Encoding panel (the instruction at pc, field by field) | step into a trap handler (t3c_iret) |
+| T7h (done) | The Source tab beside Disassembly: the test's .s file, pc's line highlighted, the last step's marked (the build writes a .lines map: `as -g`, tests/elf_lines.sh) | step through t3c_iret in its source, the `.word` included |
 | T7f (done) | Prev (the left arrow), by replay: load the program again, run the steps before the last one (no undo history) | `--steps 28 --back 4` looks exactly like `--steps 24`, across a trap and an iret |
 | T7g (done) | The Programs window (P): every built test program with what it is about, search, Up / Down, Enter; the theme and the last program remembered (~/Library/Application Support/TinyLab/tinydbg.json) | open t4c_echo from the window; it reopens next time |
-| T7e | The console: the UART's output, and typing into it (recorded with its step, so Prev replays it) | t4c_echo, typed in the window |
+| T7e (done) | The Console: the UART's output and the input not read yet; click it to type (recorded with its step, so Prev replays it); a program waiting in wfi for input goes on when something is typed | t4c_echo: type, step on, go back across the typing |
+| T7i (done) | Panels and tabs, as in RiscVLab's debugger: Source / Disassembly, Registers, the side panel (CSRs), Encoding and Console in a bottom row; each panel's tab saved | the same views, RiscVLab's layout |
+| T7j (done) | The Memory tab (side panel): words or bytes (and characters) around the next load / store, the last store, the last load or store, sp or pc; a device register named instead | step through t2d_memory; t2d_hello's string |
+| T7k (done) | The Devices tab (side panel): the interrupt controller's and the UART's registers, their values (worked out, so looking takes nothing) and what they mean; the next and the last register used coloured | t4c_echo: PENDING, then STATUS and DATA as the handler reads them |
+| T7l (maybe) | Dragging the dividers between panels, and panels onto each other to swap them (RiscVLab's panel_layout.odin) | |
 | T7c (later) | Run and breakpoints (click a disassembly line) | run to a breakpoint |
 | K1 | TinyOS boots and prints | |
 | K2 | The page allocator, paging on | |
@@ -83,6 +88,7 @@ make check                         # build tests/*.s, check each against its "# 
 build/tinyemu build/tests/t2d_hello.elf [--trace] [--input TEXT] [--max-steps N]
 build/tinyemu build/tests/t2d_hello.elf --disasm      # list its code
 make debugger                      # the debugger: build/tinydbg
+make debugui                       # build it and the test programs, and open it
 build/tinydbg                      # the last program (or the first test); Programs (P) picks another
 build/tinydbg build/tests/t3b_trap.elf [--input TEXT]  # Step / Prev (the arrows), Reset
 ```

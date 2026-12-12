@@ -4,7 +4,7 @@ import clay "../../emulator/vendor/clay-odin"
 import ui "../../emulator/debugger/ui"
 import m "../machine"
 
-// The Encoding panel: the instruction at pc (the one Step runs next) as
+// The Encoding tab: the instruction at pc (the one Step runs next) as
 // its 32 bits split into colour-coded fields (encoding.odin), each with
 // its name and meaning underneath, then a line on how the fields pick the
 // instruction and one on what its immediate works out to:
@@ -28,9 +28,9 @@ encoding_panel :: proc() {
 			encoding_field(inst, field, u32(index))
 		}
 	}
-	wrapped_text("EncodingPanel", encoding_name_line(pc, inst, encoding), ui.text_config(.Text, colors.text))
+	wrapped_text(panel_ids[.Encoding], encoding_name_line(pc, inst, encoding), ui.text_config(.Text, colors.text))
 	if summary := encoding_summary(pc, inst, encoding); summary != "" {
-		wrapped_text("EncodingPanel", summary, ui.text_config(.Text, colors.text))
+		wrapped_text(panel_ids[.Encoding], summary, ui.text_config(.Text, colors.text))
 	}
 }
 

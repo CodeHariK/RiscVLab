@@ -12,7 +12,7 @@ import ui "../../emulator/debugger/ui"
 
 // tinydbg: the TinyLab machine in a window, a step at a time.
 //
-//   tinydbg [program.elf] [--input TEXT] [--steps N] [--back N] [--programs] [--screenshot FILE]
+//   tinydbg [program.elf] [--input TEXT] [--steps N] [--type TEXT] [--more N] [--back N] [--tab NAME]... [--bytes] [--programs] [--screenshot FILE]
 //
 // With no program it opens the one open last time (settings.odin), or
 // else the first test program; the Programs button (or P) picks another.
@@ -24,10 +24,13 @@ import ui "../../emulator/debugger/ui"
 // the layout (layout.odin) and its panels (panel_*.odin, encoding.odin),
 // and the controls (input.odin).
 //
-// --steps runs N steps after opening the program, --back then presses
-// Prev N times, and --screenshot saves the window as a PNG once it has
-// been drawn, then quits: a way to look at the UI without clicking.
-// --programs opens the Programs window (for its picture).
+// For looking at the UI without clicking: --steps runs N steps after
+// opening the program, --type then types TEXT in the Console (\n: Enter),
+// --more runs N more steps, --back presses Prev N times, --tab shows a
+// tab in its panel (Source, Disassembly, CSRs, ...; one --tab per
+// panel), --bytes shows Memory as bytes, --programs opens the Programs
+// window, and --screenshot saves the window as a PNG once it
+// has been drawn, then quits.
 // (--steps 16 --back 1 must look exactly like --steps 15.)
 
 main :: proc() {
@@ -37,11 +40,11 @@ main :: proc() {
 run :: proc() -> int {
 	options, ok := parse_arguments(os.args)
 	if !ok {
-		fmt.eprintln("usage: tinydbg [program.elf] [--input TEXT] [--steps N] [--back N] [--programs] [--screenshot FILE]")
+		fmt.eprintln("usage: tinydbg [program.elf] [--input TEXT] [--steps N] [--type TEXT] [--more N] [--back N] [--tab NAME]... [--bytes] [--programs] [--screenshot FILE]")
 		return 2
 	}
 	// A scripted run (a picture for testing) leaves the settings alone.
-	saving = options.steps == 0 && options.back == 0 && !options.programs && options.screenshot == ""
+	saving = options.steps == 0 && options.more == 0 && options.back == 0 && options.type == "" && !options.programs && len(options.tabs) == 0 && !options.bytes && options.screenshot == ""
 	programs_load()
 	last_program := settings_load()
 	path, input := choose_program(options, last_program)
@@ -56,10 +59,22 @@ run :: proc() -> int {
 	for _ in 0 ..< options.steps {
 		session_step(&session)
 	}
+	for c in transmute([]u8)options.type {
+		session_type(&session, c)
+	}
+	for _ in 0 ..< options.more {
+		session_step(&session)
+	}
 	for _ in 0 ..< options.back {
 		session_prev(&session)
 	}
 	programs_window.open = options.programs
+	for tab in options.tabs {
+		selected_tab[tab_panel(tab)] = tab
+	}
+	if options.bytes {
+		memory_layout = .Bytes
+	}
 
 	clay_memory := init_clay()
 	defer free(clay_memory)
@@ -150,8 +165,12 @@ Options :: struct {
 	input:      string,
 	has_input:  bool, // --input was given (perhaps as "")
 	programs:   bool, // --programs
+	tabs:       [dynamic]Tab, // --tab
+	bytes:      bool, // --bytes
 	steps:      int,
 	back:       int,
+	type:       string, // --type, with \n made a newline
+	more:       int,
 	screenshot: string,
 }
 
@@ -171,6 +190,16 @@ parse_arguments :: proc(args: []string) -> (options: Options, ok: bool) {
 				return {}, false
 			}
 			options.steps = steps
+		case args[i] == "--type" && has_value:
+			i += 1
+			options.type, _ = strings.replace_all(args[i], "\\n", "\n")
+		case args[i] == "--more" && has_value:
+			i += 1
+			more, parsed := strconv.parse_int(args[i])
+			if !parsed || more < 0 {
+				return {}, false
+			}
+			options.more = more
 		case args[i] == "--back" && has_value:
 			i += 1
 			back, parsed := strconv.parse_int(args[i])
@@ -178,6 +207,16 @@ parse_arguments :: proc(args: []string) -> (options: Options, ok: bool) {
 				return {}, false
 			}
 			options.back = back
+		case args[i] == "--tab" && has_value:
+			i += 1
+			tab, found := tab_named(args[i])
+			if !found {
+				fmt.eprintfln("tinydbg: no tab called %s", args[i])
+				return {}, false
+			}
+			append(&options.tabs, tab)
+		case args[i] == "--bytes":
+			options.bytes = true
 		case args[i] == "--programs":
 			options.programs = true
 		case args[i] == "--screenshot" && has_value:

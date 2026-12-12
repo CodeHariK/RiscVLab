@@ -5,23 +5,25 @@ import clay "../../emulator/vendor/clay-odin"
 import ui "../../emulator/debugger/ui"
 import m "../machine"
 
-// The window:
+// The window, RiscVLab's debugger's layout: three columns of panels
+// above a bottom row (panels and their tabs: panels.odin):
 //
-//   +----------------------------------------------------------------+
-//   | [Programs] [Reset] [< Prev] [Step >]   program  step  pc  mode  |
-//   +-----------------------------+-----------------+----------------+
-//   | Disassembly                 | Registers       | CSRs           |
-//   | the code around pc          | pc, x0..x31,    | the mode, each |
-//   +-----------------------------+ and the trap    | CSR and what   |
-//   | Encoding                    | frame being     | it means       |
-//   | the instruction at pc       | handled         |                |
-//   +-----------------------------+-----------------+----------------+
-//
-// Each panel is in its own file: panel_disassembly.odin, panel_encoding.odin,
-// panel_registers.odin, panel_csrs.odin.
+//   +-----------------------------------------------------------------+
+//   | [Programs] [Reset] [< Prev] [Step >]   program  step  pc  mode   |
+//   +----------------------+-------------+----------------------------+
+//   | Source | Disassembly | Registers   | CSRs                       |
+//   | the code around pc   | pc, x0..x31 | the mode, the CSRs         |
+//   |                      | (and the    |                            |
+//   |                      | trap frame) |                            |
+//   +----------------------+-------------+----------------------------+
+//   | Encoding: the instruction at pc    | Console                    |
+//   +------------------------------------+----------------------------+
 //
 // Built again every frame from the machine's state; its strings use the
 // temp allocator, freed once the frame is drawn.
+
+CODE_WIDTH :: 0.46 // of the window: the code column
+REGISTERS_WIDTH :: 0.25 // the registers column; the side column gets the rest
 
 build_layout :: proc(session: ^Session, frame_time: f32) -> clay.ClayArray(clay.RenderCommand) {
 	colors := ui.palette()
@@ -36,27 +38,22 @@ build_layout :: proc(session: ^Session, frame_time: f32) -> clay.ClayArray(clay.
 		backgroundColor = colors.background,
 	}) {
 		toolbar(session)
-		if clay.UI(clay.ID("Panels"))({layout = {sizing = {clay.SizingGrow(), clay.SizingGrow()}, childGap = ui.PANEL_GAP}}) {
-			if clay.UI(clay.ID("CodeColumn"))({
-				layout = {sizing = {clay.SizingPercent(0.46), clay.SizingGrow()}, layoutDirection = .TopToBottom, childGap = ui.PANEL_GAP},
-			}) {
-				if clay.UI(clay.ID("DisassemblyPanel"))(panel_style({clay.SizingGrow(), clay.SizingGrow()})) {
-					panel_title("Disassembly")
-					disassembly(session)
-				}
-				if clay.UI(clay.ID("EncodingPanel"))(panel_style({clay.SizingGrow(), clay.SizingFit()})) {
-					panel_title("Encoding (the instruction at pc)")
-					encoding_panel()
-				}
+		if clay.UI(clay.ID("Columns"))({layout = {sizing = {clay.SizingGrow(), clay.SizingGrow()}, childGap = ui.PANEL_GAP}}) {
+			draw_panel(session, .Code, {clay.SizingPercent(CODE_WIDTH), clay.SizingGrow()})
+			draw_panel(session, .Registers, {clay.SizingPercent(REGISTERS_WIDTH), clay.SizingGrow()})
+			draw_panel(session, .Side, {clay.SizingGrow(), clay.SizingGrow()})
+		}
+		// Encoding as wide as the two columns above it (last frame's), so
+		// the Console lines up with the side column; as tall as it needs.
+		if clay.UI(clay.ID("BottomRow"))({layout = {sizing = {clay.SizingGrow(), clay.SizingFit()}, childGap = ui.PANEL_GAP}}) {
+			encoding_width := clay.SizingPercent(CODE_WIDTH + REGISTERS_WIDTH)
+			code, has_code := panel_box(.Code)
+			registers, has_registers := panel_box(.Registers)
+			if has_code && has_registers {
+				encoding_width = clay.SizingFixed(registers.x + registers.width - code.x)
 			}
-			if clay.UI(clay.ID("RegistersPanel"))(panel_style({clay.SizingPercent(0.25), clay.SizingGrow()})) {
-				panel_title("Registers")
-				registers(session)
-			}
-			if clay.UI(clay.ID("CsrsPanel"))(panel_style({clay.SizingGrow(), clay.SizingGrow()})) {
-				panel_title("CSRs")
-				csrs(session)
-			}
+			draw_panel(session, .Encoding, {encoding_width, clay.SizingFit()})
+			draw_panel(session, .Console, {clay.SizingGrow(), clay.SizingGrow()})
 		}
 	}
 	programs_window_layout(session) // on top, when open
@@ -100,7 +97,7 @@ status_text :: proc(session: ^Session) -> string {
 	case .Step_Limit:
 		return "stopped"
 	case .Wait_Forever:
-		return "stopped: wfi with nothing left that could wake it"
+		return "waiting: wfi, and nothing can wake it but typed input (click the Console and type)"
 	case .Frame_Fault:
 		return "stopped: a trap's frame couldn't be written"
 	case .Ebreak, .Ecall, .Illegal, .Misaligned_Jump, .Load_Fault, .Store_Fault, .Fetch_Fault, .Interrupt:
@@ -109,7 +106,6 @@ status_text :: proc(session: ^Session) -> string {
 	return ""
 }
 
-@(private = "file")
 panel_title :: proc(title: string) {
 	colors := ui.palette()
 	if clay.UI()({layout = {padding = {0, 0, 0, 8}}}) {
@@ -117,7 +113,6 @@ panel_title :: proc(title: string) {
 	}
 }
 
-@(private = "file")
 panel_style :: proc(sizing: clay.Sizing) -> clay.ElementDeclaration {
 	colors := ui.palette()
 	return clay.ElementDeclaration {

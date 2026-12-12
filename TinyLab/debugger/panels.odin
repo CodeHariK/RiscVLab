@@ -18,6 +18,7 @@ Tab :: enum {
 	Registers,   // pc, x0..x31, the trap frame
 	Csrs,        // the mode and the CSRs
 	Memory,      // RAM around the address in use
+	Stack,       // the frames from the top of the stack down to sp
 	Devices,     // the devices' registers
 	Encoding,    // the instruction at pc, field by field
 	Console,     // the UART's output, and typing
@@ -29,6 +30,7 @@ tab_titles := [Tab]string {
 	.Registers   = "Registers",
 	.Csrs        = "CSRs",
 	.Memory      = "Memory",
+	.Stack       = "Stack",
 	.Devices     = "Devices",
 	.Encoding    = "Encoding (the instruction at pc)",
 	.Console     = "Console",
@@ -41,6 +43,7 @@ tab_ids := [Tab]string {
 	.Registers   = "RegistersTab",
 	.Csrs        = "CsrsTab",
 	.Memory      = "MemoryTab",
+	.Stack       = "StackTab",
 	.Devices     = "DevicesTab",
 	.Encoding    = "EncodingTab",
 	.Console     = "ConsoleTab",
@@ -49,7 +52,7 @@ tab_ids := [Tab]string {
 Panel :: enum {
 	Code,      // the code column: Source, Disassembly
 	Registers, // the middle column
-	Side,      // the right column: CSRs, Memory, Devices
+	Side,      // the right column: CSRs, Memory, Stack, Devices
 	Encoding,  // the bottom row, left
 	Console,   // the bottom row, right
 }
@@ -68,7 +71,7 @@ panel_ids := [Panel]string {
 panel_tabs := [Panel][]Tab {
 	.Code      = {.Source, .Disassembly},
 	.Registers = {.Registers},
-	.Side      = {.Csrs, .Memory, .Devices},
+	.Side      = {.Csrs, .Memory, .Stack, .Devices},
 	.Encoding  = {.Encoding},
 	.Console   = {.Console},
 }
@@ -167,6 +170,8 @@ draw_tab :: proc(session: ^Session, tab: Tab) {
 		csrs(session)
 	case .Memory:
 		memory_tab(session)
+	case .Stack:
+		stack_tab(session)
 	case .Devices:
 		devices_tab(session)
 	case .Encoding:

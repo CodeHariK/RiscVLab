@@ -7,7 +7,8 @@ import "core:path/filepath"
 import ui "../../emulator/debugger/ui"
 
 // tinydbg remembers the theme, the tab each panel shows, the Memory
-// tab's layout and the last program opened, in the user's config folder (~/Library/Application Support/TinyLab/tinydbg.json on
+// tab's layout, Disassembly's Real / Shorthand and the last program
+// opened, in the user's config folder (~/Library/Application Support/TinyLab/tinydbg.json on
 // macOS), not in the repository:
 //
 //   {
@@ -32,6 +33,7 @@ Saved_Settings :: struct {
 	theme:        ui.Theme_Choice,
 	selected_tab: [Panel]Tab,
 	memory_layout: Memory_Layout,
+	disasm_short:  bool,
 	last_program: string,
 }
 
@@ -61,13 +63,14 @@ settings_load :: proc() -> (last_program: string) {
 	if read_error != nil {
 		return "" // the first run: nothing saved yet
 	}
-	saved := Saved_Settings{theme = ui.settings.theme, selected_tab = selected_tab, memory_layout = memory_layout}
+	saved := Saved_Settings{theme = ui.settings.theme, selected_tab = selected_tab, memory_layout = memory_layout, disasm_short = disasm_short}
 	if error := json.unmarshal(data, &saved, allocator = context.temp_allocator); error != nil {
 		fmt.eprintfln("tinydbg: ignoring %s: %v", path, error)
 		return ""
 	}
 	ui.settings.theme = saved.theme
 	memory_layout = saved.memory_layout
+	disasm_short = saved.disasm_short
 	for tab, panel in saved.selected_tab {
 		if tab_panel(tab) == panel {
 			selected_tab[panel] = tab // a tab its panel has (else the default)
@@ -90,6 +93,7 @@ settings_save :: proc(session: ^Session) {
 		theme         = ui.settings.theme,
 		selected_tab  = selected_tab,
 		memory_layout = memory_layout,
+		disasm_short  = disasm_short,
 		last_program  = session.path,
 	}
 	data, marshal_error := json.marshal(saved, {pretty = true, use_enum_names = true}, context.temp_allocator)

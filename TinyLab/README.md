@@ -68,8 +68,12 @@ Each step is small and has a `make check`.
 | T7i (done) | Panels and tabs, as in RiscVLab's debugger: Source / Disassembly, Registers, the side panel (CSRs), Encoding and Console in a bottom row; each panel's tab saved | the same views, RiscVLab's layout |
 | T7j (done) | The Memory tab (side panel): words or bytes (and characters) around the next load / store, the last store, the last load or store, sp or pc; a device register named instead | step through t2d_memory; t2d_hello's string |
 | T7k (done) | The Devices tab (side panel): the interrupt controller's and the UART's registers, their values (worked out, so looking takes nothing) and what they mean; the next and the last register used coloured | t4c_echo: PENDING, then STATUS and DATA as the handler reads them |
+| T7m (done) | Disassembly with the program's names (functions and labels from the ELF's symbol table, above their address and after a jump's target), and a Real / Shorthand switch (mv, li, ret, ...: `tinyemu --disasm --short`, checked against plain objdump); the mouse wheel scrolls the code panel | k0a_calls: `jal ra,80000008 <square>` |
 | T7l (maybe) | Dragging the dividers between panels, and panels onto each other to swap them (RiscVLab's panel_layout.odin) | |
 | T7c (later) | Run and breakpoints (click a disassembly line) | run to a breakpoint |
+| K0a (done) | C on the bare machine: gcc -O0 for RV32IM, tests/crt0.s calls main, C tests checked like the others (`// expect:`), shown in the Source tab | k0a_calls (25 from three calls), k0a_hello (prints a string and a number) |
+| K0b (done) | The Stack tab (side panel): the words from the top of the stack down to sp, under each frame's function and caller (the calls followed as they happen), saved ra and s0 named, a trap frame slot by slot | k0a_calls: _start > main > sum_of_squares > square |
+| K0c | More C: recursion, more than 8 arguments, arrays and structs on the stack, -O0 next to -O2 | fib(10) |
 | K1 | TinyOS boots and prints | |
 | K2 | The page allocator, paging on | |
 | K3 | Traps and the timer | |

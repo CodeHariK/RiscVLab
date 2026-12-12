@@ -15,7 +15,7 @@ import m "../machine"
 //   >  20    csrw  stvec, t0
 //      21    li    s1, 0x11      # values the handler overwrites, ...
 
-SOURCE_LINE_HEIGHT :: 21 // the Code_Small font (16) and the row's padding
+SOURCE_LINE_HEIGHT :: 20 // the Code_Small font (16) and the row's padding
 SOURCE_LINES_BEFORE :: 8 // lines shown above pc's
 
 source_tab :: proc(session: ^Session) {
@@ -38,10 +38,18 @@ source_tab :: proc(session: ^Session) {
 
 	rows := 30
 	if box, found := panel_box(.Code); found {
-		rows = max(5, int(box.height) / SOURCE_LINE_HEIGHT - 3)
+		rows = max(5, (int(box.height) - CODE_PANEL_HEADER) / SOURCE_LINE_HEIGHT)
 	}
-	first := max(1, min(current - SOURCE_LINES_BEFORE, len(source.lines) - rows + 1))
-	for number in first ..< min(first + rows, len(source.lines) + 1) {
+	total := len(source.lines)
+	if total > 0 && source.lines[total - 1] == "" {
+		total -= 1 // the file's last newline makes no line
+	}
+	// pc's line SOURCE_LINES_BEFORE rows down, but the rows filled to the
+	// end of the file; then the wheel's scroll.
+	last_first := max(1, total - rows + 1)
+	start := clamp(current - SOURCE_LINES_BEFORE, 1, last_first)
+	first := scrolled_row(start, 1, last_first)
+	for number in first ..< min(first + rows, total + 1) {
 		source_row(source.lines[number - 1], number, number == current, number == last)
 	}
 }

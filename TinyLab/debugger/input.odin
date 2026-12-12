@@ -15,6 +15,7 @@ import ui "../../emulator/debugger/ui"
 //                                     session_prev)
 //   Step   (button, or right arrow)   run one instruction
 //   a panel's tab buttons             which tab it shows (panels.odin)
+//   the mouse wheel on the code panel scrolls it (code_scroll.odin)
 //   Theme  (button)                   light or dark
 // Checked before the frame's layout is built, against the last frame's
 // layout (the usual way with Clay).
@@ -45,6 +46,8 @@ handle_input :: proc(session: ^Session) {
 	}
 	panel_input(session)
 	memory_input(session)
+	disassembly_input(session)
+	code_scroll_input()
 	if clicked(BUTTON_THEME) {
 		ui.settings_next_theme()
 		settings_save(session)

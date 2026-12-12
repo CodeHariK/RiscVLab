@@ -115,6 +115,8 @@ and steps: [TinyLab/README.md](TinyLab/README.md).
       RiscVLab's (registers, disassembly with breakpoints, memory, CSRs and
       the trap frame, console, C source); Prev by replay from a snapshot
       (as in "Maybe later" below), no undo log; no Docs window
+- [ ] K0 C on the bare machine, to learn the call stack before the OS
+      (K0a, crt0 and the first C tests, K0b the Stack tab: done; K0c more C)
 - [ ] K1..K8 TinyOS
 
 ## Graphics and games

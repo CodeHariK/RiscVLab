@@ -47,6 +47,8 @@ Session :: struct {
 	// nothing newer is going on).
 	recent_access: Access,
 	last_access:   Access, // the load or store the last step made, if any
+	symbols:    [dynamic]Symbol, // the program's names (symbols.odin)
+	calls:      [dynamic]Call, // the calls it is inside, oldest first (calls.odin)
 	source:     Source, // for the Source tab (source.odin)
 	has_source: bool,
 }
@@ -76,6 +78,8 @@ session_open :: proc(session: ^Session, path: string, input: string) -> bool {
 	session.file = file
 	session.input = input
 	clear(&session.typed) // a new program: nothing typed yet
+	delete(session.symbols)
+	session.symbols = symbols_load(file)
 	source_free(&session.source)
 	session.source, session.has_source = source_load(path)
 	if load_error := session_reset(session); load_error != "" {
@@ -99,6 +103,7 @@ session_reset :: proc(session: ^Session) -> string {
 	session.has_cause = false
 	clear(&session.console)
 	clear(&session.frames)
+	clear(&session.calls)
 	session.recent_access = {}
 	session.last_access = {}
 	session.typed_fed = 0
@@ -149,6 +154,7 @@ session_step :: proc(session: ^Session) {
 	session.last_pc = m.cpu.pc
 	session.csrs_before = csr_values()
 	access := next_access()
+	inst, _ := m.ram_read(session.last_pc, 4)
 	session.stopped = m.cpu_step()
 	session.last = m.effect
 	session.last_access = {}
@@ -158,6 +164,9 @@ session_step :: proc(session: ^Session) {
 	}
 	session.has_last = true
 	session.steps += 1
+	if session.last.fetched && !session.last.trapped {
+		calls_step(&session.calls, session.last_pc, inst)
+	}
 	if session.last.trapped {
 		append(&session.frames, m.cpu.x[2]) // sp = the frame, after a trap
 		session.has_cause = true

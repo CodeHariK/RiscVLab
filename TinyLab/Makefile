@@ -25,8 +25,16 @@ EMU     := $(BUILD)/tinyemu
 # tests/elf_lines.sh turns it into a .lines file next to it, for the
 # debugger's Source tab (the code itself is the same).
 ARCH    := -march=rv32im_zicsr -mabi=ilp32
-TESTS   := $(wildcard tests/*.s)
-TEST_ELFS := $(patsubst tests/%.s,$(BUILD)/tests/%.elf,$(TESTS))
+TESTS   := $(filter-out tests/crt0.s,$(wildcard tests/*.s)) $(wildcard tests/*.c)
+TEST_ELFS := $(addprefix $(BUILD)/,$(addsuffix .elf,$(basename $(TESTS))))
+
+# The C test programs (K0): C on the bare machine, no OS. gcc -O0 keeps
+# every variable on the stack and every call a real call, so each step
+# in the debugger matches a line of C. crt0.s runs first and calls main;
+# libgcc has what RV32IM lacks (64-bit division, ...), if a program
+# needs it.
+CFLAGS  := $(ARCH) -O0 -g -ffreestanding -nostdlib -Wall
+LIBGCC  := $(shell $(CROSS)gcc $(ARCH) -print-libgcc-file-name)
 
 .PHONY: all check debugger debugui clean
 
@@ -52,6 +60,16 @@ $(BUILD)/tests/%.elf: tests/%.s tests/link.ld tests/elf_lines.sh
 	@mkdir -p $(BUILD)/tests
 	$(CROSS)as $(ARCH) -g $< -o $(BUILD)/tests/$*.o
 	$(CROSS)ld -m elf32lriscv -T tests/link.ld $(BUILD)/tests/$*.o -o $@
+	OBJDUMP=$(CROSS)objdump sh tests/elf_lines.sh $@ $< > $(BUILD)/tests/$*.lines
+
+$(BUILD)/tests/crt0.o: tests/crt0.s
+	@mkdir -p $(BUILD)/tests
+	$(CROSS)as $(ARCH) $< -o $@
+
+$(BUILD)/tests/%.elf: tests/%.c $(BUILD)/tests/crt0.o tests/link.ld tests/elf_lines.sh
+	@mkdir -p $(BUILD)/tests
+	$(CROSS)gcc $(CFLAGS) -c $< -o $(BUILD)/tests/$*.o
+	$(CROSS)ld -m elf32lriscv -T tests/link.ld $(BUILD)/tests/crt0.o $(BUILD)/tests/$*.o $(LIBGCC) -o $@
 	OBJDUMP=$(CROSS)objdump sh tests/elf_lines.sh $@ $< > $(BUILD)/tests/$*.lines
 
 check: $(EMU) $(DBG) $(TEST_ELFS)

@@ -5,12 +5,13 @@ import "core:path/filepath"
 import "core:slice"
 import "core:strings"
 
-// The Programs window's list: the test programs, tests/*.s, that have
-// been built (build/tests/*.elf, by make check). Found next to tinydbg
+// The Programs window's list: the test programs, tests/*.s and the C
+// ones, tests/*.c, that have been built (build/tests/*.elf, by make check). Found next to tinydbg
 // itself (build/tinydbg): ../tests for the sources, tests/ for the ELFs.
 //
 // What each one is about comes from the comment at the top of its source,
-// up to the first "# expect:" or "# args:" line; its UART input from an
+// up to the first "# expect:" or "# args:" line ("//" in C); its UART
+// input from an
 // "# args: --input TEXT" line (as tests/check.sh gives it to tinyemu):
 //
 //   # T4c: the interrupt controller and UART input: ...   description
@@ -32,6 +33,7 @@ step_title :: proc(step: string) -> string {
 	case "t2": return "T2: the CPU, memory and UART output"
 	case "t3": return "T3: CSRs and traps"
 	case "t4": return "T4: interrupts, the timer and UART input"
+	case "k0": return "K0: C on the bare machine (no OS yet)"
 	}
 	return step
 }
@@ -43,7 +45,7 @@ programs_load :: proc() {
 	sources := join({here, "..", "tests"}, context.temp_allocator)
 	builds := join({here, "tests"}, context.temp_allocator)
 	for name in sorted_sources(sources) {
-		stem := strings.trim_suffix(name, ".s")
+		stem := name[:strings.last_index_byte(name, '.')]
 		elf := join({builds, strings.concatenate({stem, ".elf"}, context.temp_allocator)})
 		if !os.exists(elf) {
 			delete(elf)
@@ -83,7 +85,8 @@ program_find :: proc(path: string) -> int {
 	return -1
 }
 
-// The .s files in `dir`, sorted (the plan's order: t2a, t2b, ...).
+// The .s and .c files in `dir`, sorted (the plan's order: k0a, ...,
+// t2a, t2b, ...), crt0.s left out (it is part of the C programs).
 @(private = "file")
 sorted_sources :: proc(dir: string) -> []string {
 	infos, error := os.read_all_directory_by_path(dir, context.temp_allocator)
@@ -92,7 +95,8 @@ sorted_sources :: proc(dir: string) -> []string {
 	}
 	names := make([dynamic]string, context.temp_allocator)
 	for info in infos {
-		if info.type == .Regular && strings.has_suffix(info.name, ".s") {
+		source := strings.has_suffix(info.name, ".s") || strings.has_suffix(info.name, ".c")
+		if info.type == .Regular && source && info.name != "crt0.s" {
 			append(&names, strings.clone(info.name, context.temp_allocator))
 		}
 	}
@@ -110,10 +114,11 @@ read_header :: proc(path: string) -> (program: Program) {
 	description := make([dynamic]string, context.temp_allocator)
 	in_description := true
 	for line in strings.split_lines(string(data), context.temp_allocator) {
-		if !strings.has_prefix(line, "#") {
+		comment := "#" if strings.has_prefix(line, "#") else "//"
+		if !strings.has_prefix(line, comment) {
 			break
 		}
-		text := strings.trim_space(line[1:])
+		text := strings.trim_space(line[len(comment):])
 		switch {
 		case strings.has_prefix(text, "args:"):
 			in_description = false

@@ -87,6 +87,9 @@ elf_load :: proc(file: []u8) -> (entry: u32, error: string) {
 		filesz := read_u32(file, ph + 16) // how many bytes the file holds
 		memsz := read_u32(file, ph + 20) // how many it takes in memory
 		flags := read_u32(file, ph + 24) // 1: code (X), 2: writable, 4: readable
+		if memsz == 0 {
+			continue // an empty segment (a program with no data): nothing to load
+		}
 
 		// A broken file could claim bytes past its own end, or fewer bytes
 		// in memory than in the file: refuse it rather than copy garbage.

@@ -8,19 +8,20 @@ import m "../machine"
 // tinyemu: runs a program on the TinyLab machine.
 //
 //   tinyemu <program.elf> [--trace] [--input TEXT] [--max-steps N]
-//   tinyemu <program.elf> --disasm
+//   tinyemu <program.elf> --disasm [--short]
 //
 // The program is a 32-bit RISC-V ELF file (machine/elf.odin). When it
 // stops, tinyemu says why and prints the registers. --trace prints each
 // instruction as it runs (trace.odin), on stderr, so the program's own
 // output stays on stdout. --input gives the UART typed input: all of it
 // waiting from the start, as if typed ahead. --disasm lists the program's
-// code instead of running it.
+// code instead of running it (--short: in shorthand, mv, li, ret, ...).
 
 main :: proc() {
 	path := ""
 	trace := false
 	disasm := false
+	short := false
 	input := ""
 	max_steps := 1_000_000
 	args := os.args[1:]
@@ -37,6 +38,8 @@ main :: proc() {
 			trace = true
 		} else if args[i] == "--disasm" {
 			disasm = true
+		} else if args[i] == "--short" {
+			short = true
 		} else if args[i] == "--input" && i + 1 < len(args) {
 			input = args[i + 1]
 			i += 1
@@ -60,7 +63,7 @@ main :: proc() {
 		os.exit(2)
 	}
 	if disasm {
-		list_code()
+		list_code(short)
 		return
 	}
 	m.uart_output = terminal_output
@@ -84,7 +87,7 @@ main :: proc() {
 
 usage :: proc() {
 	fmt.eprintln("usage: tinyemu <program.elf> [--trace] [--input TEXT] [--max-steps N]")
-	fmt.eprintln("       tinyemu <program.elf> --disasm")
+	fmt.eprintln("       tinyemu <program.elf> --disasm [--short]")
 	os.exit(2)
 }
 
@@ -100,11 +103,14 @@ terminal_output :: proc(c: u8) {
 
 // --disasm: every word of the program's code, as address, bits, text:
 //   80000000 02a00513 addi a0,zero,42
-list_code :: proc() {
+// With --short, in shorthand (pseudo-instructions, disasm_short.odin):
+//   80000000 02a00513 li a0,42
+list_code :: proc(short: bool) {
 	buffer: [64]u8
 	for address := m.code_start; address + 4 <= m.code_end; address += 4 {
 		inst, _ := m.ram_read(address, 4)
-		fmt.printfln("%08x %08x %s", address, inst, m.disassemble(buffer[:], address, inst))
+		text := m.disassemble_short(buffer[:], address, inst) if short else m.disassemble(buffer[:], address, inst)
+		fmt.printfln("%08x %08x %s", address, inst, text)
 	}
 }
 

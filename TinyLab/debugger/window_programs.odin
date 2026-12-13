@@ -15,7 +15,8 @@ import ui "../../emulator/debugger/ui"
 //                matches when every word is in its name or description
 //   Up / Down    choose a program
 //   Enter        open the chosen one (a click on a program opens it too)
-//   Esc          close; the search and the choice stay for next time
+//   Esc          close; the search stays for next time
+// It opens with the program that is open chosen and scrolled into view.
 
 BUTTON_PROGRAMS :: "ProgramsButton"
 BUTTON_PROGRAMS_CLOSE :: "ProgramsClose"
@@ -45,9 +46,16 @@ programs_matching :: proc() -> []int {
 	return matches[:]
 }
 
-programs_window_open :: proc() {
+// Opens the window with the program that is open chosen, scrolled into
+// view (if the search still shows it).
+programs_window_open :: proc(session: ^Session) {
 	programs_window.open = true
 	programs_window.scroll_pending = true
+	for index, position in programs_matching() {
+		if programs[index].path == session.path {
+			programs_window.cursor = position
+		}
+	}
 	ui.search_discard_typed() // the P that opened it
 }
 

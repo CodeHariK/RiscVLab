@@ -32,7 +32,7 @@ handle_input :: proc(session: ^Session) {
 	}
 	typing := console_input(session)
 	if clicked(BUTTON_PROGRAMS) || (!typing && rl.IsKeyPressed(.P)) {
-		programs_window_open()
+		programs_window_open(session)
 		return
 	}
 	if clicked(BUTTON_RESET) {

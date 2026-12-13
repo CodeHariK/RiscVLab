@@ -70,7 +70,9 @@ run :: proc() -> int {
 	for _ in 0 ..< options.back {
 		session_prev(&session)
 	}
-	programs_window.open = options.programs
+	if options.programs {
+		programs_window_open(&session)
+	}
 	for tab in options.tabs {
 		selected_tab[tab_panel(tab)] = tab
 	}

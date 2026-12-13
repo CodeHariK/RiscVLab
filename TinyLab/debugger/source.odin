@@ -79,6 +79,8 @@ source_load :: proc(elf_path: string) -> (source: Source, ok: bool) {
 //
 //   80000028 28      mv    s3, a0
 //                    .word 0         <- 80000028 + ? ... = 80000030 - 4
+//                                       (a label in front, bad: .word 0,
+//                                       is skipped)
 //   80000030 30      csrr  s4, sstatus
 @(private = "file")
 add_word_entries :: proc(source: ^Source) {
@@ -91,9 +93,9 @@ add_word_entries :: proc(source: ^Source) {
 			if hash := strings.index_byte(code, '#'); hash >= 0 {
 				code = code[:hash]
 			}
-			code = strings.trim_space(code)
+			code = without_labels(strings.trim_space(code))
 			if code == "" {
-				continue // a blank or comment line
+				continue // a blank or comment line, or only a label
 			}
 			if !strings.has_prefix(code, ".word") || address - 4 <= before.address {
 				break
@@ -124,4 +126,29 @@ source_line_at :: proc(source: ^Source, address: u32, code_end: u32) -> (line: i
 		return .Less if entry.address <= address else .Greater
 	})
 	return entries[after - 1].line, true
+}
+
+// The line without the labels in front of it: "bad:    .word 0" is
+// ".word 0". A label is a name and a colon.
+@(private = "file")
+without_labels :: proc(code: string) -> string {
+	code := code
+	for {
+		colon := strings.index_byte(code, ':')
+		if colon <= 0 || !is_label_name(code[:colon]) {
+			return code
+		}
+		code = strings.trim_space(code[colon + 1:])
+	}
+}
+
+@(private = "file")
+is_label_name :: proc(name: string) -> bool {
+	for c in transmute([]u8)name {
+		letter := c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c == '_' || c == '.' || c == '$'
+		if !letter && !(c >= '0' && c <= '9') {
+			return false
+		}
+	}
+	return true
 }

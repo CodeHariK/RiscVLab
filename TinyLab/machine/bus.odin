@@ -7,6 +7,7 @@ package machine
 DEVICE_SIZE :: u32(0x1000) // each device's address range
 
 bus_load :: proc(address: u32, size: u32) -> (value: u32, ok: bool) {
+	path_push(.Bus_Load)
 	switch {
 	case address >= RAM_BASE && address < RAM_BASE + u32(len(ram)):
 		return ram_read(address, size)
@@ -19,6 +20,7 @@ bus_load :: proc(address: u32, size: u32) -> (value: u32, ok: bool) {
 }
 
 bus_store :: proc(address: u32, size: u32, value: u32) -> bool {
+	path_push(.Bus_Store)
 	switch {
 	case address >= RAM_BASE && address < RAM_BASE + u32(len(ram)):
 		return ram_write(address, size, value)

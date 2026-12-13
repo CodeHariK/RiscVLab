@@ -9,6 +9,7 @@ import "core:strings"
 import clay "../../emulator/vendor/clay-odin"
 import rl "vendor:raylib"
 import ui "../../emulator/debugger/ui"
+import m "../machine"
 
 // tinydbg: the TinyLab machine in a window, a step at a time.
 //
@@ -45,6 +46,7 @@ run :: proc() -> int {
 	}
 	// A scripted run (a picture for testing) leaves the settings alone.
 	saving = options.steps == 0 && options.more == 0 && options.back == 0 && options.type == "" && !options.programs && len(options.tabs) == 0 && !options.bytes && !options.short && options.screenshot == ""
+	m.path_recording = true // for the Path tab
 	programs_load()
 	last_program := settings_load()
 	path, input := choose_program(options, last_program)

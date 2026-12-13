@@ -21,6 +21,7 @@ Tab :: enum {
 	Stack,       // the frames from the top of the stack down to sp
 	Devices,     // the devices' registers
 	Encoding,    // the instruction at pc, field by field
+	Path,        // the emulator functions the last step went through
 	Console,     // the UART's output, and typing
 }
 
@@ -33,6 +34,7 @@ tab_titles := [Tab]string {
 	.Stack       = "Stack",
 	.Devices     = "Devices",
 	.Encoding    = "Encoding (the instruction at pc)",
+	.Path        = "Path (the last step, in the emulator)",
 	.Console     = "Console",
 }
 
@@ -46,6 +48,7 @@ tab_ids := [Tab]string {
 	.Stack       = "StackTab",
 	.Devices     = "DevicesTab",
 	.Encoding    = "EncodingTab",
+	.Path        = "PathTab",
 	.Console     = "ConsoleTab",
 }
 
@@ -54,6 +57,7 @@ Panel :: enum {
 	Registers, // the middle column
 	Side,      // the right column: CSRs, Memory, Stack, Devices
 	Encoding,  // the bottom row, left
+	Path,      // the bottom row, middle
 	Console,   // the bottom row, right
 }
 
@@ -64,6 +68,7 @@ panel_ids := [Panel]string {
 	.Registers = "RegistersPanel",
 	.Side      = "SidePanel",
 	.Encoding  = "EncodingPanel",
+	.Path      = "PathPanel",
 	.Console   = "ConsolePanel",
 }
 
@@ -73,6 +78,7 @@ panel_tabs := [Panel][]Tab {
 	.Registers = {.Registers},
 	.Side      = {.Csrs, .Memory, .Stack, .Devices},
 	.Encoding  = {.Encoding},
+	.Path      = {.Path},
 	.Console   = {.Console},
 }
 
@@ -82,6 +88,7 @@ selected_tab := [Panel]Tab {
 	.Registers = .Registers,
 	.Side      = .Csrs,
 	.Encoding  = .Encoding,
+	.Path      = .Path,
 	.Console   = .Console,
 }
 
@@ -176,6 +183,8 @@ draw_tab :: proc(session: ^Session, tab: Tab) {
 		devices_tab(session)
 	case .Encoding:
 		encoding_panel()
+	case .Path:
+		path_tab(session)
 	case .Console:
 		console_tab(session)
 	}

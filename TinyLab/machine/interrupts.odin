@@ -21,6 +21,7 @@ WFI :: 0x10500073
 // whatever SIE says, as RISC-V's wfi does. With nothing enabled that
 // could ever come, it would wait for ever: the machine stops.
 exec_wfi :: proc() -> Stop {
+	path_push(.Exec_Wfi)
 	if cpu.mode != .Kernel {
 		return .Illegal
 	}
@@ -56,6 +57,7 @@ interrupts_pending :: proc() -> u32 {
 // pending, enabled in sie, and (in kernel mode) SIE on. A device goes
 // before the timer, in RISC-V's order.
 interrupt_to_take :: proc() -> (cause: u32, ok: bool) {
+	path_push(.Interrupt_To_Take)
 	if cpu.mode == .Kernel && csrs.sstatus & SSTATUS_SIE == 0 {
 		return 0, false
 	}

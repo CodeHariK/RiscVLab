@@ -39,6 +39,7 @@ alu :: proc(f3: u32, alt: bool, a: u32, b: u32) -> u32 {
 // OP-IMM: rd = rs1 <op> the immediate (addi slti sltiu xori ori andi,
 // slli srli srai). There is no subi: addi with a negative immediate.
 exec_op_imm :: proc(inst: u32) -> Stop {
+	path_push(.Exec_Op_Imm)
 	f3 := funct3(inst)
 	f7 := funct7(inst)
 	alt := false
@@ -61,6 +62,7 @@ exec_op_imm :: proc(inst: u32) -> Stop {
 // funct7 is 0, or 0100000 for sub and sra; 0000001 is multiply and
 // divide (rv32m.odin).
 exec_op :: proc(inst: u32) -> Stop {
+	path_push(.Exec_Op)
 	f3 := funct3(inst)
 	f7 := funct7(inst)
 	if f7 == 0b0000001 {
@@ -81,6 +83,7 @@ exec_op :: proc(inst: u32) -> Stop {
 
 // LOAD: rd = the 1, 2 or 4 bytes at rs1 + offset.
 exec_load :: proc(inst: u32) -> Stop {
+	path_push(.Exec_Load)
 	address := cpu.x[rs1(inst)] + imm_i(inst)
 	size: u32
 	signed := false
@@ -112,6 +115,7 @@ exec_load :: proc(inst: u32) -> Stop {
 
 // STORE: the low 1, 2 or 4 bytes of rs2 to rs1 + offset (sb sh sw).
 exec_store :: proc(inst: u32) -> Stop {
+	path_push(.Exec_Store)
 	address := cpu.x[rs1(inst)] + imm_s(inst)
 	size: u32
 	switch funct3(inst) {
@@ -151,6 +155,7 @@ jump_to :: proc(target: u32) -> Stop {
 // jal rd, offset: rd = the return address (pc + 4), jump to pc + offset.
 // `call f` is jal ra, f; `j label` is jal zero, label (rd x0: no link).
 exec_jal :: proc(inst: u32) -> Stop {
+	path_push(.Exec_Jal)
 	stop := jump_to(cpu.pc + imm_j(inst))
 	if stop == .None {
 		reg_write(rd(inst), cpu.pc + 4)
@@ -162,6 +167,7 @@ exec_jal :: proc(inst: u32) -> Stop {
 // `ret` is jalr zero, 0(ra). The target is worked out before rd is
 // written: rd may be rs1.
 exec_jalr :: proc(inst: u32) -> Stop {
+	path_push(.Exec_Jalr)
 	if funct3(inst) != 0 {
 		return .Illegal
 	}
@@ -177,6 +183,7 @@ exec_jalr :: proc(inst: u32) -> Stop {
 // bge compare signed, bltu and bgeu unsigned. (bgt, ble and the rest are
 // the assembler swapping rs1 and rs2.)
 exec_branch :: proc(inst: u32) -> Stop {
+	path_push(.Exec_Branch)
 	a := cpu.x[rs1(inst)]
 	b := cpu.x[rs2(inst)]
 	taken: bool
@@ -209,6 +216,7 @@ ECALL :: 0x00000073
 // SYSTEM: the CSR instructions (funct3 != 0, csr.odin), ecall and ebreak
 // (both trap on purpose), iret (trap.odin) and wfi (interrupts.odin).
 exec_system :: proc(inst: u32) -> Stop {
+	path_push(.Exec_System)
 	if funct3(inst) != 0 {
 		return exec_csr(inst)
 	}

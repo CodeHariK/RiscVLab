@@ -31,6 +31,7 @@ intc_pending :: proc() -> u32 {
 }
 
 intc_load :: proc(offset: u32) -> (value: u32, ok: bool) {
+	path_push(.Intc_Load)
 	switch offset {
 	case INTC_PENDING:
 		return intc_pending(), true
@@ -41,6 +42,7 @@ intc_load :: proc(offset: u32) -> (value: u32, ok: bool) {
 }
 
 intc_store :: proc(offset: u32, value: u32) -> bool {
+	path_push(.Intc_Store)
 	switch offset {
 	case INTC_PENDING:
 		return true // read-only: a write does nothing

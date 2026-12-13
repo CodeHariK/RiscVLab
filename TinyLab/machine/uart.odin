@@ -37,6 +37,7 @@ uart_pending :: proc() -> bool {
 uart_output: proc(c: u8)
 
 uart_load :: proc(offset: u32) -> (value: u32, ok: bool) {
+	path_push(.Uart_Load)
 	switch offset {
 	case UART_DATA:
 		if !uart_has_input() {
@@ -54,6 +55,7 @@ uart_load :: proc(offset: u32) -> (value: u32, ok: bool) {
 }
 
 uart_store :: proc(offset: u32, value: u32) -> bool {
+	path_push(.Uart_Store)
 	switch offset {
 	case UART_DATA:
 		if uart_output != nil {

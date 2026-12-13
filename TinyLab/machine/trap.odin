@@ -30,6 +30,7 @@ STATUS_SPP :: u32(1 << 8) // the trap came from kernel mode (0: from user mode)
 
 // scause and stval for an instruction that ended with `stop`.
 trap_cause :: proc(stop: Stop) -> (cause: u32, value: u32) {
+	path_push(.Trap_Cause)
 	#partial switch stop {
 	case .Misaligned_Jump:
 		return CAUSE_MISALIGNED_FETCH, fault_address
@@ -85,6 +86,7 @@ cause_name :: proc(cause: u32) -> string {
 // false if the frame couldn't be written (the stack isn't in RAM): then
 // nothing else changes, and the machine stops.
 take_trap :: proc() -> bool {
+	path_push(.Take_Trap)
 	stack := csrs.sscratch if cpu.mode == .User else cpu.x[2]
 	frame := stack - FRAME_SIZE
 
@@ -121,6 +123,7 @@ IRET :: 0x10200073 // RISC-V's sret encoding: `sret` in the assembler
 // only (from user mode: illegal). If the frame isn't in RAM it is a load
 // access fault, and nothing changes.
 exec_iret :: proc() -> Stop {
+	path_push(.Exec_Iret)
 	if cpu.mode != .Kernel {
 		return .Illegal
 	}

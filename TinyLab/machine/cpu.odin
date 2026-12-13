@@ -39,6 +39,7 @@ Effect :: struct {
 	trapped:     bool, // did it take a trap? (scause and stval say why)
 	returned:    bool, // was it an iret?
 	waited:      u64, // wfi: how far time jumped
+	path:        Path, // the functions it went through (path.odin; the debugger only)
 }
 
 effect: Effect
@@ -86,7 +87,8 @@ reg_write :: proc(r: u32, value: u32) {
 // (trap.odin) and the next step runs the handler; with no handler yet the
 // machine stops, and cpu_step returns why.
 cpu_step :: proc() -> Stop {
-	effect = {}
+	effect = {} // (the path too: this step's starts empty)
+	path_push(.Cpu_Step)
 	cpu.time += 1 // time counts steps: every run is the same
 	// An interrupt waiting? It is taken before the next instruction runs.
 	if cause, ok := interrupt_to_take(); ok {
@@ -122,6 +124,7 @@ cpu_step :: proc() -> Stop {
 
 // Fetches the instruction at pc and runs it.
 execute :: proc() -> Stop {
+	path_push(.Execute)
 	inst, ok := ram_read(cpu.pc, 4) // code runs from RAM only
 	if !ok {
 		return .Fetch_Fault

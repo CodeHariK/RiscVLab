@@ -16,8 +16,9 @@ import m "../machine"
 //   |                      | (and the    |                            |
 //   |                      | trap frame) |                            |
 //   +----------------------+-------------+----------------------------+
-//   | Encoding: the instruction at pc    | Console                    |
-//   +------------------------------------+----------------------------+
+//   | Encoding: the        | Path: the   | Console                    |
+//   | instruction at pc    | last step   |                            |
+//   +----------------------+-------------+----------------------------+
 //
 // Built again every frame from the machine's state; its strings use the
 // temp allocator, freed once the frame is drawn.
@@ -43,16 +44,19 @@ build_layout :: proc(session: ^Session, frame_time: f32) -> clay.ClayArray(clay.
 			draw_panel(session, .Registers, {clay.SizingPercent(REGISTERS_WIDTH), clay.SizingGrow()})
 			draw_panel(session, .Side, {clay.SizingGrow(), clay.SizingGrow()})
 		}
-		// Encoding as wide as the two columns above it (last frame's), so
-		// the Console lines up with the side column; as tall as it needs.
+		// Each as wide as the column above it (last frame's), so they line
+		// up; as tall as Encoding needs.
 		if clay.UI(clay.ID("BottomRow"))({layout = {sizing = {clay.SizingGrow(), clay.SizingFit()}, childGap = ui.PANEL_GAP}}) {
-			encoding_width := clay.SizingPercent(CODE_WIDTH + REGISTERS_WIDTH)
-			code, has_code := panel_box(.Code)
-			registers, has_registers := panel_box(.Registers)
-			if has_code && has_registers {
-				encoding_width = clay.SizingFixed(registers.x + registers.width - code.x)
+			encoding_width := clay.SizingPercent(CODE_WIDTH)
+			path_width := clay.SizingPercent(REGISTERS_WIDTH)
+			if code, found := panel_box(.Code); found {
+				encoding_width = clay.SizingFixed(code.width)
+			}
+			if registers, found := panel_box(.Registers); found {
+				path_width = clay.SizingFixed(registers.width)
 			}
 			draw_panel(session, .Encoding, {encoding_width, clay.SizingFit()})
+			draw_panel(session, .Path, {path_width, clay.SizingGrow()})
 			draw_panel(session, .Console, {clay.SizingGrow(), clay.SizingGrow()})
 		}
 	}

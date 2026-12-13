@@ -17,6 +17,7 @@ package machine
 MIN_I32 :: u32(0x8000_0000) // -2147483648
 
 exec_muldiv :: proc(inst: u32) -> Stop {
+	path_push(.Exec_Muldiv)
 	a := cpu.x[rs1(inst)]
 	b := cpu.x[rs2(inst)]
 	result: u32

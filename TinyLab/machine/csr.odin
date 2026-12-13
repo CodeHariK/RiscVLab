@@ -121,6 +121,7 @@ csr_write :: proc(number: u32, value: u32) {
 // that is `csrr rd, csr`. The CSRs are the kernel's: in user mode only a
 // read of time or timeh (`rdtime`) is allowed, the rest is illegal.
 exec_csr :: proc(inst: u32) -> Stop {
+	path_push(.Exec_Csr)
 	number := inst >> 20
 	old, ok := csr_read(number)
 	if !ok {

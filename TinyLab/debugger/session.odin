@@ -29,10 +29,6 @@ Session :: struct {
 	last:      m.Effect, // what the last step did
 	has_last:  bool,
 	console:   [dynamic]u8, // what the program printed through the UART
-	// The traps not yet returned from, newest last: each one's frame
-	// address (sp just after the trap). The Registers panel shows the
-	// newest one; an iret drops it.
-	frames:    [dynamic]u32,
 	// The CSRs before the last step (CSR_ROWS order, panel_csrs.odin):
 	// the ones it changed are highlighted.
 	csrs_before: [len(CSR_ROWS)]u32,
@@ -48,7 +44,8 @@ Session :: struct {
 	recent_access: Access,
 	last_access:   Access, // the load or store the last step made, if any
 	symbols:    [dynamic]Symbol, // the program's names (symbols.odin)
-	calls:      [dynamic]Call, // the calls it is inside, oldest first (calls.odin)
+	// The stacks in use, the calls and trap frames on each (calls.odin).
+	stacks:     [dynamic]Stack,
 	source:     Source, // for the Source tab (source.odin)
 	has_source: bool,
 }
@@ -64,12 +61,22 @@ current: ^Session
 
 // Opens the program at `path` (an absolute path, kept: the caller's
 // string must last) with `input` as its typed input. If it can't be read
-// or loaded, says why on the terminal and returns false; the program that
-// was open stays open if the file couldn't be read.
+// or loaded, says why on the terminal and returns false, and the program
+// that was open stays open, at the same step.
 session_open :: proc(session: ^Session, path: string, input: string) -> bool {
 	file, error := os.read_entire_file(path, context.allocator)
 	if error != nil {
 		fmt.eprintfln("tinydbg: cannot read %s: %v", path, error)
+		return false
+	}
+	// Load it first, before anything of the open program is let go: if
+	// this machine can't run it, that one stays, as it was.
+	if load_error := m.machine_load(file, transmute([]u8)input); load_error != "" {
+		fmt.eprintfln("tinydbg: cannot load %s: %s", path, load_error)
+		delete(file)
+		if session.file != nil {
+			session_replay(session, session.steps) // the machine back where it was
+		}
 		return false
 	}
 	delete(session.file)
@@ -102,8 +109,7 @@ session_reset :: proc(session: ^Session) -> string {
 	session.has_last = false
 	session.has_cause = false
 	clear(&session.console)
-	clear(&session.frames)
-	clear(&session.calls)
+	stacks_reset(&session.stacks)
 	session.recent_access = {}
 	session.last_access = {}
 	session.typed_fed = 0
@@ -155,6 +161,7 @@ session_step :: proc(session: ^Session) {
 	session.csrs_before = csr_values()
 	access := next_access()
 	inst, _ := m.ram_read(session.last_pc, 4)
+	mode, sp := m.cpu.mode, m.cpu.x[2]
 	session.stopped = m.cpu_step()
 	session.last = m.effect
 	session.last_access = {}
@@ -164,15 +171,9 @@ session_step :: proc(session: ^Session) {
 	}
 	session.has_last = true
 	session.steps += 1
-	if session.last.fetched && !session.last.trapped {
-		calls_step(&session.calls, session.last_pc, inst)
-	}
+	stacks_step(&session.stacks, session.last, session.last_pc, inst, mode, sp)
 	if session.last.trapped {
-		append(&session.frames, m.cpu.x[2]) // sp = the frame, after a trap
 		session.has_cause = true
-	}
-	if session.last.returned && len(session.frames) > 0 {
-		pop(&session.frames)
 	}
 	#partial switch session.stopped {
 	case .None, .Wait_Forever, .Step_Limit:
@@ -189,10 +190,13 @@ session_step :: proc(session: ^Session) {
 // forward. People step a few hundred instructions by hand, so the replay
 // is quick.
 session_prev :: proc(session: ^Session) {
-	if session.steps == 0 {
-		return
+	if session.steps > 0 {
+		session_replay(session, session.steps - 1)
 	}
-	target := session.steps - 1
+}
+
+// The program loaded again and run to step `target` (as far as it goes).
+session_replay :: proc(session: ^Session, target: int) {
 	session_reset(session)
 	for session.steps < target && session.stopped == .None {
 		session_step(session)

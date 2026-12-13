@@ -1,7 +1,8 @@
 package machine
 
 // The base instructions (RV32I): arithmetic, loads and stores, jumps and
-// branches, and ebreak to stop (until traps).
+// branches, and the SYSTEM ones (ecall, ebreak, and the CSR instructions,
+// iret and wfi, which have files of their own).
 //
 // Registers hold plain 32-bit patterns. Whether a pattern is a signed or
 // an unsigned number is up to the instruction: add, sub and the logic
@@ -139,9 +140,9 @@ exec_store :: proc(inst: u32) -> Stop {
 	return .None
 }
 
-// Jumps and branches set next_pc. A target that isn't a multiple of 4
-// stops the machine before anything is written (docs/machine.md: a fault,
-// cause 0, once traps exist).
+// Jumps and branches set next_pc. A target that isn't a multiple of 4 is
+// a trap (instruction address misaligned, cause 0, stval the target),
+// taken before anything is written: rd keeps its value.
 
 jump_to :: proc(target: u32) -> Stop {
 	if target % 4 != 0 {

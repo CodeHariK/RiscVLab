@@ -1,7 +1,8 @@
 # T3a: the CSRs, read and written with RISC-V's CSR instructions: csrrw
 # swaps, csrrs sets bits, csrrc clears them; the i forms take a constant.
 # sstatus keeps only SIE (bit 1) and SUM (bit 18), satp only MODE and
-# the page number. An unknown CSR is illegal.
+# the page number (and, until paging is built in T5, a write that turns
+# MODE on is ignored). An unknown CSR is illegal.
 # expect: a0=80000100
 # expect: a1=81000000
 # expect: a2=00040002
@@ -10,7 +11,7 @@
 # expect: a5=00000002
 # expect: a6=00000007
 # expect: s2=00000000
-# expect: s3=803fffff
+# expect: s3=003fffff
 # expect: stopped: illegal instruction at pc=
 
         .text
@@ -40,10 +41,10 @@ _start:
         csrr  a6, scause
         csrr  s2, satp          # 0: paging off
         li    t1, 0x7fffffff
-        csrw  satp, t1          # ASID bits 30..22 read 0; MODE (bit 31) stays 0
+        csrw  satp, t1          # ASID bits 30..22 read 0: 0x003fffff
         li    t1, 0xffffffff
-        csrw  satp, t1
-        csrr  s3, satp          # MODE and the 22-bit page number: 0x803fffff
+        csrw  satp, t1          # MODE on: ignored until T5 (no paging yet)
+        csrr  s3, satp          # still 0x003fffff
         csrw  satp, zero        # paging off again
 
         csrw  stvec, zero       # no trap handler: the illegal instruction below stops the machine

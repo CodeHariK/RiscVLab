@@ -68,10 +68,7 @@ registers :: proc(session: ^Session) {
 // The newest trap's frame, if a trap is being handled.
 @(private = "file")
 newest_frame :: proc(session: ^Session) -> (u32, bool) {
-	if len(session.frames) == 0 {
-		return 0, false
-	}
-	return session.frames[len(session.frames) - 1], true
+	return newest_trap_frame(session.stacks[:])
 }
 
 // The frame's word at `offset`, highlighted if the last step stored to

@@ -41,7 +41,12 @@ step_title :: proc(step: string) -> string {
 programs: [dynamic]Program
 
 programs_load :: proc() {
-	here := absolute(filepath.dir(os.args[0]))
+	// Where tinydbg itself is: from the system (right however it was
+	// started: a symlink, the PATH), else from how it was called.
+	here, error := os.get_executable_directory(context.temp_allocator)
+	if error != nil {
+		here = absolute(filepath.dir(os.args[0]))
+	}
 	sources := join({here, "..", "tests"}, context.temp_allocator)
 	builds := join({here, "tests"}, context.temp_allocator)
 	for name in sorted_sources(sources) {

@@ -6,8 +6,9 @@ import clay "../../emulator/vendor/clay-odin"
 import ui "../../emulator/debugger/ui"
 import m "../machine"
 
-// The Stack tab (side panel): the words from the top of the stack down
-// to sp, drawn the way the stack grows (the oldest frame at the top,
+// The Stack tab (side panel): the words from the top of the stack sp is
+// on (RAM's top, or a kernel stack a trap from user mode moved to:
+// calls.odin) down to sp, drawn the way the stack grows (the oldest frame at the top,
 // the newest at the bottom, sp last), each frame under a heading:
 //
 //   calls: _start > main > sum_of_squares > square
@@ -45,14 +46,15 @@ stack_tab :: proc(session: ^Session) {
 		wrapped_text(panel_ids[.Side], fmt.tprintf("sp = %08x isn't in RAM: there is no stack there.", sp), ui.text_config(.Code_Small, colors.text_dim))
 		return
 	}
-	frames := stack_frames(session)
+	stack := stack_in_use(session.stacks[:], sp)
+	frames := stack_frames(session, stack)
 	chain := make([dynamic]string, context.temp_allocator)
 	for frame in frames {
 		append(&chain, frame.name)
 	}
 	wrapped_text(panel_ids[.Side], fmt.tprintf("calls: %s", strings.join(chain[:], " > ", context.temp_allocator)), ui.text_config(.Code_Small, colors.accent))
 
-	top := m.RAM_BASE + u32(len(m.ram))
+	top := stack.top
 	rows := 30
 	if box, found := panel_box(.Side); found {
 		rows = max(6, (int(box.height) - 130) / STACK_ROW_HEIGHT)
@@ -61,13 +63,13 @@ stack_tab :: proc(session: ^Session) {
 	// the oldest are left out (a line says how many).
 	shown_top := top
 	words := int(top - sp) / 4
-	budget := rows - len(frames) - len(session.frames)
+	budget := rows - len(frames) - len(stack.traps)
 	if words > budget {
 		shown_top = sp + u32(4 * max(budget, 1))
 		wrapped_text(panel_ids[.Side], fmt.tprintf("(%d older word%s above, to %08x)", (top - shown_top) / 4, "" if top - shown_top == 4 else "s", top), ui.text_config(.Code_Small, colors.text_dim))
 	}
 	if sp == top {
-		wrapped_text(panel_ids[.Side], fmt.tprintf("the stack is empty: sp = %08x, the top of RAM", sp), ui.text_config(.Code_Small, colors.text_dim))
+		wrapped_text(panel_ids[.Side], fmt.tprintf("the stack is empty: sp = %08x, its top", sp), ui.text_config(.Code_Small, colors.text_dim))
 		return
 	}
 
@@ -79,7 +81,7 @@ stack_tab :: proc(session: ^Session) {
 	table := make([dynamic]ui.Table_Row, 0, rows + 8, context.temp_allocator)
 	for address := shown_top - 4; ; address -= 4 {
 		frame := frame_at(frames[:], address)
-		trap_frame, in_trap := trap_frame_at(session, address)
+		trap_frame, in_trap := trap_frame_at(stack, address)
 		if in_trap && (address == trap_frame + m.FRAME_SIZE - 4 || address == shown_top - 4) {
 			heading(&table, "trap frame: pushed by the CPU, iret loads it back", "144 bytes")
 		} else if !in_trap && (address == frame.high - 4 || address == shown_top - 4) {
@@ -117,13 +119,14 @@ stack_tab :: proc(session: ^Session) {
 	ui.table(clay.ID("StackTable"), table[:], options)
 }
 
-// The frames, oldest first: one for the code that ran first (it was
-// never called), then one per call.
+// The frames on `stack`, oldest first: one for the code that ran first
+// on it (never called: the program's start, or a trap handler), then one
+// per call.
 @(private = "file")
-stack_frames :: proc(session: ^Session) -> [dynamic]Stack_Frame {
+stack_frames :: proc(session: ^Session, stack: ^Stack) -> [dynamic]Stack_Frame {
 	frames := make([dynamic]Stack_Frame, context.temp_allocator)
-	calls := session.calls[:]
-	top := m.RAM_BASE + u32(len(m.ram))
+	calls := stack.calls[:]
+	top := stack.top
 	sp := m.cpu.x[2]
 	first := Stack_Frame{low = sp, high = top}
 	first.name = function_name(session, calls[0].return_address - 4 if len(calls) > 0 else m.cpu.pc)
@@ -170,8 +173,8 @@ frame_at :: proc(frames: []Stack_Frame, address: u32) -> Stack_Frame {
 
 // The trap frame holding `address`, if one does (a trap being handled).
 @(private = "file")
-trap_frame_at :: proc(session: ^Session, address: u32) -> (u32, bool) {
-	for frame in session.frames {
+trap_frame_at :: proc(stack: ^Stack, address: u32) -> (u32, bool) {
+	for frame in stack.traps {
 		if address >= frame && address < frame + m.FRAME_SIZE {
 			return frame, true
 		}

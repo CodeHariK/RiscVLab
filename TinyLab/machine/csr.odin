@@ -96,7 +96,12 @@ csr_write :: proc(number: u32, value: u32) {
 	case CSR_STVAL:
 		csrs.stval = value
 	case CSR_SATP:
-		csrs.satp = value & (SATP_MODE | SATP_PPN) // (paging: T5)
+		// Paging isn't built yet (T5): a write that turns it on is
+		// ignored, as RISC-V ignores a satp write with a mode it doesn't
+		// have, so a program can't think it is on.
+		if value & SATP_MODE == 0 {
+			csrs.satp = value & SATP_PPN
+		}
 	case CSR_SIE:
 		csrs.sie = value & (INTERRUPT_TIMER | INTERRUPT_DEVICE)
 	case CSR_SIP:

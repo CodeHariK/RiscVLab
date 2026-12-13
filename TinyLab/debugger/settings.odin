@@ -4,6 +4,7 @@ import "core:encoding/json"
 import "core:fmt"
 import "core:os"
 import "core:path/filepath"
+import "core:reflect"
 import ui "../../emulator/debugger/ui"
 
 // tinydbg remembers the theme, the tab each panel shows, the Memory
@@ -20,7 +21,8 @@ import ui "../../emulator/debugger/ui"
 // Loaded once at startup (settings_load); saved (settings_save) when the
 // theme or the tab changes and when a program is opened. The theme is written by
 // name; a field missing from the file keeps its default, and unknown ones
-// are ignored, so files from older or newer builds load.
+// are ignored, so files from older or newer builds load; so is a value
+// that isn't right (a tab this build doesn't have), alone.
 
 // False for scripted runs (--steps, --back, --screenshot): a picture
 // taken for testing mustn't change what the user's next run opens.
@@ -63,20 +65,42 @@ settings_load :: proc() -> (last_program: string) {
 	if read_error != nil {
 		return "" // the first run: nothing saved yet
 	}
-	saved := Saved_Settings{theme = ui.settings.theme, selected_tab = selected_tab, memory_layout = memory_layout, disasm_short = disasm_short}
-	if error := json.unmarshal(data, &saved, allocator = context.temp_allocator); error != nil {
-		fmt.eprintfln("tinydbg: ignoring %s: %v", path, error)
+	// Read as plain JSON, a field at a time: one this build doesn't know
+	// (a newer build's tab, say) is skipped, and the rest still apply.
+	value, error := json.parse(data, allocator = context.temp_allocator)
+	object, is_object := value.(json.Object)
+	if error != nil || !is_object {
+		fmt.eprintfln("tinydbg: ignoring %s: not a JSON object", path)
 		return ""
 	}
-	ui.settings.theme = saved.theme
-	memory_layout = saved.memory_layout
-	disasm_short = saved.disasm_short
-	for tab, panel in saved.selected_tab {
-		if tab_panel(tab) == panel {
-			selected_tab[panel] = tab // a tab its panel has (else the default)
+	if theme, ok := enum_field(object, "theme", ui.Theme_Choice); ok {
+		ui.settings.theme = theme
+	}
+	if layout, ok := enum_field(object, "memory_layout", Memory_Layout); ok {
+		memory_layout = layout
+	}
+	if short, ok := object["disasm_short"].(json.Boolean); ok {
+		disasm_short = bool(short)
+	}
+	if tabs, ok := object["selected_tab"].(json.Object); ok {
+		for _, panel in panel_ids {
+			if tab, found := enum_field(tabs, fmt.tprintf("%v", panel), Tab); found && tab_panel(tab) == panel {
+				selected_tab[panel] = tab // a tab its panel has (else the default)
+			}
 		}
 	}
-	return saved.last_program
+	program, _ := object["last_program"].(json.String)
+	return string(program)
+}
+
+// The value of `object[name]`, a string naming one of `E`'s values.
+@(private = "file")
+enum_field :: proc(object: json.Object, name: string, $E: typeid) -> (E, bool) {
+	text, is_string := object[name].(json.String)
+	if !is_string {
+		return {}, false
+	}
+	return reflect.enum_from_name(E, string(text))
 }
 
 // Writes the current settings. Failing only loses them for next time, so

@@ -83,12 +83,15 @@ cause_name :: proc(cause: u32) -> string {
 //   3. sp = a0 = the frame, so the handler is an ordinary function
 //      trap(frame);
 //   4. kernel mode, interrupts off, pc = stvec.
-// false if the frame couldn't be written (the stack isn't in RAM): then
-// nothing else changes, and the machine stops.
+// false if the frame couldn't be written (it isn't all in RAM): then
+// nothing at all changes, RAM included, and the machine stops.
 take_trap :: proc() -> bool {
 	path_push(.Take_Trap)
 	stack := csrs.sscratch if cpu.mode == .User else cpu.x[2]
 	frame := stack - FRAME_SIZE
+	if stack < FRAME_SIZE || !in_ram(frame, FRAME_SIZE) {
+		return false // checked first: a frame half written would be a half change
+	}
 
 	status: u32 = 0
 	if csrs.sstatus & SSTATUS_SIE != 0 {
@@ -97,14 +100,11 @@ take_trap :: proc() -> bool {
 	if cpu.mode == .Kernel {
 		status |= STATUS_SPP
 	}
-	ok := ram_write(frame, 4, cpu.pc)
+	ram_write(frame, 4, cpu.pc)
 	for n in u32(1) ..< 32 {
-		ok = ok && ram_write(frame + 4 * n, 4, cpu.x[n])
+		ram_write(frame + 4 * n, 4, cpu.x[n])
 	}
-	ok = ok && ram_write(frame + FRAME_STATUS, 4, status)
-	if !ok {
-		return false
-	}
+	ram_write(frame + FRAME_STATUS, 4, status)
 
 	cpu.x[2] = frame // sp
 	cpu.x[10] = frame // a0: the handler's first argument
@@ -119,7 +119,9 @@ IRET :: 0x10200073 // RISC-V's sret encoding: `sret` in the assembler
 
 // iret: undoes a trap, from the frame at sp. Loads pc, x1..x31 (sp
 // among them, so sp ends as it was before the trap), the mode (SPP) and
-// SIE (SPIE). A handler ends with it, sp back at the frame. Kernel mode
+// SIE (SPIE). The saved pc's low 2 bits are ignored, as RISC-V reads
+// sepc's when every instruction is 4 bytes: a handler that writes pc + 6
+// goes on at pc + 4, not in the middle of an instruction. A handler ends with it, sp back at the frame. Kernel mode
 // only (from user mode: illegal). If the frame isn't in RAM it is a load
 // access fault, and nothing changes.
 exec_iret :: proc() -> Stop {
@@ -153,7 +155,7 @@ exec_iret :: proc() -> Stop {
 	} else {
 		csrs.sstatus &~= SSTATUS_SIE
 	}
-	next_pc = saved[0]
+	next_pc = saved[0] & ~u32(3)
 	effect.returned = true
 	return .None
 }

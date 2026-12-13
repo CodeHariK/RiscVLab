@@ -27,8 +27,9 @@ next_pc: u32
 // fault, or a misaligned jump's target. It becomes stval.
 fault_address: u32
 
-// What the last step did, for --trace (trace.odin): the instruction, the
-// register it wrote, the memory it stored to.
+// What the last step did, for tinyemu's --trace (cli/trace.odin) and the
+// debugger: the instruction, the register it wrote, the memory it stored
+// to, a trap or an iret, and its path through these functions.
 Effect :: struct {
 	fetched:     bool, // was an instruction fetched at all?
 	inst:        u32,

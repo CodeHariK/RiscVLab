@@ -7,7 +7,7 @@ import m "../machine"
 
 // tinyemu: runs a program on the TinyLab machine.
 //
-//   tinyemu <program.elf> [--trace] [--input TEXT] [--max-steps N]
+//   tinyemu <program.elf> [--trace] [--input TEXT] [--max-steps N] [--peek ADDRESS]
 //   tinyemu <program.elf> --disasm [--short]
 //
 // The program is a 32-bit RISC-V ELF file (machine/elf.odin). When it
@@ -16,6 +16,8 @@ import m "../machine"
 // output stays on stdout. --input gives the UART typed input: all of it
 // waiting from the start, as if typed ahead. --disasm lists the program's
 // code instead of running it (--short: in shorthand, mv, li, ret, ...).
+// --peek adds the word at ADDRESS (hex) to the report, for a test that
+// checks memory: mem[81ffff80]=11111111.
 
 main :: proc() {
 	path := ""
@@ -24,6 +26,7 @@ main :: proc() {
 	short := false
 	input := ""
 	max_steps := 1_000_000
+	peek: Maybe(u32)
 	args := os.args[1:]
 	for i := 0; i < len(args); i += 1 {
 		if args[i] == "--max-steps" && i + 1 < len(args) {
@@ -33,6 +36,14 @@ main :: proc() {
 				os.exit(2)
 			}
 			max_steps = n
+			i += 1
+		} else if args[i] == "--peek" && i + 1 < len(args) {
+			address, ok := strconv.parse_u64_of_base(args[i + 1], 16)
+			if !ok {
+				fmt.eprintln("tinyemu: --peek needs a hex address")
+				os.exit(2)
+			}
+			peek = u32(address)
 			i += 1
 		} else if args[i] == "--trace" {
 			trace = true
@@ -83,10 +94,17 @@ main :: proc() {
 		}
 	}
 	report(stop, steps)
+	if address, has_peek := peek.?; has_peek {
+		if word, ok := m.ram_read(address, 4); ok {
+			fmt.printfln("mem[%08x]=%08x", address, word)
+		} else {
+			fmt.printfln("mem[%08x]: not in RAM", address)
+		}
+	}
 }
 
 usage :: proc() {
-	fmt.eprintln("usage: tinyemu <program.elf> [--trace] [--input TEXT] [--max-steps N]")
+	fmt.eprintln("usage: tinyemu <program.elf> [--trace] [--input TEXT] [--max-steps N] [--peek ADDRESS]")
 	fmt.eprintln("       tinyemu <program.elf> --disasm [--short]")
 	os.exit(2)
 }

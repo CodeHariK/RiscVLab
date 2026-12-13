@@ -113,7 +113,7 @@ of in sepc and sstatus.
 | 0x143 | stval | the last trap's detail: the bad address, or the illegal instruction's bits |
 | 0x144 | sip | which interrupts are pending (read-only here): bit 5 STIP, time >= stimecmp; bit 9 SEIP, a device is pending and enabled in the interrupt controller |
 | 0x14D, 0x15D | stimecmp, stimecmph | the timer's compare value, low and high 32 bits (below). Starts at all ones: no timer interrupt |
-| 0x180 | satp | paging: bit 31 MODE (1 = Sv32, 0 = off), bits 21..0 the top-level table's physical page number (its address / 4096). Bits 30..22 (RISC-V's ASID) read 0 |
+| 0x180 | satp | paging: bit 31 MODE (1 = Sv32, 0 = off), bits 21..0 the top-level table's physical page number (its address / 4096). Bits 30..22 (RISC-V's ASID) read 0. (Until paging is built, step T5, a write that turns MODE on is ignored, as RISC-V ignores a satp write with a mode it doesn't have) |
 | 0xC01, 0xC81 | time, timeh | the time, low and high 32 bits (below). Read-only (a write is illegal); user mode may read them (`rdtime`) |
 
 The instructions read the old value into rd and write the new one, all in
@@ -177,7 +177,8 @@ All of it in one step:
    current sp.
 2. Make room on it for a 144-byte trap frame (sp - 144).
 3. Write the frame: pc, x1..x31 (x2 as it was before the trap) and the
-   status word.
+   status word. If the frame isn't all in RAM, nothing is written and
+   the machine stops (there is nowhere to save the program).
 4. Set sp and a0 to the frame's address, so the handler is an ordinary
    C function: `void trap(struct trapframe *frame)`.
 5. Switch to kernel mode, turn interrupts off (SIE = 0), set scause and
@@ -198,7 +199,10 @@ before returning, so the program goes on after it.
 ### iret
 
 `iret` undoes a trap, from the frame at sp: it loads x1..x31 (sp last),
-pc, the mode (SPP) and SIE (SPIE) from it. In user mode it is an illegal
+pc, the mode (SPP) and SIE (SPIE) from it. The saved pc's low 2 bits are
+ignored (read as 0), as RISC-V does with sepc when every instruction is
+4 bytes: a handler can't send the program into the middle of an
+instruction. In user mode it is an illegal
 instruction; with sp not pointing at RAM it is a load access fault, and
 nothing changes. So the handler's end is: return from
 `trap`, with sp back at the frame, and `iret`. The kernel's whole trap

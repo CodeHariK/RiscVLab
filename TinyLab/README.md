@@ -75,7 +75,7 @@ Each step is small and has a `make check`.
 | T7c (later) | Run and breakpoints (click a disassembly line) | run to a breakpoint |
 | K0a (done) | C on the bare machine: gcc -O0 for RV32IM, tests/crt0.s calls main, C tests checked like the others (`// expect:`), shown in the Source tab | k0a_calls (25 from three calls), k0a_hello (prints a string and a number) |
 | K0b (done) | The Stack tab (side panel): the words from the top of the stack down to sp, under each frame's function and caller (the calls followed as they happen), saved ra and s0 named, a trap frame slot by slot | k0a_calls: _start > main > sum_of_squares > square |
-| K0c | More C: recursion, more than 8 arguments, arrays and structs on the stack, -O0 next to -O2 | fib(10) |
+| K0c (done) | More C: recursion (fib), more than 8 arguments (the 9th and 10th on the stack), an array and a struct in a frame, the same fib at -O0 and -O1 (programs named `_o1` / `_o2` get that level) | k0c_fib, k0c_fib_o1, k0c_args, k0c_locals |
 | K1 | TinyOS boots and prints | |
 | K2 | The page allocator, paging on | |
 | K3 | Traps and the timer | |

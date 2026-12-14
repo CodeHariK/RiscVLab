@@ -32,8 +32,9 @@ TEST_ELFS := $(addprefix $(BUILD)/,$(addsuffix .elf,$(basename $(TESTS))))
 # every variable on the stack and every call a real call, so each step
 # in the debugger matches a line of C. crt0.s runs first and calls main;
 # libgcc has what RV32IM lacks (64-bit division, ...), if a program
-# needs it.
-CFLAGS  := $(ARCH) -O0 -g -ffreestanding -nostdlib -Wall
+# needs it. A program whose name ends in _o1 or _o2 is built with -O1 or
+# -O2 instead, to compare (k0c_fib_o1).
+CFLAGS  := $(ARCH) -g -ffreestanding -nostdlib -Wall
 LIBGCC  := $(shell $(CROSS)gcc $(ARCH) -print-libgcc-file-name)
 
 .PHONY: all check debugger debugui clean
@@ -68,7 +69,7 @@ $(BUILD)/tests/crt0.o: tests/crt0.s
 
 $(BUILD)/tests/%.elf: tests/%.c $(BUILD)/tests/crt0.o tests/link.ld tests/elf_lines.sh
 	@mkdir -p $(BUILD)/tests
-	$(CROSS)gcc $(CFLAGS) -c $< -o $(BUILD)/tests/$*.o
+	$(CROSS)gcc $(CFLAGS) $(if $(filter %_o1,$*),-O1,$(if $(filter %_o2,$*),-O2,-O0)) -c $< -o $(BUILD)/tests/$*.o
 	$(CROSS)ld -m elf32lriscv -T tests/link.ld $(BUILD)/tests/crt0.o $(BUILD)/tests/$*.o $(LIBGCC) -o $@
 	OBJDUMP=$(CROSS)objdump sh tests/elf_lines.sh $@ $< > $(BUILD)/tests/$*.lines
 

@@ -23,8 +23,9 @@ import m "../machine"
 //
 // The frames come from the calls the program is inside (calls.odin): a
 // frame is the stack between sp at its call and sp at the next one. In
-// a gcc -O0 frame, ra is saved at its top (-4) and s0 below it (-8):
-// those words are named when they hold what was saved. A trap frame
+// a gcc frame, ra is saved at its top (-4) and s0 below it (-8): those
+// words are named when they hold what was saved (s0 as the caller's
+// frame pointer at -O0, else a value the caller keeps in it). A trap frame
 // (the CPU's 144 bytes) is named slot by slot. The word the next
 // instruction loads or stores is coloured as in the Memory tab, and
 // what the last step stored has the changed background.
@@ -211,7 +212,13 @@ frame_note :: proc(session: ^Session, frame: Stack_Frame, address: u32, word: u3
 		back := strings.trim(symbol_offset_text(session.symbols[:], word), "<>")
 		return fmt.tprintf("saved ra: back to %s", back if back != "" else fmt.tprintf("%08x", word))
 	case address == ra_slot - 4 && ra_saved == frame.call.return_address && word == frame.call.caller_s0:
-		return "saved s0: the caller's frame pointer"
+		// At -O0 the caller's s0 is its frame pointer (an address just
+		// above this frame); optimised code uses s0 for any value it
+		// keeps across calls (fib's n at -O1).
+		if word >= frame.high && m.in_ram(word - 1, 1) {
+			return "saved s0: the caller's frame pointer"
+		}
+		return "saved s0: the caller's s0 (a value it keeps across calls)"
 	}
 	return ""
 }

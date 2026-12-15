@@ -104,7 +104,7 @@ status_text :: proc(session: ^Session) -> string {
 		return "waiting: wfi, and nothing can wake it but typed input (click the Console and type)"
 	case .Frame_Fault:
 		return "stopped: a trap's frame couldn't be written"
-	case .Ebreak, .Ecall, .Illegal, .Misaligned_Jump, .Load_Fault, .Store_Fault, .Fetch_Fault, .Interrupt:
+	case .Ebreak, .Ecall, .Illegal, .Misaligned_Jump, .Load_Fault, .Store_Fault, .Fetch_Fault, .Fetch_Page_Fault, .Load_Page_Fault, .Store_Page_Fault, .Interrupt:
 		return fmt.tprintf("stopped: %s (no trap handler: stvec 0)", m.cause_name(m.csrs.scause))
 	}
 	return ""

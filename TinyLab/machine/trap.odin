@@ -6,7 +6,7 @@ package machine
 // disturb on the kernel stack first, in one 144-byte trap frame, so that
 // `iret` can put it all back.
 
-// scause values: RISC-V's numbers. (Page faults, 12 13 15: T5.)
+// scause values: RISC-V's numbers.
 CAUSE_MISALIGNED_FETCH :: 0 // a jump to an address not a multiple of 4
 CAUSE_FETCH_ACCESS :: 1 // pc where there is no RAM
 CAUSE_ILLEGAL :: 2 // not an instruction this machine has
@@ -15,6 +15,9 @@ CAUSE_LOAD_ACCESS :: 5 // a load from an address with nothing there
 CAUSE_STORE_ACCESS :: 7 // a store to an address with nothing there
 CAUSE_ECALL_USER :: 8 // ecall in user mode: a system call
 CAUSE_ECALL_KERNEL :: 9 // ecall in kernel mode
+CAUSE_FETCH_PAGE :: 12 // the page table doesn't let this page run (paging.odin)
+CAUSE_LOAD_PAGE :: 13 // or be read
+CAUSE_STORE_PAGE :: 15 // or be written
 CAUSE_INTERRUPT :: u32(1 << 31) // set in scause for an interrupt
 CAUSE_TIMER_INTERRUPT :: CAUSE_INTERRUPT | 5 // 0x80000005
 CAUSE_DEVICE_INTERRUPT :: CAUSE_INTERRUPT | 9 // 0x80000009
@@ -46,6 +49,12 @@ trap_cause :: proc(stop: Stop) -> (cause: u32, value: u32) {
 		return CAUSE_STORE_ACCESS, fault_address
 	case .Ecall:
 		return CAUSE_ECALL_KERNEL if cpu.mode == .Kernel else CAUSE_ECALL_USER, 0
+	case .Fetch_Page_Fault:
+		return CAUSE_FETCH_PAGE, cpu.pc // the virtual address
+	case .Load_Page_Fault:
+		return CAUSE_LOAD_PAGE, fault_address
+	case .Store_Page_Fault:
+		return CAUSE_STORE_PAGE, fault_address
 	}
 	return 0, 0
 }
@@ -69,6 +78,12 @@ cause_name :: proc(cause: u32) -> string {
 		return "ecall from user mode"
 	case CAUSE_ECALL_KERNEL:
 		return "ecall from kernel mode"
+	case CAUSE_FETCH_PAGE:
+		return "instruction page fault"
+	case CAUSE_LOAD_PAGE:
+		return "load page fault"
+	case CAUSE_STORE_PAGE:
+		return "store page fault"
 	case CAUSE_TIMER_INTERRUPT:
 		return "timer interrupt"
 	case CAUSE_DEVICE_INTERRUPT:

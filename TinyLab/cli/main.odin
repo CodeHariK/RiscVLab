@@ -150,7 +150,7 @@ report :: proc(stop: m.Stop, steps: int) {
 		why = "wfi with nothing left that could wake it"
 	case .None:
 		why = "?"
-	case .Ebreak, .Ecall, .Illegal, .Misaligned_Jump, .Load_Fault, .Store_Fault, .Fetch_Fault, .Interrupt:
+	case .Ebreak, .Ecall, .Illegal, .Misaligned_Jump, .Load_Fault, .Store_Fault, .Fetch_Fault, .Fetch_Page_Fault, .Load_Page_Fault, .Store_Page_Fault, .Interrupt:
 		why = m.cause_name(m.csrs.scause) // a trap with no handler (stvec 0)
 	}
 	fmt.printfln("stopped: %s at pc=%08x after %d steps", why, m.cpu.pc, steps)

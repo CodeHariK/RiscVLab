@@ -102,10 +102,9 @@ exec_load :: proc(inst: u32) -> Stop {
 	case:
 		return .Illegal
 	}
-	value, ok := bus_load(address, size)
-	if !ok {
-		fault_address = address
-		return .Load_Fault
+	value, stop := vm_load(address, size) // through the page table, if paging is on
+	if stop != .None {
+		return stop
 	}
 	if signed {
 		value = sign_extend(value, 8 * size)
@@ -130,9 +129,8 @@ exec_store :: proc(inst: u32) -> Stop {
 		return .Illegal
 	}
 	value := cpu.x[rs2(inst)]
-	if !bus_store(address, size, value) {
-		fault_address = address
-		return .Store_Fault
+	if stop := vm_store(address, size, value); stop != .None {
+		return stop
 	}
 	effect.store_size = size
 	effect.store_addr = address
@@ -215,11 +213,15 @@ EBREAK :: 0x00100073
 ECALL :: 0x00000073
 
 // SYSTEM: the CSR instructions (funct3 != 0, csr.odin), ecall and ebreak
-// (both trap on purpose), iret (trap.odin) and wfi (interrupts.odin).
+// (both trap on purpose), iret (trap.odin), wfi (interrupts.odin) and
+// sfence.vma (paging.odin).
 exec_system :: proc(inst: u32) -> Stop {
 	path_push(.Exec_System)
 	if funct3(inst) != 0 {
 		return exec_csr(inst)
+	}
+	if funct7(inst) == SFENCE_VMA_FUNCT7 && rd(inst) == 0 {
+		return exec_sfence_vma() // sfence.vma rs1, rs2: paging.odin
 	}
 	switch inst {
 	case ECALL:

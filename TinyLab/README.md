@@ -57,7 +57,10 @@ Each step is small and has a `make check`.
 | T4a (done) | The timer (time / stimecmp, RISC-V's), sie / sip, taking an interrupt | 5 timer interrupts; SIE holds one back in kernel mode, not in user mode; time is read-only |
 | T4b (done) | `wfi`, with time jumping ahead while the CPU waits | 5 ticks 100000 apart in 93 steps; a wfi nothing can wake stops |
 | T4c (done) | The device interrupt controller, UART input (`--input`) | typed text arrives by interrupt and is echoed in capitals |
-| T5 | Paging (RISC-V's Sv32) | a program runs in user mode under a page table and faults on purpose |
+| T5a (done) | Paging in kernel mode: satp's MODE on, the two-level Sv32 walk (4 KB pages, 4 MB megapages), R / W / X, page faults 12 / 13 / 15 with the virtual address in stval, a load across two pages, `sfence.vma` (no TLB: nothing to forget) | t5a_paging (a page at 0x40000000 reads back through RAM), t5a_faults (each fault) |
+| T5b | User pages: U, and sstatus.SUM for the kernel | a program runs in user mode under its own page table and faults on purpose |
+| T5c | A and D set by the CPU; the trap frame and iret through the page table; the trace shows physical addresses | |
+| T5d | The debugger: a Paging tab (the walk for the next access), Memory / Stack / Disassembly at virtual addresses | |
 | T6 | The disk | a program reads and writes blocks |
 | T7a (done) | The machine as a library (`machine/`), tinyemu in `cli/`; a disassembler (objdump's text, checked against it), `--disasm`, and the trace shows each instruction | 25 programs' code matches objdump |
 | T7b (done) | The debugger window (`debugger/`: RiscVLab's ui package, raylib + Clay): registers and the mode, the disassembly around pc, Step, Reset | open a test program and step through it |

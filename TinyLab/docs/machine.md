@@ -113,7 +113,7 @@ of in sepc and sstatus.
 | 0x143 | stval | the last trap's detail: the bad address, or the illegal instruction's bits |
 | 0x144 | sip | which interrupts are pending (read-only here): bit 5 STIP, time >= stimecmp; bit 9 SEIP, a device is pending and enabled in the interrupt controller |
 | 0x14D, 0x15D | stimecmp, stimecmph | the timer's compare value, low and high 32 bits (below). Starts at all ones: no timer interrupt |
-| 0x180 | satp | paging: bit 31 MODE (1 = Sv32, 0 = off), bits 21..0 the top-level table's physical page number (its address / 4096). Bits 30..22 (RISC-V's ASID) read 0. (Until paging is built, step T5, a write that turns MODE on is ignored, as RISC-V ignores a satp write with a mode it doesn't have) |
+| 0x180 | satp | paging: bit 31 MODE (1 = Sv32, 0 = off), bits 21..0 the top-level table's physical page number (its address / 4096). Bits 30..22 (RISC-V's ASID) read 0 |
 | 0xC01, 0xC81 | time, timeh | the time, low and high 32 bits (below). Read-only (a write is illegal); user mode may read them (`rdtime`) |
 
 The instructions read the old value into rd and write the new one, all in
@@ -257,8 +257,16 @@ stval) when an entry on the way isn't valid, has W without R, the page
 lacks R, W or X for the access, the mode can't use it (U, SUM above), or
 a megapage's PPN[0] isn't 0.
 
-The CPU keeps recent translations (a TLB). After changing a page table
-or satp, run `sfence.vma` to empty it, as on RISC-V.
+A RISC-V CPU may keep recent translations (a TLB), so after changing a
+page table or satp the kernel runs `sfence.vma` to have them forgotten.
+TinyLab keeps none: it walks the table on every access, and
+`sfence.vma` (kernel mode only) has nothing to do. A kernel still needs
+it, to be right on a machine that does keep them.
+
+An access that crosses into the next page (loads and stores may be
+misaligned) is translated a byte at a time; a store faults before it
+writes any byte. Page table entries are read from physical memory;
+reading one from where there is no RAM is an access fault (1, 5, 7).
 
 ## The timer
 

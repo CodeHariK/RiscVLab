@@ -102,7 +102,7 @@ and steps: [TinyLab/README.md](TinyLab/README.md).
 
 - [x] T1 the machine spec (TinyLab/docs/machine.md)
 - [x] T2 the emulator's CPU: RV32IM, the bus, UART output, ELF loading, --trace
-- [ ] T3..T6 the rest of the machine: traps (T3 done), interrupts and the timer (T4 done), paging, the disk
+- [ ] T3..T6 the rest of the machine: traps (T3 done), interrupts and the timer (T4 done), paging (T5a done, T5b..T5d), the disk
 - [ ] T7 a debugger UI (moved before T5 / T6; T7a, the machine as a library
       and a disassembler checked against objdump, T7b, the window with the
       registers, disassembly and Step, T7d, the CSRs, the trap frame and the

@@ -113,6 +113,8 @@ stval_meaning :: proc(cause: u32) -> string {
 		return "the jump's target"
 	case m.CAUSE_FETCH_ACCESS, m.CAUSE_LOAD_ACCESS, m.CAUSE_STORE_ACCESS:
 		return "the address"
+	case m.CAUSE_FETCH_PAGE, m.CAUSE_LOAD_PAGE, m.CAUSE_STORE_PAGE:
+		return "the virtual address the page table refused"
 	case m.CAUSE_ILLEGAL:
 		return "the instruction"
 	}

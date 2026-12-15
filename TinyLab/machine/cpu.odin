@@ -45,7 +45,7 @@ Effect :: struct {
 
 effect: Effect
 
-// How a step ended. None: fine, go on. Ebreak .. Fetch_Fault are traps
+// How a step ended. None: fine, go on. Ebreak .. Store_Page_Fault are traps
 // (trap.odin): taken, or with no handler yet (stvec 0) the machine stops,
 // as it does for Interrupt (an interrupt with no handler). Frame_Fault,
 // Wait_Forever and Step_Limit always stop it.
@@ -58,6 +58,9 @@ Stop :: enum {
 	Load_Fault, // a load from an address with nothing there (fault_address)
 	Store_Fault, // a store to an address with nothing there (fault_address)
 	Fetch_Fault, // pc isn't in RAM
+	Fetch_Page_Fault, // the page table doesn't let pc's page run (paging.odin)
+	Load_Page_Fault, // or the load's page be read (fault_address)
+	Store_Page_Fault, // or the store's page be written (fault_address)
 	Frame_Fault, // a trap couldn't write its frame: the stack isn't in RAM
 	Interrupt, // an interrupt with no handler (stvec 0)
 	Wait_Forever, // wfi with nothing left that could wake it
@@ -126,9 +129,9 @@ cpu_step :: proc() -> Stop {
 // Fetches the instruction at pc and runs it.
 execute :: proc() -> Stop {
 	path_push(.Execute)
-	inst, ok := ram_read(cpu.pc, 4) // code runs from RAM only
-	if !ok {
-		return .Fetch_Fault
+	inst, fetch_stop := vm_fetch(cpu.pc) // through the page table, if paging is on
+	if fetch_stop != .None {
+		return fetch_stop
 	}
 	effect.fetched = true
 	effect.inst = inst

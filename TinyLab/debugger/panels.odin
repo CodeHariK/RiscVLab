@@ -19,6 +19,7 @@ Tab :: enum {
 	Csrs,        // the mode and the CSRs
 	Memory,      // RAM around the address in use
 	Stack,       // the frames from the top of the stack down to sp
+	Paging,      // satp and the next step's page walk
 	Devices,     // the devices' registers
 	Encoding,    // the instruction at pc, field by field
 	Path,        // the emulator functions the last step went through
@@ -32,6 +33,7 @@ tab_titles := [Tab]string {
 	.Csrs        = "CSRs",
 	.Memory      = "Memory",
 	.Stack       = "Stack",
+	.Paging      = "Paging",
 	.Devices     = "Devices",
 	.Encoding    = "Encoding (the instruction at pc)",
 	.Path        = "Path (the last step, in the emulator)",
@@ -46,6 +48,7 @@ tab_ids := [Tab]string {
 	.Csrs        = "CsrsTab",
 	.Memory      = "MemoryTab",
 	.Stack       = "StackTab",
+	.Paging      = "PagingTab",
 	.Devices     = "DevicesTab",
 	.Encoding    = "EncodingTab",
 	.Path        = "PathTab",
@@ -55,7 +58,7 @@ tab_ids := [Tab]string {
 Panel :: enum {
 	Code,      // the code column: Source, Disassembly
 	Registers, // the middle column
-	Side,      // the right column: CSRs, Memory, Stack, Devices
+	Side,      // the right column: CSRs, Memory, Stack, Paging, Devices
 	Encoding,  // the bottom row, left
 	Path,      // the bottom row, middle
 	Console,   // the bottom row, right
@@ -76,7 +79,7 @@ panel_ids := [Panel]string {
 panel_tabs := [Panel][]Tab {
 	.Code      = {.Source, .Disassembly},
 	.Registers = {.Registers},
-	.Side      = {.Csrs, .Memory, .Stack, .Devices},
+	.Side      = {.Csrs, .Memory, .Stack, .Paging, .Devices},
 	.Encoding  = {.Encoding},
 	.Path      = {.Path},
 	.Console   = {.Console},
@@ -179,6 +182,8 @@ draw_tab :: proc(session: ^Session, tab: Tab) {
 		memory_tab(session)
 	case .Stack:
 		stack_tab(session)
+	case .Paging:
+		paging_tab(session)
 	case .Devices:
 		devices_tab(session)
 	case .Encoding:

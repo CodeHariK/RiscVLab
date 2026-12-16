@@ -55,27 +55,82 @@ paging_on :: proc() -> bool {
 	return csrs.satp & SATP_MODE != 0
 }
 
+// Why a walk stopped, for the debugger's Paging tab (Walk).
+Walk_End :: enum {
+	Mapped, // a leaf allowed the access: physical address found
+	Not_Valid, // an entry without V
+	W_Without_R, // an entry with W but not R (reserved)
+	Pointer_At_Level_0, // a second-level entry without R or X
+	Not_Allowed, // the page doesn't allow this access (R, W or X)
+	Megapage_Misaligned, // a megapage whose PPN[0] isn't 0
+	No_Ram, // an entry would be read from where there is no RAM
+	Too_High, // past 4 GB (Sv32 can name 16 GB)
+}
+
+// One level of a walk: the table, the entry picked in it and its value.
+Walk_Level :: struct {
+	table: u64, // the table's physical address
+	index: u32, // VPN[level]: which of its 1024 entries
+	pte:   u32, // the entry (when it could be read)
+}
+
+// A whole walk, as the CPU did it: the levels it went through, from the
+// top (levels[0] is level 1), and how it ended.
+Walk :: struct {
+	levels: [2]Walk_Level,
+	count:  int,
+	ending: Walk_End,
+	pa:     u32, // when ending is .Mapped
+}
+
 // The physical address of virtual address `va`, for `access`, by
 // walking the page table (paging must be on).
 translate :: proc(va: u32, access: Access_Type) -> (pa: u32, result: Translation) {
+	w := walk(va, access)
+	switch w.ending {
+	case .Mapped:
+		return w.pa, .Ok
+	case .No_Ram, .Too_High:
+		return 0, .Access_Fault
+	case .Not_Valid, .W_Without_R, .Pointer_At_Level_0, .Not_Allowed, .Megapage_Misaligned:
+	}
+	return 0, .Page_Fault
+}
+
+// The walk itself, step by step (translate uses it; so does the
+// debugger, to show it). Changes nothing.
+walk :: proc(va: u32, access: Access_Type) -> (w: Walk) {
 	table := u64(csrs.satp & SATP_PPN) << 12 // the top-level table
 	vpn := [2]u32{(va >> 12) & 0x3ff, va >> 22}
 	for level := 1; level >= 0; level -= 1 {
+		step := &w.levels[w.count]
+		w.count += 1
+		step.table = table
+		step.index = vpn[level]
 		entry_address := table + u64(vpn[level]) * 4
 		if entry_address > 0xffff_ffff {
-			return 0, .Access_Fault
+			w.ending = .Too_High
+			return
 		}
 		pte, ok := ram_read(u32(entry_address), 4) // page tables are in RAM
 		if !ok {
-			return 0, .Access_Fault
+			w.ending = .No_Ram
+			return
 		}
-		if pte & PTE_V == 0 || (pte & PTE_R == 0 && pte & PTE_W != 0) {
-			return 0, .Page_Fault // not valid; W without R is reserved
+		step.pte = pte
+		switch {
+		case pte & PTE_V == 0:
+			w.ending = .Not_Valid
+			return
+		case pte & PTE_R == 0 && pte & PTE_W != 0:
+			w.ending = .W_Without_R // reserved
+			return
 		}
 		ppn := u64(pte >> 10)
 		if pte & (PTE_R | PTE_X) == 0 {
 			if level == 0 {
-				return 0, .Page_Fault // a pointer where only a page can be
+				w.ending = .Pointer_At_Level_0 // a pointer where only a page can be
+				return
 			}
 			table = ppn << 12 // a pointer: on to the second level
 			continue
@@ -83,23 +138,28 @@ translate :: proc(va: u32, access: Access_Type) -> (pa: u32, result: Translation
 		// A leaf: this entry maps the page.
 		needed := [Access_Type]u32{.Fetch = PTE_X, .Load = PTE_R, .Store = PTE_W}
 		if pte & needed[access] == 0 {
-			return 0, .Page_Fault
+			w.ending = .Not_Allowed
+			return
 		}
 		physical: u64
 		if level == 1 { // a 4 MB megapage: VPN[0] is part of the offset
 			if ppn & 0x3ff != 0 {
-				return 0, .Page_Fault // its PPN[0] must be 0: 4 MB aligned
+				w.ending = .Megapage_Misaligned // its PPN[0] must be 0: 4 MB aligned
+				return
 			}
 			physical = ppn << 12 | u64(va & 0x3f_ffff)
 		} else {
 			physical = ppn << 12 | u64(va & 0xfff)
 		}
 		if physical > 0xffff_ffff {
-			return 0, .Access_Fault // Sv32 can name 16 GB; this machine has 4
+			w.ending = .Too_High // Sv32 can name 16 GB; this machine has 4
+			return
 		}
-		return u32(physical), .Ok
+		w.ending = .Mapped
+		w.pa = u32(physical)
+		return
 	}
-	return 0, .Page_Fault // (not reached)
+	return
 }
 
 // The instruction at virtual address `va`. Instructions are 4-byte

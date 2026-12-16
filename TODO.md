@@ -160,6 +160,15 @@ delegation, extensions), not the instructions.
 
 ## Maybe later
 
+- [ ] After TinyOS: a website teaching RISC-V (RV32) and TinyOS, in the
+      style of Crafting Interpreters (craftinginterpreters.com): one
+      chapter per plan step (T2 the CPU ... T5 paging, K0 C and the
+      stack, K1..K8 TinyOS), each ending in something that runs. Material
+      already here: the test programs as the chapters' examples (their
+      header comments and expect lines), docs/machine.md as the reference
+      appendix, tinydbg --steps N --tab ... --screenshot for figures
+      regenerated from the real code, and the questions asked along the
+      way as asides.
 - [ ] Debugger: step back by replay instead of an undo log. People step a
       few hundred instructions by hand, so: when stepping starts (the
       program opens, or a Run stops) save one snapshot (registers, pc,

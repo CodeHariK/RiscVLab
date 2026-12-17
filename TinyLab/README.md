@@ -60,7 +60,7 @@ Each step is small and has a `make check`.
 | T5a (done) | Paging in kernel mode: satp's MODE on, the two-level Sv32 walk (4 KB pages, 4 MB megapages), R / W / X, page faults 12 / 13 / 15 with the virtual address in stval, a load across two pages, `sfence.vma` (no TLB: nothing to forget) | t5a_paging (a page at 0x40000000 reads back through RAM), t5a_faults (each fault); and one idea at a time, the page tables written as data at 0x80100000 so each runs a few instructions: t5a_megapage, t5a_page, t5a_fault_load, t5a_fault_store, t5a_fault_fetch, t5a_cross |
 | T5b | User pages: U, and sstatus.SUM for the kernel | a program runs in user mode under its own page table and faults on purpose |
 | T5c | A and D set by the CPU; the trap frame and iret through the page table; the trace shows physical addresses | |
-| T5d1 (done) | The Paging tab (side panel): satp, and the walk for the next fetch and load / store: each level's table, entry and flags, then the physical address or the fault and why | t5a_faults: an unmapped load, a load across two pages |
+| T5d1 (done) | The Paging tab (side panel): satp, and the walk for the next fetch and load / store: each level's table, entry and flags, then the physical address or the fault and why; below, everything the table maps (`info mem` style, neighbouring pages merged) | t5a_faults: an unmapped load, a load across two pages |
 | T5d2 | Memory / Stack / Disassembly at virtual addresses | |
 | T6 | The disk | a program reads and writes blocks |
 | T7a (done) | The machine as a library (`machine/`), tinyemu in `cli/`; a disassembler (objdump's text, checked against it), `--disasm`, and the trace shows each instruction | 25 programs' code matches objdump |

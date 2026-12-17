@@ -44,6 +44,7 @@ Stage :: enum u8 {
 	Exec_Csr,
 	Exec_Iret,
 	Exec_Wfi,
+	Exec_Sfence_Vma,
 	Trap_Cause,
 	Take_Trap,
 }
@@ -79,6 +80,7 @@ STAGES := [Stage]Stage_Info {
 	.Exec_Csr          = {"exec_csr", "machine/csr.odin", .Exec_System},
 	.Exec_Iret         = {"exec_iret", "machine/trap.odin", .Exec_System},
 	.Exec_Wfi          = {"exec_wfi", "machine/interrupts.odin", .Exec_System},
+	.Exec_Sfence_Vma   = {"exec_sfence_vma", "machine/paging.odin", .Exec_System},
 	.Trap_Cause        = {"trap_cause", "machine/trap.odin", .Cpu_Step},
 	.Take_Trap         = {"take_trap", "machine/trap.odin", .Cpu_Step},
 }

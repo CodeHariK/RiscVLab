@@ -1,7 +1,6 @@
 package tinydbg
 
 import "core:fmt"
-import "core:strings"
 import clay "../../emulator/vendor/clay-odin"
 import ui "../../emulator/debugger/ui"
 import m "../machine"
@@ -21,6 +20,8 @@ import m "../machine"
 //     level 0  table 80004000 [000] -> 80004000 = 200014c3  V R
 //              a 4 KB page at 80005000
 //     -> physical 80005ffe
+//
+// Below the walks, everything the page table maps (page_mappings.odin).
 
 paging_tab :: proc(session: ^Session) {
 	colors := ui.palette()
@@ -52,6 +53,7 @@ paging_tab :: proc(session: ^Session) {
 		options.width = box.width - 2 * ui.PANEL_PADDING
 	}
 	ui.table(clay.ID("PagingTable"), rows[:], options)
+	mappings_table(session, options)
 }
 
 // One walk, as rows: a heading, the address's parts, a row per level,
@@ -62,6 +64,10 @@ walk_rows :: proc(rows: ^[dynamic]ui.Table_Row, what: string, va: u32, access: m
 	walk := m.walk(va, access)
 	append(rows, ui.Table_Row{cells = ui.cells({text = fmt.tprintf("%s: %08x", what, va)}), color = colors.title, span = true})
 	parts := fmt.tprintf("  VPN[1] %03x   VPN[0] %03x   offset %03x", va >> 22, (va >> 12) & 0x3ff, va & 0xfff)
+	if walk.count == 1 && walk.levels[0].pte & (m.PTE_R | m.PTE_X) != 0 {
+		// A megapage: VPN[0] picks no table, the low 22 bits are all offset.
+		parts = fmt.tprintf("  VPN[1] %03x   offset in the 4 MB page %06x", va >> 22, va & 0x3f_ffff)
+	}
 	append(rows, ui.Table_Row{cells = ui.cells({text = parts}), color = colors.text_dim, span = true})
 	for i in 0 ..< walk.count {
 		step := walk.levels[i]
@@ -73,7 +79,7 @@ walk_rows :: proc(rows: ^[dynamic]ui.Table_Row, what: string, va: u32, access: m
 			{text = fmt.tprintf("  level %d", level)},
 			{text = fmt.tprintf("table %08x [%03x] -> %08x", step.table, step.index, entry), color = colors.text_dim},
 			{text = pte_text},
-			{text = pte_flags(step.pte) if read else "", color = field_color(.Funct)},
+			{text = flag_names(step.pte) if read else "", color = field_color(.Funct)},
 		)})
 		meaning := level_meaning(walk, i, level)
 		append(rows, ui.Table_Row{cells = ui.cells({text = meaning}), color = colors.text_dim, span = true, span_from = 1})
@@ -84,22 +90,6 @@ walk_rows :: proc(rows: ^[dynamic]ui.Table_Row, what: string, va: u32, access: m
 		color = colors.accent if walk.ending == .Mapped else colors.stopped,
 		span = true,
 	})
-}
-
-// The flags set in an entry: "V R W X U A D" (those that are on).
-@(private = "file")
-pte_flags :: proc(pte: u32) -> string {
-	names := [8]string{"V", "R", "W", "X", "U", "G", "A", "D"}
-	builder := strings.builder_make(context.temp_allocator)
-	for name, bit in names {
-		if pte & (1 << u32(bit)) != 0 {
-			if strings.builder_len(builder) > 0 {
-				strings.write_byte(&builder, ' ')
-			}
-			strings.write_string(&builder, name)
-		}
-	}
-	return strings.to_string(builder) if strings.builder_len(builder) > 0 else "(none)"
 }
 
 // What one level's entry did: pointed on, mapped the page, or stopped.

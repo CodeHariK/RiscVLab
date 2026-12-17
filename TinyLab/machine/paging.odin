@@ -253,6 +253,7 @@ SFENCE_VMA_FUNCT7 :: 0b0001001
 // every access walks the table, so there is nothing to forget; a kernel
 // still needs it, for RISC-V machines that keep translations.
 exec_sfence_vma :: proc() -> Stop {
+	path_push(.Exec_Sfence_Vma)
 	if cpu.mode != .Kernel {
 		return .Illegal
 	}

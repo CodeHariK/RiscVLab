@@ -1,0 +1,923 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sv32 paging, step by step (TinyLab)</title>
+<style>
+  :root { --ink:#1f2328; --mute:#5f6b7a; --line:#d6dbe1; --soft:#f5f7f9; }
+  body { margin:0; font:16px/1.6 system-ui,-apple-system,"Segoe UI",sans-serif; color:var(--ink); background:#fff; }
+  main { max-width:1240px; margin:0 auto; padding:24px 28px 90px; }
+  .prose { max-width:780px; }
+  h1 { font-size:30px; margin:10px 0 2px; }
+  h2 { margin:52px 0 8px; padding-top:22px; border-top:1px solid var(--line); font-size:23px; }
+  h3 { font-size:18px; margin:24px 0 6px; }
+  code, .mono { font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace; font-size:.9em; }
+  code { background:var(--soft); padding:1px 4px; border-radius:4px; }
+  pre { background:var(--soft); padding:12px 14px; border-radius:8px; overflow:auto; font-size:13px; line-height:1.45; }
+  figure { margin:18px 0 10px; padding:14px 14px 10px; border:1px solid var(--line); border-radius:10px; }
+  figcaption { font-size:13px; color:var(--mute); margin-top:6px; }
+  canvas { display:block; width:100%; height:auto; }
+  .controls { display:flex; flex-wrap:wrap; gap:8px 14px; align-items:center; margin-bottom:10px; font-size:14px; }
+  .controls label { color:var(--mute); }
+  input.hex { font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace; font-size:13px; width:96px; padding:4px 6px;
+              border:1px solid #b9c1cb; border-radius:6px; }
+  input.hex.bad { border-color:#d62828; background:#fff3f3; }
+  button, select { font:inherit; font-size:14px; padding:4px 10px; border:1px solid #b9c1cb; border-radius:6px; background:#fff; cursor:pointer; }
+  button:hover { background:var(--soft); }
+  .steptext { font-size:13.5px; min-height:3.3em; background:var(--soft); border-radius:8px; padding:8px 12px; margin-top:8px; }
+  .stepcount { font-size:13px; color:var(--mute); min-width:70px; }
+  .decode { font-size:13.5px; background:var(--soft); border-radius:8px; padding:6px 12px; margin-top:6px; }
+  table.entries { border-collapse:collapse; font-size:13px; width:100%; margin-top:10px; }
+  table.entries th, table.entries td { border-bottom:1px solid var(--line); padding:4px 8px; text-align:left; vertical-align:middle; }
+  table.entries th { color:var(--mute); font-weight:600; }
+  .bad { color:#d62828; }
+  .note { font-size:14px; color:var(--mute); }
+  .toc { font-size:14.5px; columns:2; max-width:780px; padding-left:20px; }
+  kbd { font:12px ui-monospace,Menlo,monospace; border:1px solid #b9c1cb; border-bottom-width:2px; border-radius:4px; padding:0 4px; }
+</style>
+</head>
+<body>
+<main>
+<div class="prose">
+<p class="note">TinyLab notes</p>
+<h1>Sv32 paging, step by step</h1>
+<p>Paging is how the CPU turns the address a program uses (a <b>virtual</b> address) into the address
+in memory (a <b>physical</b> address). RISC-V's 32-bit scheme is called <b>Sv32</b>: 32-bit virtual addresses,
+4 KB pages, and a page table with two levels. TinyLab does Sv32 as RISC-V describes it
+(<code>machine/paging.odin</code>); this page draws what that code does.</p>
+<p>Every picture below works on the same small page table, the kind the <code>t5a_*</code> tests write
+as data in their <code>.tables</code> section at <code>0x80100000</code>. You can change its entries
+(section 7) and watch every figure follow.</p>
+<ol class="toc">
+  <li><a href="#va">A virtual address in three pieces</a></li>
+  <li><a href="#pte">The page table entry</a></li>
+  <li><a href="#satp">satp: where a walk starts</a></li>
+  <li><a href="#walk">The walk</a></li>
+  <li><a href="#flow">Every way a walk can end</a></li>
+  <li><a href="#sizes">4 KB pages and 4 MB megapages</a></li>
+  <li><a href="#tree">The page table is a tree</a></li>
+  <li><a href="#why">Why two levels</a></li>
+  <li><a href="#tinylab">TinyLab's choices</a></li>
+</ol>
+</div>
+
+<!-- 1 -->
+<h2 id="va">1. A virtual address in three pieces</h2>
+<div class="prose">
+<p>Memory is cut into <b>pages</b> of 4096 bytes. 4096 is 2<sup>12</sup>, so the low 12 bits of an address
+say where in its page a byte is (the <b>offset</b>); the 20 bits above them say which page (the
+<b>virtual page number</b>, VPN). Sv32 cuts the VPN again into two 10-bit halves, one per level of the
+table: <b>VPN[1]</b> picks an entry in the top-level table, <b>VPN[0]</b> an entry in a second-level table.
+10 bits can count 1024 entries, and 1024 entries of 4 bytes fill exactly one 4 KB page.</p>
+</div>
+<figure>
+  <div class="controls"><label>virtual address 0x</label><input class="hex" id="vaInput" value="40000123"></div>
+  <canvas id="cvVa"></canvas>
+  <figcaption>Figure 1. Type an address. Each colour is one piece; the number under it is its value.</figcaption>
+</figure>
+
+<!-- 2 -->
+<h2 id="pte">2. The page table entry</h2>
+<div class="prose">
+<p>An entry (a <b>PTE</b>) is one 32-bit word. Its top 22 bits are a <b>physical page number</b> (PPN): a
+physical address divided by 4096. Its low bits are flags:</p>
+<ul>
+  <li><b>V</b> valid. Without it, nothing else in the entry counts.</li>
+  <li><b>R W X</b>: the page may be read, written, run as code. An entry with <i>none</i> of R W X is not a page
+  at all: it is a <b>pointer</b> to the next table (at PPN * 4096). W without R is reserved.</li>
+  <li><b>U</b> user (TinyLab T5b), <b>G</b> global (a TLB hint; TinyLab has no TLB), <b>A</b> accessed and
+  <b>D</b> dirty (T5c). RSW is left for the kernel's own use.</li>
+</ul>
+<p>Because the PPN starts at bit 10 and a page address is PPN * 4096 (that is, PPN shifted left 12), an entry for
+an aligned physical address <code>pa</code> is just <code>(pa &gt;&gt; 2) | flags</code>. That is how the
+tests write them.</p>
+</div>
+<figure>
+  <div class="controls"><label>entry 0x</label><input class="hex" id="pteInput" value="20040807">
+    <span class="note">click a flag bit to flip it</span></div>
+  <canvas id="cvPte"></canvas>
+  <div class="decode" id="pteDecode"></div>
+  <figcaption>Figure 2. The default value is <code>(0x80102000 &gt;&gt; 2) | V|R|W</code>, the entry that maps 0x40000000 in <code>t5a_page.s</code>.</figcaption>
+</figure>
+
+<!-- 3 -->
+<h2 id="satp">3. satp: where a walk starts</h2>
+<div class="prose">
+<p>The CSR <code>satp</code> holds two things: <b>MODE</b> (bit 31: 1 means Sv32 paging is on) and the
+<b>PPN of the top-level table</b>. The table's address is that PPN * 4096, so a table always starts on a
+page boundary. RISC-V also has an <b>ASID</b> field (an address-space number for the TLB); TinyLab has no TLB,
+so it keeps only MODE and PPN and ASID reads as 0. The tests turn paging on with
+<code>li t0, 0x80080100; csrw satp, t0</code>.</p>
+</div>
+<figure>
+  <canvas id="cvSatp"></canvas>
+  <figcaption>Figure 3. satp = 0x80080100: MODE 1, PPN 0x80100, so the top-level table is at 0x80100000.</figcaption>
+</figure>
+
+<!-- 4 -->
+<h2 id="walk">4. The walk</h2>
+<div class="prose">
+<p>With paging on, every fetch, load and store goes through the walk below. The CPU reads one entry from
+the top-level table; if that entry is a pointer it reads one more from a second-level table; the leaf it
+ends on gives the physical page, and the offset is kept. Pick an example, then step with
+<b>Next</b> / <b>Prev</b> (or the <kbd>&larr;</kbd> <kbd>&rarr;</kbd> keys).</p>
+</div>
+<figure>
+  <div class="controls">
+    <select id="preset"></select>
+    <label>address 0x</label><input class="hex" id="walkVa" value="40000123">
+    <select id="walkAcc"><option value="fetch">fetch (needs X)</option><option value="load" selected>load (needs R)</option><option value="store">store (needs W)</option></select>
+    <button id="bStart">Start</button><button id="bPrev">Prev</button><button id="bNext">Next</button><button id="bEnd">End</button>
+    <span class="stepcount" id="stepCount"></span>
+  </div>
+  <canvas id="cvWalk"></canvas>
+  <div class="steptext" id="stepText"></div>
+  <figcaption>Figure 4. Orange is VPN[1], blue VPN[0], green the offset, purple a physical page number from an entry.</figcaption>
+</figure>
+
+<!-- 5 -->
+<h2 id="flow">5. Every way a walk can end</h2>
+<div class="prose">
+<p>The walk is a short loop: read an entry, check it, and either stop on a leaf or go one level down. Here
+is all of it, the same decisions <code>walk</code> in <code>paging.odin</code> makes in the same order. The
+path the walk in Figure 4 has taken so far is drawn dark, with the level (L1 top, L0 second) on each box.</p>
+<p>A walk that fails is a <b>page fault</b>: scause 12 for a fetch, 13 for a load, 15 for a store, and
+<code>stval</code> holds the virtual address, so a kernel can see which page was missing. One case is
+different: reading an entry from where there is no RAM is an <b>access fault</b> (1, 5, 7), as for any
+access to a hole in physical memory.</p>
+</div>
+<figure>
+  <canvas id="cvFlow"></canvas>
+  <figcaption>Figure 5. Follows the step shown in Figure 4.</figcaption>
+</figure>
+
+<!-- 6 -->
+<h2 id="sizes">6. 4 KB pages and 4 MB megapages</h2>
+<div class="prose">
+<p>A leaf can be found at either level. Found in a second-level table, it maps one 4 KB page: the physical
+address is the entry's PPN with the 12-bit offset under it. Found already in the top-level table, it maps a
+whole <b>megapage</b> of 4 MB (1024 pages): VPN[0] is not used to pick an entry, so it stays in the address
+as part of a 22-bit offset. The entry's PPN[0] must then be 0 (the megapage starts on a 4 MB boundary);
+if it isn't, the walk faults.</p>
+<p>Megapages are cheap: one entry, no second table. TinyLab's tests map RAM's first 4 MB (where the code
+is) to itself with one megapage, so turning paging on doesn't move the code from under the CPU.</p>
+</div>
+<figure>
+  <canvas id="cvSizes"></canvas>
+  <figcaption>Figure 6. Where each bit of the physical address comes from.</figcaption>
+</figure>
+
+<!-- 7 -->
+<h2 id="tree">7. The page table is a tree</h2>
+<div class="prose">
+<p>Put together, the tables form a tree: the top-level table at the root, second-level tables under the
+entries that point to them, pages at the leaves. Only valid entries are useful to draw; the other ones
+(nearly all of the 1024) are 0. Click a row to walk an address in it (Figure 4 follows), or edit an entry
+in the list below and see every figure change.</p>
+</div>
+<figure>
+  <canvas id="cvTree"></canvas>
+  <figcaption>Figure 7. The example page table. Red rows are entries a walk will fault on.</figcaption>
+  <div class="controls" style="margin-top:12px"><b style="font-size:14px">The entries</b>
+    <button id="bReset">Reset to the example</button></div>
+  <table class="entries" id="entryTable"></table>
+</figure>
+
+<!-- 8 -->
+<h2 id="why">8. Why two levels</h2>
+<div class="prose">
+<p>A 32-bit address space has 2<sup>20</sup> pages of 4 KB. One flat table with an entry for each would take
+2<sup>20</sup> * 4 bytes = 4 MB, for every program, even one that uses three pages. With two levels the
+top-level table is always 4 KB, and a second-level table (4 KB, covering 4 MB of addresses) exists only
+where something is mapped. The example above maps code, data, devices and a few test pages with three
+tables: 12 KB.</p>
+<p>The price is time: a walk reads two words from memory before the access itself. Real CPUs keep recent
+translations in a <b>TLB</b> so most accesses skip the walk.</p>
+</div>
+
+<!-- 9 -->
+<h2 id="tinylab">9. TinyLab's choices</h2>
+<div class="prose">
+<ul>
+  <li><b>No TLB.</b> TinyLab walks the table on every access (RISC-V allows that). So <code>sfence.vma</code>,
+  "the tables changed: forget what you kept", has nothing to do; it is still kernel-only, and a kernel still
+  uses it, for machines that do keep translations.</li>
+  <li><b>Physical addresses are 32 bits.</b> Sv32 can name 16 GB (a 22-bit PPN times 4096); a page past
+  4 GB is an access fault here.</li>
+  <li><b>An access that crosses a page</b> (loads and stores may be misaligned) is translated a byte at a time,
+  since the two pages can be anywhere. A store checks all its bytes before writing any.</li>
+  <li><b>Still to come:</b> the U bit and sstatus.SUM (T5b: user programs see only U pages, the kernel
+  touches them only with SUM); the A and D bits and the trap frame pushed at virtual addresses (T5c).</li>
+</ul>
+<p>The smallest test with a second-level table, <code>tests/t5a_page.s</code>, writes its tables like this:</p>
+<pre>        .section .tables, "aw"
+root:                           # the top-level table, at 0x80100000
+        .org  root + 0x100*4    # entry 0x100 = VPN[1] of 0x40000000
+        .word (0x80101000 &gt;&gt; 2) | V         # no R W X: points to the next table
+        .org  root + 0x200*4    # entry 0x200: RAM's first 4 MB to itself (the code)
+        .word (0x80000000 &gt;&gt; 2) | V|R|W|X
+        .org  root + 4096
+level0:                         # the second-level table for 0x40000000.., at 0x80101000
+        .word (0x80102000 &gt;&gt; 2) | V|R|W     # entry 0 = VPN[0] of 0x40000000: -&gt; 0x80102000</pre>
+<p>The debugger's Paging tab shows the same walk for the next fetch and the next load or store, and lists
+every mapping.</p>
+</div>
+</main>
+
+<script>
+"use strict";
+// ---------------------------------------------------------------- basics
+const MONO = 'ui-monospace, SFMono-Regular, Menlo, Consolas, monospace';
+const SANS = 'system-ui, -apple-system, "Segoe UI", sans-serif';
+const C = { vpn1:'#d9730d', vpn0:'#2a6fdb', off:'#1b9e5a', ppn:'#8a4fd0', flag:'#6f7b8a', mode:'#c2185b',
+            ink:'#1f2328', mute:'#5f6b7a', line:'#c9d0d8', soft:'#f5f7f9', bad:'#d62828', good:'#1b9e5a', path:'#1f2328' };
+const V = 1, R = 2, W = 4, X = 8, U = 16, G = 32, A = 64, D = 128;
+const SATP = 0x80080100;
+const ROOT = (SATP & 0x3fffff) * 4096;
+const RAM_BASE = 0x80000000, RAM_END = 0x82000000;
+
+const tint = (hex, a) => { const n = parseInt(hex.slice(1), 16); return `rgba(${n >> 16 & 255},${n >> 8 & 255},${n & 255},${a})`; };
+const hex = (n, d = 8) => Math.floor(n).toString(16).padStart(d, '0');
+const bits = (v, hi, lo) => Math.floor((v >>> 0) / 2 ** lo) % 2 ** (hi - lo + 1);
+const parseHex = s => { s = s.trim().replace(/^0x/i, ''); return /^[0-9a-f]{1,8}$/i.test(s) ? parseInt(s, 16) >>> 0 : null; };
+const flagStr = p => 'DAGUXWRV'.split('').map((c, i) => (p >>> (7 - i)) & 1 ? c : '-').join('');
+const inRam = (a, n = 4) => a >= RAM_BASE && a + n <= RAM_END;
+
+function setup(cv, w, h) {
+  const dpr = window.devicePixelRatio || 1;
+  cv.width = Math.round(w * dpr); cv.height = Math.round(h * dpr);
+  cv.style.maxWidth = w + 'px'; cv._w = w; cv._h = h;
+  const g = cv.getContext('2d'); g.setTransform(dpr, 0, 0, dpr, 0, 0);
+  return g;
+}
+function evPos(cv, e) { const r = cv.getBoundingClientRect(); return { x: (e.clientX - r.left) * cv._w / r.width, y: (e.clientY - r.top) * cv._h / r.height }; }
+function text(g, s, x, y, o = {}) {
+  const { px = 13, mono = false, bold = false, color = C.ink, align = 'left', base = 'alphabetic' } = o;
+  g.font = `${bold ? '600 ' : ''}${px}px ${mono ? MONO : SANS}`;
+  g.fillStyle = color; g.textAlign = align; g.textBaseline = base; g.fillText(s, x, y);
+}
+function box(g, x, y, w, h, { fill = '#fff', stroke = C.line, width = 1.2, dash = null, r = 6 } = {}) {
+  g.beginPath(); g.roundRect ? g.roundRect(x, y, w, h, r) : g.rect(x, y, w, h);
+  g.fillStyle = fill; g.fill(); g.setLineDash(dash || []); g.strokeStyle = stroke; g.lineWidth = width; g.stroke(); g.setLineDash([]);
+}
+function head(g, x1, y1, x2, y2, color, size = 8) {
+  const a = Math.atan2(y2 - y1, x2 - x1);
+  g.beginPath(); g.moveTo(x2, y2);
+  g.lineTo(x2 - size * Math.cos(a - 0.4), y2 - size * Math.sin(a - 0.4));
+  g.lineTo(x2 - size * Math.cos(a + 0.4), y2 - size * Math.sin(a + 0.4));
+  g.closePath(); g.fillStyle = color; g.fill();
+}
+// A polyline arrow through points.
+function arrow(g, pts, color, { width = 1.8, dash = null } = {}) {
+  g.beginPath(); g.moveTo(pts[0][0], pts[0][1]);
+  for (const p of pts.slice(1)) g.lineTo(p[0], p[1]);
+  g.setLineDash(dash || []); g.strokeStyle = color; g.lineWidth = width; g.stroke(); g.setLineDash([]);
+  const [a, b] = pts.slice(-2); head(g, a[0], a[1], b[0], b[1], color);
+}
+// A curved arrow: start, two control points, end.
+function curve(g, p0, c1, c2, p1, color, { width = 1.8, dash = null } = {}) {
+  g.beginPath(); g.moveTo(...p0); g.bezierCurveTo(...c1, ...c2, ...p1);
+  g.setLineDash(dash || []); g.strokeStyle = color; g.lineWidth = width; g.stroke(); g.setLineDash([]);
+  head(g, c2[0], c2[1], p1[0], p1[1], color);
+}
+// 32 bit cells, most significant first, grouped into coloured fields.
+function drawBits(g, x, y, cw, h, value, fields, o = {}) {
+  const { digits = true, names = true, nums = true, values = true, digitPx = Math.min(14, cw * 0.6), namePx = 12 } = o;
+  for (const f of fields) {
+    const x0 = x + (31 - f.hi) * cw, w = (f.hi - f.lo + 1) * cw;
+    g.fillStyle = tint(f.color, f.on === false ? 0.04 : 0.16); g.fillRect(x0, y, w, h);
+    if (names) text(g, f.name, x0 + w / 2, y - (nums ? 17 : 7), { px: namePx, bold: true, color: f.color, align: 'center' });
+    if (nums) {
+      text(g, String(f.hi), x0 + cw / 2, y - 4, { px: 9, color: C.mute, align: 'center' });
+      if (f.lo !== f.hi) text(g, String(f.lo), x0 + w - cw / 2, y - 4, { px: 9, color: C.mute, align: 'center' });
+    }
+    if (values && f.value !== false) {
+      const v = bits(value, f.hi, f.lo);
+      text(g, f.fmt ? f.fmt(v) : '0x' + v.toString(16), x0 + w / 2, y + h + 15, { px: 12, mono: true, color: f.color, align: 'center' });
+    }
+  }
+  g.lineWidth = 1; g.strokeStyle = C.line;
+  for (let b = 31; b >= 0; b--) {
+    const cx = x + (31 - b) * cw;
+    g.strokeRect(cx + 0.5, y + 0.5, cw, h);
+    if (digits) text(g, String((value >>> b) & 1), cx + cw / 2, y + h / 2 + 1, { px: digitPx, mono: true, align: 'center', base: 'middle' });
+  }
+  for (const f of fields) {
+    const x0 = x + (31 - f.hi) * cw, w = (f.hi - f.lo + 1) * cw;
+    g.strokeStyle = f.color; g.lineWidth = 2; g.strokeRect(x0 + 1, y + 1, w - 2, h - 2);
+  }
+}
+const VA_FIELDS = [
+  { hi: 31, lo: 22, name: 'VPN[1]', color: C.vpn1 },
+  { hi: 21, lo: 12, name: 'VPN[0]', color: C.vpn0 },
+  { hi: 11, lo: 0, name: 'offset', color: C.off },
+];
+
+// ---------------------------------------------------------------- the example page table
+// Each entry: the table it is in, its index, its value, and what it is for.
+const pte = (pa, flags) => (Math.floor(pa / 4) | flags) >>> 0;
+const L0A = 0x80101000, L0B = 0x80103000;
+const EXAMPLE = [
+  [ROOT, 0x100, pte(L0A, V), ''],
+  [ROOT, 0x101, pte(0x80104000, V | W), ''],
+  [ROOT, 0x102, pte(L0B, V), ''],
+  [ROOT, 0x103, pte(0xC0000000, V), 'but there is no RAM there'],
+  [ROOT, 0x200, pte(0x80000000, V | R | W | X), "RAM's first 4 MB to itself: the code"],
+  [ROOT, 0x201, pte(0x80400000, V | R | W), "RAM's next 4 MB to itself: data, no X"],
+  [ROOT, 0x300, pte(0x80401000, V | R | W), ''],
+  [ROOT, 0x3c0, pte(0xF0000000, V | R | W), 'the devices to themselves'],
+  [L0A, 0, pte(0x80102000, V | R | W), 'read and write'],
+  [L0A, 1, pte(0x80105000, V | R), 'read only'],
+  [L0A, 2, pte(0x80106000, V | R | X), 'code'],
+  [L0A, 3, 0, ''],
+  [L0B, 0, pte(0x80107000, V), ''],
+];
+let entries = [];
+function resetEntries() { entries = EXAMPLE.map(([table, index, value, note]) => ({ table, index, value, note })); }
+resetEntries();
+
+// A word of the page tables: entries listed above, 0 elsewhere in RAM, null where there is no RAM.
+function readWord(addr) {
+  if (!inRam(addr)) return null;
+  const e = entries.find(e => e.table + e.index * 4 === addr);
+  return e ? e.value : 0;
+}
+
+const NEED = { fetch: X, load: R, store: W };
+const CAUSE = { fetch: [12, 1], load: [13, 5], store: [15, 7] };
+const ACC_NAME = { fetch: 'instruction', load: 'load', store: 'store' };
+
+// The walk, as machine/paging.odin's walk does it.
+function walk(va, acc) {
+  const w = { levels: [], ending: null, pa: 0, leafLevel: -1 };
+  let table = ROOT;
+  const vpn = [(va >>> 12) & 0x3ff, va >>> 22];
+  for (let level = 1; level >= 0; level--) {
+    const st = { table, index: vpn[level], level, entryAddr: table + vpn[level] * 4, pte: null };
+    w.levels.push(st);
+    if (st.entryAddr > 0xffffffff) { w.ending = 'Too_High'; return w; }
+    const p = readWord(st.entryAddr);
+    if (p === null) { w.ending = 'No_Ram'; return w; }
+    st.pte = p;
+    if (!(p & V)) { w.ending = 'Not_Valid'; return w; }
+    if (!(p & R) && (p & W)) { w.ending = 'W_Without_R'; return w; }
+    const ppn = p >>> 10;
+    if (!(p & (R | X))) {
+      if (level === 0) { w.ending = 'Pointer_At_Level_0'; return w; }
+      table = ppn * 4096; continue;
+    }
+    w.leafLevel = level;
+    if (!(p & NEED[acc])) { w.ending = 'Not_Allowed'; return w; }
+    let phys;
+    if (level === 1) {
+      if (ppn & 0x3ff) { w.ending = 'Megapage_Misaligned'; return w; }
+      phys = ppn * 4096 + (va & 0x3fffff);
+    } else phys = ppn * 4096 + (va & 0xfff);
+    if (phys > 0xffffffff) { w.ending = 'Too_High'; return w; }
+    w.ending = 'Mapped'; w.pa = phys; return w;
+  }
+  return w;
+}
+const isAccessFault = e => e === 'No_Ram' || e === 'Too_High';
+function faultName(acc, ending) {
+  const [page, access] = CAUSE[acc];
+  return isAccessFault(ending) ? [`${ACC_NAME[acc]} access fault`, access] : [`${ACC_NAME[acc]} page fault`, page];
+}
+
+// The steps of a walk, each with its explanation and the boxes of Figure 5 it goes through.
+function makeSteps(va, acc, w) {
+  const S = [];
+  const vpn1 = va >>> 22, vpn0 = (va >>> 12) & 0x3ff, off = va & 0xfff;
+  const fault = (reason) => { const [n, c] = faultName(acc, w.ending); return ` So the walk stops: <b class="bad">${n}</b> (scause ${c}, stval = 0x${hex(va)}): ${reason}.`; };
+  S.push({ id: 'split', flow: [], text: `The ${acc === 'fetch' ? 'fetch from' : acc === 'load' ? 'load from' : 'store to'} virtual address <b>0x${hex(va)}</b> is cut in three: VPN[1] = 0x${hex(vpn1, 3)} (bits 31..22), VPN[0] = 0x${hex(vpn0, 3)} (bits 21..12), offset = 0x${hex(off, 3)} (bits 11..0).` });
+  S.push({ id: 'satp', flow: [], text: `satp = 0x${hex(SATP)}: MODE is 1, so paging is on. Its PPN, 0x${hex(ROOT / 4096, 5)}, times 4096 is the top-level table's address: <b>0x${hex(ROOT)}</b>.` });
+  w.levels.forEach((L, k) => {
+    const lv = `L${L.level}`;
+    const name = k === 0 ? 'top-level table' : 'second-level table';
+    const idx = k === 0 ? 'VPN[1]' : 'VPN[0]';
+    let t = `Level ${L.level}: the entry's address is the ${name} + ${idx} * 4 = 0x${hex(L.table)} + 0x${hex(L.index, 3)} * 4 = <b>0x${hex(L.entryAddr)}</b>.`;
+    const flow = [['read', lv]];
+    if (L.pte === null) {
+      flow.push(['readF', lv]);
+      S.push({ id: 'read' + k, flow, fault: true, text: t + fault(w.ending === 'Too_High' ? 'that is past 4 GB' : 'there is no RAM there, so there is no entry to read') });
+      return;
+    }
+    S.push({ id: 'read' + k, flow, text: t + ` The entry there is <b>0x${hex(L.pte)}</b> (flags ${flagStr(L.pte)}).` });
+    const p = L.pte, ppn = p >>> 10, df = [['v', lv]];
+    let d;
+    if (!(p & V)) { df.push(['vF', lv]); S.push({ id: 'decide' + k, flow: df, fault: true, text: 'V is 0: the entry is not valid.' + fault('nothing is mapped here') }); return; }
+    df.push(['wr', lv]);
+    if (!(p & R) && (p & W)) { df.push(['wrF', lv]); S.push({ id: 'decide' + k, flow: df, fault: true, text: 'V is 1, but W is set without R.' + fault('that combination is reserved') }); return; }
+    df.push(['leaf', lv]);
+    if (!(p & (R | X))) {
+      df.push(['lvl', lv]);
+      if (L.level === 0) { df.push(['lvlF', lv]); S.push({ id: 'decide' + k, flow: df, fault: true, text: 'V is 1 and none of R W X is set: a pointer. But this is already the second level, and there is no third.' + fault('a pointer where only a page can be') }); return; }
+      df.push(['next', lv]);
+      d = `V is 1 and none of R W X is set: this entry is a <b>pointer</b>. Its PPN, 0x${hex(ppn, 6)}, times 4096 is the second-level table: <b>0x${hex(ppn * 4096)}</b>. On to level 0.`;
+      S.push({ id: 'decide' + k, flow: df, text: d });
+      return;
+    }
+    const mega = L.level === 1;
+    d = `V is 1 and ${p & R ? 'R' : 'X'} is set: this entry is a <b>leaf</b>. ` + (mega
+      ? `Found in the top-level table, it maps a whole 4 MB <b>megapage</b> at 0x${hex(ppn * 4096)}; VPN[0] will be part of the offset.`
+      : `It maps a 4 KB page at <b>0x${hex(ppn * 4096)}</b> (PPN 0x${hex(ppn, 6)} * 4096).`);
+    S.push({ id: 'decide' + k, flow: df, text: d });
+  });
+  if (w.leafLevel >= 0) {
+    const L = w.levels[w.levels.length - 1], p = L.pte, ppn = p >>> 10, lv = `L${L.level}`;
+    const f = { fetch: 'X', load: 'R', store: 'W' }[acc];
+    if (w.ending === 'Not_Allowed') {
+      S.push({ id: 'perm', flow: [['perm', lv], ['permF', lv]], fault: true, text: `A ${acc} needs ${f}, and this page's flags are ${flagStr(p)}: ${f} is not set.` + fault(`the page doesn't allow a ${acc}`) });
+    } else {
+      S.push({ id: 'perm', flow: [['perm', lv]], text: `A ${acc} needs ${f}. The page's flags are ${flagStr(p)}: ${f} is set, so the ${acc} is allowed.` });
+      const mega = L.level === 1;
+      if (w.ending === 'Megapage_Misaligned') {
+        S.push({ id: 'align', flow: [['align', lv], ['alignF', lv]], fault: true, text: `A megapage must start on a 4 MB boundary: its PPN[0] (the entry's bits 19..10) must be 0. Here it is 0x${hex(ppn & 0x3ff, 3)}.` + fault('the megapage is misaligned') });
+      } else if (w.ending === 'Too_High') {
+        S.push({ id: 'pa', flow: [['align', lv], ['readF', lv]], fault: true, text: `The page would be at 0x${hex(ppn * 4096)}, past 4 GB: Sv32 can name 16 GB, TinyLab has 4.` + fault('there is no memory that high') });
+      } else {
+        const t = mega
+          ? `PPN[0] is 0, so the megapage is aligned. The physical address is the page's address + the 22-bit offset (VPN[0] and offset): 0x${hex(ppn * 4096)} + 0x${hex(va & 0x3fffff, 6)} = <b>0x${hex(w.pa)}</b>.`
+          : `The physical address is the page's address + the offset: 0x${hex(ppn * 4096)} + 0x${hex(va & 0xfff, 3)} = <b>0x${hex(w.pa)}</b>. The ${acc} goes there.`;
+        S.push({ id: 'pa', flow: [['align', lv], ['pa', lv]], text: t });
+      }
+    }
+  }
+  return S;
+}
+
+// ---------------------------------------------------------------- Figure 1: the virtual address
+const cvVa = document.getElementById('cvVa'), gVa = setup(cvVa, 1200, 150);
+function drawVa() {
+  const g = gVa; g.clearRect(0, 0, 1200, 150);
+  const v = parseHex(document.getElementById('vaInput').value);
+  if (v === null) { text(g, 'not a hex number', 600, 70, { align: 'center', color: C.bad }); return; }
+  drawBits(g, 56, 44, 34, 34, v, VA_FIELDS, { namePx: 13 });
+  const vpn1 = v >>> 22, vpn0 = (v >>> 12) & 0x3ff, off = v & 0xfff;
+  text(g, `entry 0x${hex(vpn1, 3)} of the top-level table  |  entry 0x${hex(vpn0, 3)} of a second-level table  |  byte 0x${hex(off, 3)} of the page`,
+    600, 128, { px: 13, color: C.mute, align: 'center' });
+}
+
+// ---------------------------------------------------------------- Figure 2: an entry
+const cvPte = document.getElementById('cvPte'), gPte = setup(cvPte, 1200, 120);
+const PTE_X0 = 56, PTE_CW = 34, PTE_Y = 44;
+function pteFields(v) {
+  const f = [{ hi: 31, lo: 20, name: 'PPN[1]', color: C.ppn }, { hi: 19, lo: 10, name: 'PPN[0]', color: C.ppn },
+             { hi: 9, lo: 8, name: 'RSW', color: C.flag, value: false }];
+  'DAGUXWRV'.split('').forEach((c, i) => f.push({ hi: 7 - i, lo: 7 - i, name: c, color: (v >>> (7 - i)) & 1 ? C.off : C.flag, value: false }));
+  return f;
+}
+function decodePte(p) {
+  const ppn = p >>> 10, addr = ppn * 4096;
+  if (!(p & V)) return 'V is 0: <b>not valid</b>. A walk that reaches it stops with a page fault; the other bits mean nothing.';
+  if (!(p & R) && (p & W)) return 'W without R: <b class="bad">reserved</b>, a walk faults on it.';
+  if (!(p & (R | X))) return `None of R W X: a <b>pointer</b> to the next table, at 0x${hex(addr)} (PPN 0x${hex(ppn, 6)} * 4096). Only allowed in the top-level table.`;
+  const may = [p & R ? 'read' : null, p & W ? 'written' : null, p & X ? 'run as code' : null].filter(Boolean).join(', ');
+  return `A <b>leaf</b>: maps a page at 0x${hex(addr)} that may be ${may}${p & U ? ', by user mode' : ''}. In a second-level table that is a 4 KB page; in the top-level table a 4 MB megapage` +
+    (ppn & 0x3ff ? ` (one that starts on a 4 MB boundary only: here PPN[0] is 0x${hex(ppn & 0x3ff, 3)}, not 0, so in the top-level table this entry would fault).` : '.');
+}
+function drawPte() {
+  const g = gPte; g.clearRect(0, 0, 1200, 120);
+  const inp = document.getElementById('pteInput'), v = parseHex(inp.value);
+  inp.classList.toggle('bad', v === null);
+  if (v === null) return;
+  drawBits(g, PTE_X0, PTE_Y, PTE_CW, 34, v, pteFields(v), { namePx: 13 });
+  text(g, `page address = PPN * 4096 = 0x${hex((v >>> 10) * 4096)}`, 56, 112, { px: 13, mono: true, color: C.ppn });
+  text(g, 'flags ' + flagStr(v), 1144, 112, { px: 13, mono: true, color: C.mute, align: 'right' });
+  document.getElementById('pteDecode').innerHTML = decodePte(v);
+}
+cvPte.addEventListener('click', e => {
+  const { x, y } = evPos(cvPte, e);
+  if (y < PTE_Y || y > PTE_Y + 34) return;
+  const b = 31 - Math.floor((x - PTE_X0) / PTE_CW);
+  if (b < 0 || b > 7) return;
+  const inp = document.getElementById('pteInput'), v = parseHex(inp.value) ?? 0;
+  inp.value = hex((v ^ (1 << b)) >>> 0); drawPte();
+});
+cvPte.addEventListener('mousemove', e => {
+  const { x, y } = evPos(cvPte, e), b = 31 - Math.floor((x - PTE_X0) / PTE_CW);
+  cvPte.style.cursor = y >= PTE_Y && y <= PTE_Y + 34 && b >= 0 && b <= 7 ? 'pointer' : 'default';
+});
+
+// ---------------------------------------------------------------- Figure 3: satp
+const cvSatp = document.getElementById('cvSatp'), gSatp = setup(cvSatp, 1200, 120);
+function drawSatp() {
+  const g = gSatp;
+  drawBits(g, 56, 44, 34, 34, SATP, [
+    { hi: 31, lo: 31, name: 'MODE', color: C.mode },
+    { hi: 30, lo: 22, name: 'ASID (not kept)', color: C.flag, on: false },
+    { hi: 21, lo: 0, name: 'PPN of the top-level table', color: C.ppn, fmt: v => `0x${hex(v, 5)}  -> table at 0x${hex(v * 4096)}` },
+  ], { namePx: 13 });
+}
+
+// ---------------------------------------------------------------- Figure 4: the walk
+const cvWalk = document.getElementById('cvWalk'), gWalk = setup(cvWalk, 1200, 610);
+const VAX = 360, CW = 15, VAY = 40, BH = 26;
+const BX = { satp: { x: 20, y: 150, w: 180, h: 84 }, root: { x: 240, y: 130, w: 180, h: 360 }, l0: { x: 520, y: 130, w: 180, h: 360 },
+             page: { x: 800, y: 130, w: 180, h: 360 }, res: { x: 1018, y: 236, w: 172, h: 112 } };
+const HDR = 36, ROWH = 32;
+const cur = { va: 0x40000123, acc: 'load', walk: null, steps: [], step: 0 };
+
+function rowTop(b, frac) { const top = b.y + HDR + 6, bottom = b.y + b.h - 6 - ROWH; return top + Math.max(0, Math.min(1, frac)) * (bottom - top); }
+function drawTableBox(g, b, title, sub, { dim = false, bad = false, guides = true } = {}) {
+  box(g, b.x, b.y, b.w, b.h, { fill: dim ? '#fbfbfc' : '#fff', stroke: bad ? C.bad : dim ? '#e2e6ea' : '#9aa5b1', dash: dim || bad ? [5, 4] : null });
+  g.fillStyle = dim ? '#f7f8f9' : C.soft; g.fillRect(b.x + 1, b.y + 1, b.w - 2, HDR - 2);
+  text(g, title, b.x + 24, b.y + 15, { px: 12, bold: true, color: dim ? '#aab2bc' : C.ink });
+  text(g, sub, b.x + 24, b.y + 30, { px: 12, mono: true, color: dim ? '#aab2bc' : bad ? C.bad : C.mute });
+  if (guides && !dim) {
+    for (const i of [0, 0x100, 0x200, 0x300, 0x3ff]) {
+      const y = rowTop(b, i / 1023) + ROWH / 2;
+      g.strokeStyle = '#eef0f3'; g.lineWidth = 1; g.beginPath(); g.moveTo(b.x + 4, y); g.lineTo(b.x + b.w - 4, y); g.stroke();
+      text(g, hex(i, 3), b.x + b.w - 6, y - 3, { px: 9, mono: true, color: '#b3bbc4', align: 'right' });
+    }
+  }
+}
+function drawRow(g, b, y, l1, l2, color, { bad = false, ok = false } = {}) {
+  box(g, b.x + 4, y, b.w - 8, ROWH, { fill: bad ? '#fde8e8' : tint(color, 0.14), stroke: bad ? C.bad : color, width: 1.6, r: 4 });
+  text(g, l1, b.x + 22, y + 13, { px: 12, mono: true, bold: true, color: bad ? C.bad : C.ink });
+  if (l2) text(g, l2, b.x + 22, y + 27, { px: 11, mono: true, color: bad ? C.bad : C.mute });
+}
+// An elbow from a field of the VA bar down into a box, ending at a row's top.
+function lane(g, fieldCenter, laneY, tx, rowY, color) {
+  g.beginPath(); g.arc(fieldCenter, 90, 3, 0, Math.PI * 2); g.fillStyle = color; g.fill();
+  arrow(g, [[fieldCenter, 90], [fieldCenter, laneY], [tx, laneY], [tx, rowY]], color, { width: 2 });
+}
+
+function drawWalk() {
+  const g = gWalk; g.clearRect(0, 0, 1200, 610);
+  const { va, acc, walk: w, steps } = cur;
+  const reached = new Set(steps.slice(0, cur.step + 1).map(s => s.id));
+  const at = id => reached.has(id);
+  const stepFault = id => { const s = steps.find(s => s.id === id); return !!(s && s.fault); };
+  const failed = steps.slice(0, cur.step + 1).some(s => s.fault);
+  const fc = hi => VAX + (31 - hi) * CW;   // left edge of bit hi
+  const centre = f => (fc(f.hi) + fc(f.lo) + CW) / 2;
+
+  // the virtual address
+  text(g, 'virtual address', VAX - 14, VAY + 12, { px: 13, bold: true, align: 'right' });
+  text(g, '0x' + hex(va), VAX - 14, VAY + 28, { px: 13, mono: true, align: 'right', color: C.mute });
+  drawBits(g, VAX, VAY, CW, BH, va, VA_FIELDS, { digitPx: 10, namePx: 11 });
+  text(g, `a ${acc}: needs ${{ fetch: 'X', load: 'R', store: 'W' }[acc]}`, fc(0) + CW + 14, VAY + 18, { px: 13, color: C.mute });
+
+  const L1 = w.levels[0], L0 = w.levels[1];
+  const mega = w.leafLevel === 1;
+  const leafL = w.leafLevel >= 0 ? w.levels[w.levels.length - 1] : null;
+
+  // satp and the top-level table
+  if (at('satp')) {
+    const b = BX.satp;
+    box(g, b.x, b.y, b.w, b.h, { fill: C.soft, stroke: '#9aa5b1' });
+    text(g, 'satp', b.x + 10, b.y + 20, { px: 13, bold: true });
+    text(g, '0x' + hex(SATP), b.x + 10, b.y + 40, { px: 13, mono: true });
+    text(g, 'MODE 1: paging on', b.x + 10, b.y + 58, { px: 11, color: C.mode });
+    text(g, `PPN 0x${hex(ROOT / 4096, 5)} * 4096`, b.x + 10, b.y + 74, { px: 11, mono: true, color: C.ppn });
+    drawTableBox(g, BX.root, 'top-level table', '@ 0x' + hex(ROOT));
+    arrow(g, [[b.x + b.w, b.y + 40], [BX.root.x - 2, BX.root.y + 18]], C.ppn);
+  }
+  // level 1 entry
+  let y1 = 0;
+  if (at('read0')) {
+    y1 = rowTop(BX.root, L1.index / 1023);
+    lane(g, centre(VA_FIELDS[0]), 100, BX.root.x + 13, y1, C.vpn1);
+    const bad = L1.pte === null || (at('decide0') && stepFault('decide0'));
+    const l2 = at('decide0') && L1.pte !== null ? `${flagStr(L1.pte)} ${L1.pte & (R | X) ? 'leaf' : L1.pte & V ? 'pointer' : ''}` : `at ${hex(L1.entryAddr)}`;
+    drawRow(g, BX.root, y1, `[${hex(L1.index, 3)}] ${L1.pte === null ? 'no RAM' : hex(L1.pte)}`, l2, C.vpn1, { bad });
+  }
+  // the second-level table
+  const pointer = L1 && L1.pte !== null && (L1.pte & V) && !(L1.pte & (R | X)) && !(!(L1.pte & R) && (L1.pte & W));
+  if (at('decide0')) {
+    if (pointer) {
+      const t = (L1.pte >>> 10) * 4096, noRam = L0 && L0.pte === null;
+      drawTableBox(g, BX.l0, noRam && at('read1') ? 'no table here' : 'second-level table', '@ 0x' + hex(t), { bad: noRam && at('read1') });
+      curve(g, [BX.root.x + BX.root.w - 4, y1 + ROWH / 2], [BX.root.x + BX.root.w + 40, y1 + ROWH / 2], [BX.l0.x - 40, BX.l0.y + 18], [BX.l0.x - 2, BX.l0.y + 18], C.ppn);
+    } else if (mega) {
+      drawTableBox(g, BX.l0, 'second-level table', 'not used', { dim: true });
+      text(g, 'a megapage needs', BX.l0.x + BX.l0.w / 2, BX.l0.y + 190, { px: 12, color: '#aab2bc', align: 'center' });
+      text(g, 'only one level', BX.l0.x + BX.l0.w / 2, BX.l0.y + 206, { px: 12, color: '#aab2bc', align: 'center' });
+    }
+  }
+  // level 0 entry
+  let y0 = 0;
+  if (at('read1') && L0) {
+    y0 = rowTop(BX.l0, L0.index / 1023);
+    lane(g, centre(VA_FIELDS[1]), 110, BX.l0.x + 13, y0, C.vpn0);
+    const bad = L0.pte === null || (at('decide1') && stepFault('decide1'));
+    const l2 = at('decide1') && L0.pte !== null ? `${flagStr(L0.pte)} ${L0.pte & (R | X) ? 'leaf' : L0.pte & V ? 'pointer' : ''}` : `at ${hex(L0.entryAddr)}`;
+    drawRow(g, BX.l0, y0, `[${hex(L0.index, 3)}] ${L0.pte === null ? 'no RAM' : hex(L0.pte)}`, l2, C.vpn0, { bad });
+  }
+  // the page
+  const leafDecided = leafL && at('decide' + (w.levels.length - 1));
+  if (leafDecided) {
+    const ppn = leafL.pte >>> 10, b = BX.page;
+    const misaligned = w.ending === 'Megapage_Misaligned' && at('align');
+    drawTableBox(g, b, mega ? '4 MB megapage' : '4 KB page', '@ 0x' + hex(ppn * 4096), { guides: false, bad: misaligned });
+    const fromY = (mega ? y1 : y0) + ROWH / 2, fromX = mega ? BX.root.x + BX.root.w - 4 : BX.l0.x + BX.l0.w - 4;
+    curve(g, [fromX, fromY], [fromX + 40, fromY], [b.x - 40, b.y + 18], [b.x - 2, b.y + 18], C.ppn);
+    // the permission check and the alignment check, as lines in the page box
+    const f = { fetch: 'X', load: 'R', store: 'W' }[acc];
+    if (at('perm')) {
+      const ok = w.ending !== 'Not_Allowed';
+      text(g, `needs ${f}: ${ok ? 'set, allowed' : 'not set'}`, b.x + 26, b.y + 58, { px: 12, bold: true, color: ok ? C.good : C.bad });
+      text(g, 'flags ' + flagStr(leafL.pte), b.x + 26, b.y + 74, { px: 12, mono: true, color: C.mute });
+    }
+    if (mega && (at('align') || at('pa'))) {
+      const ok = !misaligned;
+      text(g, `PPN[0] = 0x${hex(ppn & 0x3ff, 3)}: ${ok ? 'aligned' : 'misaligned'}`, b.x + 26, b.y + 92, { px: 11, bold: true, color: ok ? C.good : C.bad });
+    }
+    if (at('pa') && w.ending === 'Mapped') {
+      const size = mega ? 0x400000 : 0x1000, pageOff = mega ? va & 0x3fffff : va & 0xfff;
+      const yp = rowTop({ ...b, y: b.y + 70, h: b.h - 70 }, pageOff / (size - 1));
+      if (mega) lane(g, centre(VA_FIELDS[1]), 110, b.x + 10, yp, C.vpn0);
+      lane(g, centre(VA_FIELDS[2]), 120, b.x + (mega ? 18 : 13), yp, C.off);
+      drawRow(g, b, yp, `+0x${hex(pageOff, mega ? 6 : 3)}`, `PA ${hex(w.pa)}`, C.off);
+      arrow(g, [[b.x + b.w - 4, yp + ROWH / 2], [BX.res.x - 2, BX.res.y + BX.res.h / 2]], C.good);
+    }
+  }
+  // the result
+  const r = BX.res;
+  if (failed) {
+    const [n, c] = faultName(acc, w.ending);
+    box(g, r.x, r.y, r.w, r.h, { fill: '#fde8e8', stroke: C.bad, width: 2 });
+    text(g, n, r.x + 10, r.y + 24, { px: 13, bold: true, color: C.bad });
+    text(g, `scause = ${c}`, r.x + 10, r.y + 48, { px: 12, mono: true, color: C.bad });
+    text(g, `stval  = ${hex(va)}`, r.x + 10, r.y + 66, { px: 12, mono: true, color: C.bad });
+    text(g, 'the kernel decides', r.x + 10, r.y + 90, { px: 11, color: C.mute });
+    text(g, 'what happens next', r.x + 10, r.y + 104, { px: 11, color: C.mute });
+  } else if (at('pa')) {
+    box(g, r.x, r.y, r.w, r.h, { fill: '#e8f6ee', stroke: C.good, width: 2 });
+    text(g, 'physical address', r.x + 10, r.y + 24, { px: 13, bold: true, color: C.good });
+    text(g, '0x' + hex(w.pa), r.x + 10, r.y + 50, { px: 18, mono: true, bold: true });
+    text(g, `the ${acc} uses it`, r.x + 10, r.y + 78, { px: 11, color: C.mute });
+  }
+  // the physical address, bit by bit
+  if (at('pa') && w.ending === 'Mapped') {
+    const fields = mega
+      ? [{ hi: 31, lo: 22, name: 'PPN[1] (entry)', color: C.ppn }, { hi: 21, lo: 12, name: 'VPN[0] (VA)', color: C.vpn0 }, { hi: 11, lo: 0, name: 'offset (VA)', color: C.off }]
+      : [{ hi: 31, lo: 12, name: 'PPN (from the entry)', color: C.ppn }, { hi: 11, lo: 0, name: 'offset (from the VA)', color: C.off }];
+    text(g, 'physical address', VAX - 14, 560, { px: 13, bold: true, align: 'right' });
+    text(g, '0x' + hex(w.pa), VAX - 14, 576, { px: 13, mono: true, align: 'right', color: C.mute });
+    drawBits(g, VAX, 550, CW, BH, w.pa, fields, { digitPx: 10, namePx: 11, values: false });
+  }
+}
+
+function setStep(n) {
+  cur.step = Math.max(0, Math.min(cur.steps.length - 1, n));
+  const s = cur.steps[cur.step];
+  document.getElementById('stepText').innerHTML = `<b>Step ${cur.step + 1}.</b> ` + s.text;
+  document.getElementById('stepCount').textContent = `step ${cur.step + 1} / ${cur.steps.length}`;
+  drawWalk(); drawFlow();
+}
+function setWalk(va, acc, step = 0) {
+  cur.va = va >>> 0; cur.acc = acc;
+  cur.walk = walk(cur.va, acc); cur.steps = makeSteps(cur.va, acc, cur.walk);
+  document.getElementById('walkVa').value = hex(cur.va);
+  document.getElementById('walkAcc').value = acc;
+  setStep(step);
+  drawTree();
+}
+
+const PRESETS = [
+  ['a 4 KB page: load', 0x40000123, 'load'],
+  ['a 4 KB page: store', 0x40000ffc, 'store'],
+  ['a code page: fetch', 0x40002008, 'fetch'],
+  ['a megapage (the code): fetch', 0x80000044, 'fetch'],
+  ['the devices megapage: store', 0xF0002000, 'store'],
+  ['fault: store to a read-only page', 0x40001010, 'store'],
+  ['fault: fetch from a data megapage', 0x80412344, 'fetch'],
+  ['fault: entry not valid (level 0)', 0x40003000, 'load'],
+  ['fault: entry not valid (level 1)', 0x00001000, 'load'],
+  ['fault: W without R', 0x40400000, 'load'],
+  ['fault: a pointer at level 0', 0x40800000, 'load'],
+  ['fault: a misaligned megapage', 0xC0000000, 'load'],
+  ['access fault: a table where there is no RAM', 0x40C00000, 'load'],
+];
+const presetSel = document.getElementById('preset');
+PRESETS.forEach(([name], i) => { const o = document.createElement('option'); o.value = i; o.textContent = name; presetSel.appendChild(o); });
+presetSel.addEventListener('change', () => { const [, va, acc] = PRESETS[presetSel.value]; setWalk(va, acc); });
+document.getElementById('walkVa').addEventListener('input', e => {
+  const v = parseHex(e.target.value); e.target.classList.toggle('bad', v === null);
+  if (v !== null) { cur.va = v; cur.walk = walk(v, cur.acc); cur.steps = makeSteps(v, cur.acc, cur.walk); setStep(cur.steps.length - 1); }
+});
+document.getElementById('walkAcc').addEventListener('change', e => setWalk(cur.va, e.target.value, 999));
+document.getElementById('bStart').onclick = () => setStep(0);
+document.getElementById('bPrev').onclick = () => setStep(cur.step - 1);
+document.getElementById('bNext').onclick = () => setStep(cur.step + 1);
+document.getElementById('bEnd').onclick = () => setStep(cur.steps.length - 1);
+document.addEventListener('keydown', e => {
+  if (e.target.tagName === 'INPUT' || e.target.tagName === 'SELECT') return;
+  if (e.key === 'ArrowRight') { setStep(cur.step + 1); e.preventDefault(); }
+  if (e.key === 'ArrowLeft') { setStep(cur.step - 1); e.preventDefault(); }
+});
+
+// ---------------------------------------------------------------- Figure 5: the decisions
+const cvFlow = document.getElementById('cvFlow'), gFlow = setup(cvFlow, 1200, 372);
+const NW = 132, NH = 50;
+const FN = {
+  read: [100, 60, 'read the entry', 'table + VPN[i] * 4'], v: [265, 60, 'V set?'], wr: [430, 60, 'W set without R?'],
+  leaf: [595, 60, 'R or X set?'], perm: [760, 60, "the access's flag?", 'X fetch, R load, W store'],
+  align: [925, 60, 'megapage aligned?', '(4 KB page: skip)'], pa: [1090, 60, 'physical address', 'PPN * 4096 + offset'],
+  readF: [100, 185, 'access fault', 'no RAM: 1, 5, 7'], vF: [265, 185, 'page fault', 'not valid'], wrF: [430, 185, 'page fault', 'reserved'],
+  lvl: [595, 185, 'at level 1?', '(a pointer)'], permF: [760, 185, 'page fault', 'not allowed'], alignF: [925, 185, 'page fault', 'misaligned'],
+  next: [595, 300, 'the next table:', 'PPN * 4096, level 0'], lvlF: [430, 300, 'page fault', 'pointer at level 0'],
+};
+const BADN = new Set(['readF', 'vF', 'wrF', 'permF', 'alignF', 'lvlF']);
+const side = (n, s) => { const [x, y] = FN[n]; return { l: [x - NW / 2, y], r: [x + NW / 2, y], t: [x, y - NH / 2], b: [x, y + NH / 2] }[s]; };
+const EDGES = [
+  ['read', 'v', 'ok', [side('read', 'r'), side('v', 'l')]], ['read', 'readF', 'no RAM', [side('read', 'b'), side('readF', 't')]],
+  ['v', 'wr', 'yes', [side('v', 'r'), side('wr', 'l')]], ['v', 'vF', 'no', [side('v', 'b'), side('vF', 't')]],
+  ['wr', 'leaf', 'no', [side('wr', 'r'), side('leaf', 'l')]], ['wr', 'wrF', 'yes', [side('wr', 'b'), side('wrF', 't')]],
+  ['leaf', 'perm', 'yes', [side('leaf', 'r'), side('perm', 'l')]], ['leaf', 'lvl', 'no', [side('leaf', 'b'), side('lvl', 't')]],
+  ['perm', 'align', 'yes', [side('perm', 'r'), side('align', 'l')]], ['perm', 'permF', 'no', [side('perm', 'b'), side('permF', 't')]],
+  ['align', 'pa', 'yes', [side('align', 'r'), side('pa', 'l')]], ['align', 'alignF', 'no', [side('align', 'b'), side('alignF', 't')]],
+  ['lvl', 'next', 'yes', [side('lvl', 'b'), side('next', 't')]],
+  ['lvl', 'lvlF', 'no', [side('lvl', 'l'), [515, 185], [515, 300], side('lvlF', 'r')]],
+  ['next', 'read', 'again', [side('next', 'b'), [595, 352], [12, 352], [12, 60], side('read', 'l')]],
+];
+function drawFlow() {
+  const g = gFlow; g.clearRect(0, 0, 1200, 372);
+  // the boxes passed so far, in order, with their level
+  const seq = cur.steps.slice(0, cur.step + 1).flatMap(s => s.flow);
+  const visited = new Map();
+  seq.forEach(([n, lv]) => { if (!visited.has(n)) visited.set(n, []); if (!visited.get(n).includes(lv)) visited.get(n).push(lv); });
+  const used = new Set();
+  for (let i = 1; i < seq.length; i++) used.add(seq[i - 1][0] + '>' + seq[i][0]);
+  const last = seq.length ? seq[seq.length - 1][0] : null;
+  for (const [a, b, label, pts] of EDGES) {
+    const on = used.has(a + '>' + b);
+    arrow(g, pts, on ? C.path : '#c3cad2', { width: on ? 2.6 : 1.3 });
+    const [p, q] = pts;
+    const mx = (p[0] + q[0]) / 2, my = (p[1] + q[1]) / 2;
+    const horiz = Math.abs(p[1] - q[1]) < 1;
+    text(g, label, horiz ? mx : mx + 6, horiz ? my - 6 : my + 4, { px: 11, color: on ? C.path : '#9aa5b1', align: horiz ? 'center' : 'left', bold: on });
+  }
+  for (const [n, [x, y, l1, l2]] of Object.entries(FN)) {
+    const on = visited.has(n), bad = BADN.has(n), end = n === last && (bad || n === 'pa');
+    let fill = '#fff', stroke = '#c3cad2', ink = '#8a949f';
+    if (bad) { stroke = '#f0b4b4'; ink = '#d99'; }
+    if (n === 'pa') { stroke = '#a9dcc0'; ink = '#7cb99a'; }
+    if (on) { fill = '#fff8dd'; stroke = C.path; ink = C.ink; }
+    if (end) { fill = bad ? '#fde8e8' : '#e8f6ee'; stroke = bad ? C.bad : C.good; ink = bad ? C.bad : C.good; }
+    box(g, x - NW / 2, y - NH / 2, NW, NH, { fill, stroke, width: on ? 2 : 1.2 });
+    text(g, l1, x, l2 ? y - 4 : y + 4, { px: 12, bold: true, color: ink, align: 'center' });
+    if (l2) text(g, l2, x, y + 13, { px: 10.5, color: on ? C.mute : ink, align: 'center' });
+    if (on) visited.get(n).forEach((lv, i) => {
+      const bx = x + NW / 2 - 24 - i * 26, by = y - NH / 2 - 9;
+      box(g, bx, by, 22, 16, { fill: lv === 'L1' ? C.vpn1 : C.vpn0, stroke: 'transparent', r: 4 });
+      text(g, lv, bx + 11, by + 12, { px: 10, bold: true, color: '#fff', align: 'center' });
+    });
+  }
+}
+
+// ---------------------------------------------------------------- Figure 6: page sizes
+const cvSizes = document.getElementById('cvSizes'), gSizes = setup(cvSizes, 1200, 275);
+function drawSizes() {
+  const g = gSizes, cw = 16; g.clearRect(0, 0, 1200, 275);
+  const panels = [
+    { x: 50, title: 'a 4 KB page (leaf at level 0)', pa: [{ hi: 31, lo: 12, name: 'PPN from the entry', color: C.ppn }, { hi: 11, lo: 0, name: 'offset', color: C.off }], down: [2] },
+    { x: 650, title: 'a 4 MB megapage (leaf at level 1)', pa: [{ hi: 31, lo: 22, name: 'PPN[1] from the entry', color: C.ppn }, { hi: 21, lo: 12, name: 'VPN[0]', color: C.vpn0 }, { hi: 11, lo: 0, name: 'offset', color: C.off }], down: [1, 2] },
+  ];
+  for (const p of panels) {
+    text(g, p.title, p.x, 22, { px: 14, bold: true });
+    text(g, 'virtual', p.x - 6 + 512, 52, { px: 11, color: C.mute, align: 'right' });
+    drawBits(g, p.x, 70, cw, 26, 0, VA_FIELDS, { digits: false, values: false, nums: true });
+    drawBits(g, p.x, 214, cw, 26, 0, p.pa, { digits: false, values: false, nums: true });
+    text(g, 'physical', p.x + 512, 262, { px: 11, color: C.mute, align: 'right' });
+    VA_FIELDS.forEach((f, i) => {
+      const cx = p.x + (31 - f.hi) * cw + (f.hi - f.lo + 1) * cw / 2;
+      if (p.down.includes(i)) arrow(g, [[cx, 98], [cx, 186]], f.color, { width: 2 });
+      else {
+        g.setLineDash([4, 3]); g.strokeStyle = f.color; g.lineWidth = 1.6; g.beginPath(); g.moveTo(cx, 98); g.lineTo(cx, 128); g.stroke(); g.setLineDash([]);
+        text(g, 'picks an entry', cx, 142, { px: 11, color: f.color, align: 'center' });
+      }
+    });
+    const pp = p.pa[0], cx = p.x + (31 - pp.hi) * cw + (pp.hi - pp.lo + 1) * cw / 2;
+    text(g, 'the leaf gives this', cx, 168, { px: 11, color: C.ppn, align: 'center' });
+    arrow(g, [[cx, 174], [cx, 186]], C.ppn, { width: 2 });
+  }
+}
+
+// ---------------------------------------------------------------- Figure 7: the tree
+const cvTree = document.getElementById('cvTree');
+let gTree = null, treeRows = [];
+function kindOf(p, level) {
+  if (!(p & V)) return { k: 'invalid', bad: true, say: 'not valid' };
+  if (!(p & R) && (p & W)) return { k: 'wnr', bad: true, say: 'W without R: faults' };
+  if (!(p & (R | X))) return level === 1 ? { k: 'pointer', say: 'points to a table' } : { k: 'ptr0', bad: true, say: 'pointer at level 0: faults' };
+  if (level === 1 && ((p >>> 10) & 0x3ff)) return { k: 'leaf', bad: true, say: 'misaligned megapage: faults' };
+  return { k: 'leaf', say: level === 1 ? '4 MB megapage' : '4 KB page' };
+}
+function drawTree() {
+  const RH = 38, TH = 30, TOP = 34, COL = [{ x: 20, w: 360 }, { x: 470, w: 330 }, { x: 900, w: 280 }];
+  const roots = entries.filter(e => e.table === ROOT).sort((a, b) => a.index - b.index);
+  // lay out first, then draw at the right height
+  const items = [];  // {col, y, h, ...}
+  let yRoot = TOP + TH, yTab = TOP, yPage = TOP;
+  for (const e of roots) {
+    const kind = kindOf(e.value, 1), vaStart = e.index * 0x400000;
+    let y = yRoot;
+    const row = { col: 0, y, e, kind, va: vaStart, size: 0x400000, level: 1 };
+    items.push(row);
+    if (kind.k === 'pointer') {
+      const t = (e.value >>> 10) * 4096;
+      const kids = entries.filter(c => c.table === t).sort((a, b) => a.index - b.index);
+      const top = Math.max(yTab, y - TH + 4);
+      const node = { col: 1, table: true, y: top, h: TH + Math.max(1, kids.length) * RH + 6, addr: t, parent: row, noRam: !inRam(t, 4096), kids: [] };
+      items.push(node);
+      kids.forEach((c, j) => {
+        const ck = kindOf(c.value, 0), cy = top + TH + j * RH, cva = vaStart + c.index * 4096;
+        const crow = { col: 1, y: cy, e: c, kind: ck, va: cva, size: 4096, level: 0 };
+        items.push(crow);
+        if (ck.k === 'leaf' && !ck.bad) { const py = Math.max(yPage, cy); items.push({ col: 2, page: true, y: py, from: crow, pa: (c.value >>> 10) * 4096, size: 4096, p: c.value }); yPage = py + RH; }
+      });
+      yTab = node.y + node.h + 14;
+      yRoot = Math.max(y + RH, yTab - TH + 4 - 0);
+    } else {
+      if (kind.k === 'leaf' && !kind.bad) { const py = Math.max(yPage, y); items.push({ col: 2, page: true, y: py, from: row, pa: (e.value >>> 10) * 4096, size: 0x400000, p: e.value }); yPage = py + RH; }
+      yRoot = y + RH;
+    }
+  }
+  const H = Math.max(yRoot, yTab, yPage) + 20;
+  gTree = setup(cvTree, 1200, H);
+  const g = gTree; g.clearRect(0, 0, 1200, H);
+  treeRows = [];
+  text(g, 'top-level table @ 0x' + hex(ROOT), COL[0].x, 20, { px: 13, bold: true });
+  text(g, 'second-level tables', COL[1].x, 20, { px: 13, bold: true });
+  text(g, 'pages (physical)', COL[2].x, 20, { px: 13, bold: true });
+  box(g, COL[0].x, TOP, COL[0].w, yRoot - TOP + 4, { fill: '#fff', stroke: '#9aa5b1' });
+  text(g, 'index  entry     flags     virtual addresses', COL[0].x + 10, TOP + 19, { px: 11, mono: true, color: C.mute });
+  for (const it of items) {
+    if (it.table) {
+      const c = COL[1];
+      box(g, c.x, it.y, c.w, it.h, { stroke: it.noRam ? C.bad : '#9aa5b1', dash: it.noRam ? [5, 4] : null });
+      text(g, (it.noRam ? 'no RAM @ 0x' : 'table @ 0x') + hex(it.addr), c.x + 10, it.y + 19, { px: 12, bold: true, mono: true, color: it.noRam ? C.bad : C.ink });
+      if (it.noRam) text(g, 'a walk gets an access fault', c.x + 10, it.y + 46, { px: 11, color: C.bad });
+      else if (!it.kids.length && !entries.some(e => e.table === it.addr)) text(g, 'all 1024 entries are 0 (not valid)', c.x + 10, it.y + 46, { px: 11, color: C.mute });
+      const py = it.parent.y + RH / 2 - 2;
+      curve(g, [COL[0].x + COL[0].w - 4, py], [COL[0].x + COL[0].w + 40, py], [c.x - 40, it.y + 15], [c.x - 2, it.y + 15], C.ppn);
+    } else if (it.page) {
+      const c = COL[2], fy = it.from.y + RH / 2 - 2, fx = COL[it.from.col].x + COL[it.from.col].w - 4;
+      box(g, c.x, it.y + 1, c.w, RH - 6, { fill: tint(C.ppn, 0.08), stroke: C.ppn });
+      text(g, `${hex(it.pa)}-${hex(it.pa + it.size - 1)}`, c.x + 10, it.y + 16, { px: 12, mono: true, bold: true });
+      const may = (it.p & R ? 'R' : '') + (it.p & W ? 'W' : '') + (it.p & X ? 'X' : '');
+      text(g, `${it.size === 4096 ? '4 KB' : '4 MB'}  ${may}`, c.x + 10, it.y + 29, { px: 11, color: C.mute });
+      curve(g, [fx, fy], [fx + 40, fy], [c.x - 40, it.y + RH / 2 - 2], [c.x - 2, it.y + RH / 2 - 2], it.size === 4096 ? C.vpn0 : C.vpn1, { width: 1.5 });
+    } else {
+      const c = COL[it.col], bad = it.kind.bad;
+      const hit = { x: c.x + 4, y: it.y + 2, w: c.w - 8, h: RH - 6, va: it.va, e: it.e };
+      const on = cur.walk && cur.walk.levels.some(L => L.table === it.e.table && L.index === it.e.index);
+      box(g, hit.x, hit.y, hit.w, hit.h, { fill: bad ? '#fde8e8' : on ? '#fff8dd' : tint(it.level === 1 ? C.vpn1 : C.vpn0, 0.08), stroke: bad ? C.bad : on ? C.path : tint(it.level === 1 ? C.vpn1 : C.vpn0, 0.6), width: on ? 2 : 1, r: 4 });
+      const end = it.va + it.size - 1;
+      text(g, `[${hex(it.e.index, 3)}] ${hex(it.e.value)}  ${flagStr(it.e.value)}`, hit.x + 8, it.y + 16, { px: 12, mono: true, bold: true, color: bad ? C.bad : C.ink });
+      if (it.col === 0) text(g, `${hex(it.va)}-${hex(end)}`, hit.x + hit.w - 8, it.y + 16, { px: 12, mono: true, color: C.vpn1, align: 'right' });
+      else text(g, `${hex(it.va)}-${hex(end)}`, hit.x + hit.w - 8, it.y + 16, { px: 11, mono: true, color: C.vpn0, align: 'right' });
+      text(g, it.kind.say + (it.e.note ? ' - ' + it.e.note : ''), hit.x + 8, it.y + 29, { px: 10.5, color: bad ? C.bad : C.mute });
+      treeRows.push(hit);
+    }
+  }
+}
+cvTree.addEventListener('click', e => {
+  const { x, y } = evPos(cvTree, e);
+  const r = treeRows.find(r => x >= r.x && x <= r.x + r.w && y >= r.y && y <= r.y + r.h);
+  if (!r) return;
+  presetSel.selectedIndex = -1;
+  setWalk(r.va + 0x10, cur.acc, 999);
+  drawTree();
+  document.getElementById('walk').scrollIntoView({ behavior: 'smooth' });
+});
+cvTree.addEventListener('mousemove', e => {
+  const { x, y } = evPos(cvTree, e);
+  cvTree.style.cursor = treeRows.some(r => x >= r.x && x <= r.x + r.w && y >= r.y && y <= r.y + r.h) ? 'pointer' : 'default';
+});
+
+// ---------------------------------------------------------------- the entries list
+function buildEntryTable() {
+  const t = document.getElementById('entryTable');
+  t.innerHTML = '<tr><th>table</th><th>index</th><th>entry address</th><th>value 0x</th><th>flags</th><th>what it is</th></tr>';
+  entries.forEach(e => {
+    const tr = document.createElement('tr');
+    const level = e.table === ROOT ? 1 : 0;
+    tr.innerHTML = `<td class="mono">${e.table === ROOT ? 'top' : 'second'} @ ${hex(e.table)}</td><td class="mono">0x${hex(e.index, 3)}</td>` +
+      `<td class="mono">${hex(e.table + e.index * 4)}</td><td><input class="hex" value="${hex(e.value)}"></td><td class="mono flags"></td><td class="say"></td>`;
+    const inp = tr.querySelector('input'), flags = tr.querySelector('.flags'), say = tr.querySelector('.say');
+    const show = () => { const k = kindOf(e.value, level); flags.textContent = flagStr(e.value); say.innerHTML = (k.bad ? `<span class="bad">${k.say}</span>` : k.say) + (e.note ? ' - ' + e.note : ''); };
+    inp.addEventListener('input', () => {
+      const v = parseHex(inp.value); inp.classList.toggle('bad', v === null);
+      if (v === null) return;
+      e.value = v; e.note = ''; show(); refresh();
+    });
+    show(); t.appendChild(tr);
+  });
+}
+function refresh() { cur.walk = walk(cur.va, cur.acc); cur.steps = makeSteps(cur.va, cur.acc, cur.walk); setStep(Math.min(cur.step, cur.steps.length - 1)); drawTree(); }
+document.getElementById('bReset').onclick = () => { resetEntries(); buildEntryTable(); refresh(); };
+
+// ---------------------------------------------------------------- start
+document.getElementById('vaInput').addEventListener('input', e => { e.target.classList.toggle('bad', parseHex(e.target.value) === null); drawVa(); });
+document.getElementById('pteInput').addEventListener('input', drawPte);
+drawVa(); drawPte(); drawSatp(); drawSizes();
+setWalk(0x40000123, 'load', 0);
+buildEntryTable(); drawTree();
+</script>
+</body>
+</html>

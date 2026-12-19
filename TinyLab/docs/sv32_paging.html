@@ -86,8 +86,8 @@ physical address divided by 4096. Its low bits are flags:</p>
   <li><b>V</b> valid. Without it, nothing else in the entry counts.</li>
   <li><b>R W X</b>: the page may be read, written, run as code. An entry with <i>none</i> of R W X is not a page
   at all: it is a <b>pointer</b> to the next table (at PPN * 4096). W without R is reserved.</li>
-  <li><b>U</b> user (TinyLab T5b), <b>G</b> global (a TLB hint; TinyLab has no TLB), <b>A</b> accessed and
-  <b>D</b> dirty (T5c). RSW is left for the kernel's own use.</li>
+  <li><b>U</b> user: the page belongs to user programs (section 5 has the rule). <b>G</b> global (a TLB hint;
+  TinyLab has no TLB), <b>A</b> accessed and <b>D</b> dirty (T5c). RSW is left for the kernel's own use.</li>
 </ul>
 <p>Because the PPN starts at bit 10 and a page address is PPN * 4096 (that is, PPN shifted left 12), an entry for
 an aligned physical address <code>pa</code> is just <code>(pa &gt;&gt; 2) | flags</code>. That is how the
@@ -120,7 +120,8 @@ so it keeps only MODE and PPN and ASID reads as 0. The tests turn paging on with
 <div class="prose">
 <p>With paging on, every fetch, load and store goes through the walk below. The CPU reads one entry from
 the top-level table; if that entry is a pointer it reads one more from a second-level table; the leaf it
-ends on gives the physical page, and the offset is kept. Pick an example, then step with
+ends on gives the physical page, and the offset is kept. The mode and SUM matter for user pages
+(section 5). Pick an example, then step with
 <b>Next</b> / <b>Prev</b> (or the <kbd>&larr;</kbd> <kbd>&rarr;</kbd> keys).</p>
 </div>
 <figure>
@@ -128,6 +129,8 @@ ends on gives the physical page, and the offset is kept. Pick an example, then s
     <select id="preset"></select>
     <label>address 0x</label><input class="hex" id="walkVa" value="40000123">
     <select id="walkAcc"><option value="fetch">fetch (needs X)</option><option value="load" selected>load (needs R)</option><option value="store">store (needs W)</option></select>
+    <select id="walkMode"><option value="kernel">kernel mode</option><option value="user">user mode</option></select>
+    <label><input type="checkbox" id="walkSum"> SUM</label>
     <button id="bStart">Start</button><button id="bPrev">Prev</button><button id="bNext">Next</button><button id="bEnd">End</button>
     <span class="stepcount" id="stepCount"></span>
   </div>
@@ -142,6 +145,15 @@ ends on gives the physical page, and the offset is kept. Pick an example, then s
 <p>The walk is a short loop: read an entry, check it, and either stop on a leaf or go one level down. Here
 is all of it, the same decisions <code>walk</code> in <code>paging.odin</code> makes in the same order. The
 path the walk in Figure 4 has taken so far is drawn dark, with the level (L1 top, L0 second) on each box.</p>
+<p>Once the walk reaches a leaf, the first question is whose page it is. <b>U</b> splits the pages between
+the two modes:</p>
+<ul>
+  <li><b>User mode</b> may use only pages with U. A user program can't read, write or run the kernel.</li>
+  <li><b>Kernel mode</b> never <i>runs</i> a U page, and reads or writes one only while <code>sstatus.SUM</code>
+  (bit 18, "supervisor user memory") is set. The kernel turns SUM on just to copy a system call's data in or out,
+  so a stray kernel pointer into user memory faults instead of quietly working.</li>
+</ul>
+<p>Then the page's own flags: X for a fetch, R for a load, W for a store.</p>
 <p>A walk that fails is a <b>page fault</b>: scause 12 for a fetch, 13 for a load, 15 for a store, and
 <code>stval</code> holds the virtual address, so a kernel can see which page was missing. One case is
 different: reading an entry from where there is no RAM is an <b>access fault</b> (1, 5, 7), as for any
@@ -207,8 +219,9 @@ translations in a <b>TLB</b> so most accesses skip the walk.</p>
   4 GB is an access fault here.</li>
   <li><b>An access that crosses a page</b> (loads and stores may be misaligned) is translated a byte at a time,
   since the two pages can be anywhere. A store checks all its bytes before writing any.</li>
-  <li><b>Still to come:</b> the U bit and sstatus.SUM (T5b: user programs see only U pages, the kernel
-  touches them only with SUM); the A and D bits and the trap frame pushed at virtual addresses (T5c).</li>
+  <li><b>Still to come (T5c):</b> the A and D bits, and the trap frame pushed at virtual addresses. Until
+  then a trap writes its frame at the physical address in sp (or sscratch), so the tests map the kernel's
+  stack to itself.</li>
 </ul>
 <p>The smallest test with a second-level table, <code>tests/t5a_page.s</code>, writes its tables like this:</p>
 <pre>        .section .tables, "aw"
@@ -317,8 +330,9 @@ const VA_FIELDS = [
 // ---------------------------------------------------------------- the example page table
 // Each entry: the table it is in, its index, its value, and what it is for.
 const pte = (pa, flags) => (Math.floor(pa / 4) | flags) >>> 0;
-const L0A = 0x80101000, L0B = 0x80103000;
+const L0A = 0x80101000, L0B = 0x80103000, L0U = 0x80108000;
 const EXAMPLE = [
+  [ROOT, 0x001, pte(L0U, V), "a user program's pages"],
   [ROOT, 0x100, pte(L0A, V), ''],
   [ROOT, 0x101, pte(0x80104000, V | W), ''],
   [ROOT, 0x102, pte(L0B, V), ''],
@@ -332,6 +346,8 @@ const EXAMPLE = [
   [L0A, 2, pte(0x80106000, V | R | X), 'code'],
   [L0A, 3, 0, ''],
   [L0B, 0, pte(0x80107000, V), ''],
+  [L0U, 0, pte(0x80001000, V | R | X | U), "the user's code"],
+  [L0U, 1, pte(0x80109000, V | R | W | U), "the user's data"],
 ];
 let entries = [];
 function resetEntries() { entries = EXAMPLE.map(([table, index, value, note]) => ({ table, index, value, note })); }
@@ -345,6 +361,7 @@ function readWord(addr) {
 }
 
 const NEED = { fetch: X, load: R, store: W };
+const cur = { va: 0x40000123, acc: 'load', mode: 'kernel', sum: false, walk: null, steps: [], step: 0 };
 const CAUSE = { fetch: [12, 1], load: [13, 5], store: [15, 7] };
 const ACC_NAME = { fetch: 'instruction', load: 'load', store: 'store' };
 
@@ -368,6 +385,9 @@ function walk(va, acc) {
       table = ppn * 4096; continue;
     }
     w.leafLevel = level;
+    // whose page: user mode needs U; kernel mode never runs a U page, and reads / writes one only with SUM
+    if (cur.mode === 'user') { if (!(p & U)) { w.ending = 'Kernel_Page'; return w; } }
+    else if ((p & U) && (acc === 'fetch' || !cur.sum)) { w.ending = 'User_Page'; return w; }
     if (!(p & NEED[acc])) { w.ending = 'Not_Allowed'; return w; }
     let phys;
     if (level === 1) {
@@ -427,10 +447,18 @@ function makeSteps(va, acc, w) {
   if (w.leafLevel >= 0) {
     const L = w.levels[w.levels.length - 1], p = L.pte, ppn = p >>> 10, lv = `L${L.level}`;
     const f = { fetch: 'X', load: 'R', store: 'W' }[acc];
-    if (w.ending === 'Not_Allowed') {
-      S.push({ id: 'perm', flow: [['perm', lv], ['permF', lv]], fault: true, text: `A ${acc} needs ${f}, and this page's flags are ${flagStr(p)}: ${f} is not set.` + fault(`the page doesn't allow a ${acc}`) });
+    let mt;
+    if (cur.mode === 'user') mt = p & U ? 'The CPU is in user mode and the page has U: a user page, so user mode may use it.' : 'The CPU is in user mode, but the page has no U: it is a kernel page.';
+    else if (!(p & U)) mt = 'The CPU is in kernel mode and the page has no U: a kernel page.';
+    else if (acc === 'fetch') mt = 'The CPU is in kernel mode and the page has U: a user page. The kernel never runs user code, SUM or not.';
+    else mt = `The CPU is in kernel mode and the page has U: a user page. A kernel ${acc} there needs sstatus.SUM, which is ${cur.sum ? 'on' : 'off'}.`;
+    if (w.ending === 'Kernel_Page' || w.ending === 'User_Page') {
+      const why = w.ending === 'Kernel_Page' ? 'a user program may not touch a kernel page' : acc === 'fetch' ? 'the kernel never runs a user page' : 'SUM is off';
+      S.push({ id: 'perm', flow: [['mode', lv], ['modeF', lv]], fault: true, text: mt + fault(why) });
+    } else if (w.ending === 'Not_Allowed') {
+      S.push({ id: 'perm', flow: [['mode', lv], ['perm', lv], ['permF', lv]], fault: true, text: mt + ` A ${acc} needs ${f}, and this page's flags are ${flagStr(p)}: ${f} is not set.` + fault(`the page doesn't allow a ${acc}`) });
     } else {
-      S.push({ id: 'perm', flow: [['perm', lv]], text: `A ${acc} needs ${f}. The page's flags are ${flagStr(p)}: ${f} is set, so the ${acc} is allowed.` });
+      S.push({ id: 'perm', flow: [['mode', lv], ['perm', lv]], text: mt + ` A ${acc} needs ${f}. The page's flags are ${flagStr(p)}: ${f} is set, so the ${acc} is allowed.` });
       const mega = L.level === 1;
       if (w.ending === 'Megapage_Misaligned') {
         S.push({ id: 'align', flow: [['align', lv], ['alignF', lv]], fault: true, text: `A megapage must start on a 4 MB boundary: its PPN[0] (the entry's bits 19..10) must be 0. Here it is 0x${hex(ppn & 0x3ff, 3)}.` + fault('the megapage is misaligned') });
@@ -517,7 +545,7 @@ const VAX = 360, CW = 15, VAY = 40, BH = 26;
 const BX = { satp: { x: 20, y: 150, w: 180, h: 84 }, root: { x: 240, y: 130, w: 180, h: 360 }, l0: { x: 520, y: 130, w: 180, h: 360 },
              page: { x: 800, y: 130, w: 180, h: 360 }, res: { x: 1018, y: 236, w: 172, h: 112 } };
 const HDR = 36, ROWH = 32;
-const cur = { va: 0x40000123, acc: 'load', walk: null, steps: [], step: 0 };
+
 
 function rowTop(b, frac) { const top = b.y + HDR + 6, bottom = b.y + b.h - 6 - ROWH; return top + Math.max(0, Math.min(1, frac)) * (bottom - top); }
 function drawTableBox(g, b, title, sub, { dim = false, bad = false, guides = true } = {}) {
@@ -558,7 +586,8 @@ function drawWalk() {
   text(g, 'virtual address', VAX - 14, VAY + 12, { px: 13, bold: true, align: 'right' });
   text(g, '0x' + hex(va), VAX - 14, VAY + 28, { px: 13, mono: true, align: 'right', color: C.mute });
   drawBits(g, VAX, VAY, CW, BH, va, VA_FIELDS, { digitPx: 10, namePx: 11 });
-  text(g, `a ${acc}: needs ${{ fetch: 'X', load: 'R', store: 'W' }[acc]}`, fc(0) + CW + 14, VAY + 18, { px: 13, color: C.mute });
+  text(g, `a ${acc}: needs ${{ fetch: 'X', load: 'R', store: 'W' }[acc]}`, fc(0) + CW + 14, VAY + 12, { px: 13, color: C.mute });
+  text(g, cur.mode === 'user' ? 'user mode' : `kernel mode, SUM ${cur.sum ? 'on' : 'off'}`, fc(0) + CW + 14, VAY + 30, { px: 13, color: C.mute });
 
   const L1 = w.levels[0], L0 = w.levels[1];
   const mega = w.leafLevel === 1;
@@ -617,17 +646,23 @@ function drawWalk() {
     // the permission check and the alignment check, as lines in the page box
     const f = { fetch: 'X', load: 'R', store: 'W' }[acc];
     if (at('perm')) {
-      const ok = w.ending !== 'Not_Allowed';
-      text(g, `needs ${f}: ${ok ? 'set, allowed' : 'not set'}`, b.x + 26, b.y + 58, { px: 12, bold: true, color: ok ? C.good : C.bad });
-      text(g, 'flags ' + flagStr(leafL.pte), b.x + 26, b.y + 74, { px: 12, mono: true, color: C.mute });
+      const p = leafL.pte, modeOk = w.ending !== 'Kernel_Page' && w.ending !== 'User_Page';
+      const ml = cur.mode === 'user' ? (p & U ? 'user mode, U: yours' : 'user mode, no U')
+        : !(p & U) ? 'kernel mode, no U: ok' : acc === 'fetch' ? 'kernel, U: never runs' : `kernel, U: SUM ${cur.sum ? 'on' : 'off'}`;
+      text(g, ml, b.x + 26, b.y + 58, { px: 12, bold: true, color: modeOk ? C.good : C.bad });
+      if (modeOk) {
+        const ok = w.ending !== 'Not_Allowed';
+        text(g, `needs ${f}: ${ok ? 'set, allowed' : 'not set'}`, b.x + 26, b.y + 74, { px: 12, bold: true, color: ok ? C.good : C.bad });
+      }
+      text(g, 'flags ' + flagStr(p), b.x + 26, b.y + 90, { px: 12, mono: true, color: C.mute });
     }
     if (mega && (at('align') || at('pa'))) {
       const ok = !misaligned;
-      text(g, `PPN[0] = 0x${hex(ppn & 0x3ff, 3)}: ${ok ? 'aligned' : 'misaligned'}`, b.x + 26, b.y + 92, { px: 11, bold: true, color: ok ? C.good : C.bad });
+      text(g, `PPN[0] = 0x${hex(ppn & 0x3ff, 3)}: ${ok ? 'aligned' : 'misaligned'}`, b.x + 26, b.y + 106, { px: 11, bold: true, color: ok ? C.good : C.bad });
     }
     if (at('pa') && w.ending === 'Mapped') {
       const size = mega ? 0x400000 : 0x1000, pageOff = mega ? va & 0x3fffff : va & 0xfff;
-      const yp = rowTop({ ...b, y: b.y + 70, h: b.h - 70 }, pageOff / (size - 1));
+      const yp = rowTop({ ...b, y: b.y + 80, h: b.h - 80 }, pageOff / (size - 1));
       if (mega) lane(g, centre(VA_FIELDS[1]), 110, b.x + 10, yp, C.vpn0);
       lane(g, centre(VA_FIELDS[2]), 120, b.x + (mega ? 18 : 13), yp, C.off);
       drawRow(g, b, yp, `+0x${hex(pageOff, mega ? 6 : 3)}`, `PA ${hex(w.pa)}`, C.off);
@@ -668,8 +703,10 @@ function setStep(n) {
   document.getElementById('stepCount').textContent = `step ${cur.step + 1} / ${cur.steps.length}`;
   drawWalk(); drawFlow();
 }
-function setWalk(va, acc, step = 0) {
-  cur.va = va >>> 0; cur.acc = acc;
+function setWalk(va, acc, step = 0, mode = cur.mode, sum = cur.sum) {
+  cur.va = va >>> 0; cur.acc = acc; cur.mode = mode; cur.sum = sum;
+  document.getElementById('walkMode').value = mode;
+  document.getElementById('walkSum').checked = sum;
   cur.walk = walk(cur.va, acc); cur.steps = makeSteps(cur.va, acc, cur.walk);
   document.getElementById('walkVa').value = hex(cur.va);
   document.getElementById('walkAcc').value = acc;
@@ -691,10 +728,18 @@ const PRESETS = [
   ['fault: a pointer at level 0', 0x40800000, 'load'],
   ['fault: a misaligned megapage', 0xC0000000, 'load'],
   ['access fault: a table where there is no RAM', 0x40C00000, 'load'],
+  ['user mode: its code page: fetch', 0x00400010, 'fetch', 'user', false],
+  ['user mode: its data page: store', 0x00401008, 'store', 'user', false],
+  ['fault: user mode on a kernel page', 0x80000000, 'load', 'user', false],
+  ['fault: kernel on a user page, SUM off', 0x00401008, 'load', 'kernel', false],
+  ['kernel on a user page, SUM on', 0x00401008, 'load', 'kernel', true],
+  ['fault: kernel fetch from a user page', 0x00400010, 'fetch', 'kernel', true],
 ];
 const presetSel = document.getElementById('preset');
 PRESETS.forEach(([name], i) => { const o = document.createElement('option'); o.value = i; o.textContent = name; presetSel.appendChild(o); });
-presetSel.addEventListener('change', () => { const [, va, acc] = PRESETS[presetSel.value]; setWalk(va, acc); });
+presetSel.addEventListener('change', () => { const [, va, acc, mode = 'kernel', sum = false] = PRESETS[presetSel.value]; setWalk(va, acc, 0, mode, sum); });
+document.getElementById('walkMode').addEventListener('change', e => setWalk(cur.va, cur.acc, 999, e.target.value, cur.sum));
+document.getElementById('walkSum').addEventListener('change', e => setWalk(cur.va, cur.acc, 999, cur.mode, e.target.checked));
 document.getElementById('walkVa').addEventListener('input', e => {
   const v = parseHex(e.target.value); e.target.classList.toggle('bad', v === null);
   if (v !== null) { cur.va = v; cur.walk = walk(v, cur.acc); cur.steps = makeSteps(v, cur.acc, cur.walk); setStep(cur.steps.length - 1); }
@@ -712,27 +757,30 @@ document.addEventListener('keydown', e => {
 
 // ---------------------------------------------------------------- Figure 5: the decisions
 const cvFlow = document.getElementById('cvFlow'), gFlow = setup(cvFlow, 1200, 372);
-const NW = 132, NH = 50;
+const NW = 126, NH = 50;
+const COLX = i => 82 + i * 148;
 const FN = {
-  read: [100, 60, 'read the entry', 'table + VPN[i] * 4'], v: [265, 60, 'V set?'], wr: [430, 60, 'W set without R?'],
-  leaf: [595, 60, 'R or X set?'], perm: [760, 60, "the access's flag?", 'X fetch, R load, W store'],
-  align: [925, 60, 'megapage aligned?', '(4 KB page: skip)'], pa: [1090, 60, 'physical address', 'PPN * 4096 + offset'],
-  readF: [100, 185, 'access fault', 'no RAM: 1, 5, 7'], vF: [265, 185, 'page fault', 'not valid'], wrF: [430, 185, 'page fault', 'reserved'],
-  lvl: [595, 185, 'at level 1?', '(a pointer)'], permF: [760, 185, 'page fault', 'not allowed'], alignF: [925, 185, 'page fault', 'misaligned'],
-  next: [595, 300, 'the next table:', 'PPN * 4096, level 0'], lvlF: [430, 300, 'page fault', 'pointer at level 0'],
+  read: [COLX(0), 60, 'read the entry', 'table + VPN[i] * 4'], v: [COLX(1), 60, 'V set?'], wr: [COLX(2), 60, 'W set without R?'],
+  leaf: [COLX(3), 60, 'R or X set?'], mode: [COLX(4), 60, "this mode's page?", 'U, and SUM'], perm: [COLX(5), 60, "the access's flag?", 'X fetch, R load, W store'],
+  align: [COLX(6), 60, 'megapage aligned?', '(4 KB page: skip)'], pa: [COLX(7), 60, 'physical address', 'PPN * 4096 + offset'],
+  readF: [COLX(0), 185, 'access fault', 'no RAM: 1, 5, 7'], vF: [COLX(1), 185, 'page fault', 'not valid'], wrF: [COLX(2), 185, 'page fault', 'reserved'],
+  lvl: [COLX(3), 185, 'at level 1?', '(a pointer)'], modeF: [COLX(4), 185, 'page fault', "the other mode's page"],
+  permF: [COLX(5), 185, 'page fault', 'not allowed'], alignF: [COLX(6), 185, 'page fault', 'misaligned'],
+  next: [COLX(3), 300, 'the next table:', 'PPN * 4096, level 0'], lvlF: [COLX(2), 300, 'page fault', 'pointer at level 0'],
 };
-const BADN = new Set(['readF', 'vF', 'wrF', 'permF', 'alignF', 'lvlF']);
+const BADN = new Set(['readF', 'vF', 'wrF', 'modeF', 'permF', 'alignF', 'lvlF']);
 const side = (n, s) => { const [x, y] = FN[n]; return { l: [x - NW / 2, y], r: [x + NW / 2, y], t: [x, y - NH / 2], b: [x, y + NH / 2] }[s]; };
 const EDGES = [
   ['read', 'v', 'ok', [side('read', 'r'), side('v', 'l')]], ['read', 'readF', 'no RAM', [side('read', 'b'), side('readF', 't')]],
   ['v', 'wr', 'yes', [side('v', 'r'), side('wr', 'l')]], ['v', 'vF', 'no', [side('v', 'b'), side('vF', 't')]],
   ['wr', 'leaf', 'no', [side('wr', 'r'), side('leaf', 'l')]], ['wr', 'wrF', 'yes', [side('wr', 'b'), side('wrF', 't')]],
-  ['leaf', 'perm', 'yes', [side('leaf', 'r'), side('perm', 'l')]], ['leaf', 'lvl', 'no', [side('leaf', 'b'), side('lvl', 't')]],
+  ['leaf', 'mode', 'yes', [side('leaf', 'r'), side('mode', 'l')]], ['leaf', 'lvl', 'no', [side('leaf', 'b'), side('lvl', 't')]],
+  ['mode', 'perm', 'yes', [side('mode', 'r'), side('perm', 'l')]], ['mode', 'modeF', 'no', [side('mode', 'b'), side('modeF', 't')]],
   ['perm', 'align', 'yes', [side('perm', 'r'), side('align', 'l')]], ['perm', 'permF', 'no', [side('perm', 'b'), side('permF', 't')]],
   ['align', 'pa', 'yes', [side('align', 'r'), side('pa', 'l')]], ['align', 'alignF', 'no', [side('align', 'b'), side('alignF', 't')]],
   ['lvl', 'next', 'yes', [side('lvl', 'b'), side('next', 't')]],
-  ['lvl', 'lvlF', 'no', [side('lvl', 'l'), [515, 185], [515, 300], side('lvlF', 'r')]],
-  ['next', 'read', 'again', [side('next', 'b'), [595, 352], [12, 352], [12, 60], side('read', 'l')]],
+  ['lvl', 'lvlF', 'no', [side('lvl', 'l'), [(COLX(2) + COLX(3)) / 2, 185], [(COLX(2) + COLX(3)) / 2, 300], side('lvlF', 'r')]],
+  ['next', 'read', 'again', [side('next', 'b'), [COLX(3), 352], [8, 352], [8, 60], side('read', 'l')]],
 ];
 function drawFlow() {
   const g = gFlow; g.clearRect(0, 0, 1200, 372);
@@ -759,7 +807,7 @@ function drawFlow() {
     if (on) { fill = '#fff8dd'; stroke = C.path; ink = C.ink; }
     if (end) { fill = bad ? '#fde8e8' : '#e8f6ee'; stroke = bad ? C.bad : C.good; ink = bad ? C.bad : C.good; }
     box(g, x - NW / 2, y - NH / 2, NW, NH, { fill, stroke, width: on ? 2 : 1.2 });
-    text(g, l1, x, l2 ? y - 4 : y + 4, { px: 12, bold: true, color: ink, align: 'center' });
+    text(g, l1, x, l2 ? y - 4 : y + 4, { px: 11.5, bold: true, color: ink, align: 'center' });
     if (l2) text(g, l2, x, y + 13, { px: 10.5, color: on ? C.mute : ink, align: 'center' });
     if (on) visited.get(n).forEach((lv, i) => {
       const bx = x + NW / 2 - 24 - i * 26, by = y - NH / 2 - 9;
@@ -859,7 +907,7 @@ function drawTree() {
       const c = COL[2], fy = it.from.y + RH / 2 - 2, fx = COL[it.from.col].x + COL[it.from.col].w - 4;
       box(g, c.x, it.y + 1, c.w, RH - 6, { fill: tint(C.ppn, 0.08), stroke: C.ppn });
       text(g, `${hex(it.pa)}-${hex(it.pa + it.size - 1)}`, c.x + 10, it.y + 16, { px: 12, mono: true, bold: true });
-      const may = (it.p & R ? 'R' : '') + (it.p & W ? 'W' : '') + (it.p & X ? 'X' : '');
+      const may = (it.p & R ? 'R' : '') + (it.p & W ? 'W' : '') + (it.p & X ? 'X' : '') + (it.p & U ? '  user (U)' : '');
       text(g, `${it.size === 4096 ? '4 KB' : '4 MB'}  ${may}`, c.x + 10, it.y + 29, { px: 11, color: C.mute });
       curve(g, [fx, fy], [fx + 40, fy], [c.x - 40, it.y + RH / 2 - 2], [c.x - 2, it.y + RH / 2 - 2], it.size === 4096 ? C.vpn0 : C.vpn1, { width: 1.5 });
     } else {

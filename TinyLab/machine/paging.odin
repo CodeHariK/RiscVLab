@@ -16,23 +16,29 @@ package machine
 // the page's address / 4096) and its flags:
 //
 //   V valid   R read   W write   X execute: an entry with none of R W X
-//   points to the next table   U user (T5b)   A accessed, D dirty (T5c)
+//   points to the next table   U user   A accessed, D dirty (T5c)
+//
+// U splits the pages between the modes. User mode may use only U pages:
+// a user program can't touch the kernel. Kernel mode never runs a U page,
+// and reads or writes one only while sstatus.SUM is set: the kernel turns
+// it on just to copy a system call's data in or out, so a stray pointer
+// into user memory faults instead.
 //
 // A translation that can't be done is a page fault (scause 12 fetch,
 // 13 load, 15 store, stval the virtual address): an entry on the way
-// isn't valid, has W without R, the page doesn't allow the access, or a
-// megapage isn't 4 MB aligned. Reading an entry from where there is no
+// isn't valid, has W without R, the page is the other mode's (U above),
+// doesn't allow the access, or a megapage isn't 4 MB aligned. Reading an entry from where there is no
 // RAM is an access fault instead (1, 5, 7), as on RISC-V.
 //
 // There is no TLB: the table is walked on every access (RISC-V allows
-// that), so sfence.vma has nothing to do. (Not yet: user pages, T5b; A
-// and D, and the trap frame at virtual addresses, T5c.)
+// that), so sfence.vma has nothing to do. (Not yet: A and D, and the
+// trap frame at virtual addresses, T5c.)
 
 PTE_V :: u32(1 << 0) // valid
 PTE_R :: u32(1 << 1) // the page may be read
 PTE_W :: u32(1 << 2) // written
 PTE_X :: u32(1 << 3) // run as code
-PTE_U :: u32(1 << 4) // used in user mode (T5b)
+PTE_U :: u32(1 << 4) // a user page: user mode may use it, kernel mode only with SUM
 PTE_A :: u32(1 << 6) // accessed (T5c)
 PTE_D :: u32(1 << 7) // dirty: written (T5c)
 
@@ -61,6 +67,8 @@ Walk_End :: enum {
 	Not_Valid, // an entry without V
 	W_Without_R, // an entry with W but not R (reserved)
 	Pointer_At_Level_0, // a second-level entry without R or X
+	Kernel_Page, // user mode, and the page has no U
+	User_Page, // kernel mode on a U page: a fetch, or a load / store without SUM
 	Not_Allowed, // the page doesn't allow this access (R, W or X)
 	Megapage_Misaligned, // a megapage whose PPN[0] isn't 0
 	No_Ram, // an entry would be read from where there is no RAM
@@ -92,7 +100,7 @@ translate :: proc(va: u32, access: Access_Type) -> (pa: u32, result: Translation
 		return w.pa, .Ok
 	case .No_Ram, .Too_High:
 		return 0, .Access_Fault
-	case .Not_Valid, .W_Without_R, .Pointer_At_Level_0, .Not_Allowed, .Megapage_Misaligned:
+	case .Not_Valid, .W_Without_R, .Pointer_At_Level_0, .Kernel_Page, .User_Page, .Not_Allowed, .Megapage_Misaligned:
 	}
 	return 0, .Page_Fault
 }
@@ -135,7 +143,16 @@ walk :: proc(va: u32, access: Access_Type) -> (w: Walk) {
 			table = ppn << 12 // a pointer: on to the second level
 			continue
 		}
-		// A leaf: this entry maps the page.
+		// A leaf: this entry maps the page. First: is it this mode's?
+		if cpu.mode == .User {
+			if pte & PTE_U == 0 {
+				w.ending = .Kernel_Page
+				return
+			}
+		} else if pte & PTE_U != 0 && (access == .Fetch || csrs.sstatus & SSTATUS_SUM == 0) {
+			w.ending = .User_Page // the kernel never runs user code, and reads / writes it only with SUM
+			return
+		}
 		needed := [Access_Type]u32{.Fetch = PTE_X, .Load = PTE_R, .Store = PTE_W}
 		if pte & needed[access] == 0 {
 			w.ending = .Not_Allowed

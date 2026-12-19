@@ -123,6 +123,13 @@ walk_failure :: proc(ending: m.Walk_End, access: m.Access_Type) -> string {
 		return fmt.tprintf("%s: W without R is reserved", page_fault[access])
 	case .Pointer_At_Level_0:
 		return fmt.tprintf("%s: a second-level entry must map a page (R, W or X)", page_fault[access])
+	case .Kernel_Page:
+		return fmt.tprintf("%s: user mode, and the page has no U (a kernel page)", page_fault[access])
+	case .User_Page:
+		if access == .Fetch {
+			return fmt.tprintf("%s: a user page (U): kernel mode never runs one", page_fault[access])
+		}
+		return fmt.tprintf("%s: a user page (U): kernel mode needs sstatus.SUM", page_fault[access])
 	case .Not_Allowed:
 		return fmt.tprintf("%s: the page has no %s", page_fault[access], needed[access])
 	case .Megapage_Misaligned:

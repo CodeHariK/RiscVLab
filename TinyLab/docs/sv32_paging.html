@@ -137,6 +137,10 @@ ends on gives the physical page, and the offset is kept. The mode and SUM matter
   <canvas id="cvWalk"></canvas>
   <div class="steptext" id="stepText"></div>
   <figcaption>Figure 4. Orange is VPN[1], blue VPN[0], green the offset, purple a physical page number from an entry.</figcaption>
+  <h3 style="margin-top:18px">The entries this walk has read, bit by bit</h3>
+  <p class="note" style="margin:0 0 6px">The flags are not kept anywhere else: they are the low 10 bits of each entry. A set flag is
+  green. The page number is the top 22 bits; the table's author made the entry as <code>(address &gt;&gt; 2) | flags</code>.</p>
+  <canvas id="cvEntries"></canvas>
 </figure>
 
 <!-- 5 -->
@@ -654,7 +658,7 @@ function drawWalk() {
         const ok = w.ending !== 'Not_Allowed';
         text(g, `needs ${f}: ${ok ? 'set, allowed' : 'not set'}`, b.x + 26, b.y + 74, { px: 12, bold: true, color: ok ? C.good : C.bad });
       }
-      text(g, 'flags ' + flagStr(p), b.x + 26, b.y + 90, { px: 12, mono: true, color: C.mute });
+      text(g, 'entry flags ' + flagStr(p), b.x + 26, b.y + 90, { px: 12, mono: true, color: C.mute });
     }
     if (mega && (at('align') || at('pa'))) {
       const ok = !misaligned;
@@ -696,12 +700,35 @@ function drawWalk() {
   }
 }
 
+// The entries read so far, each as its 32 bits: page number, RSW, flags.
+const cvEntries = document.getElementById('cvEntries');
+const flagList = p => 'DAGUXWRV'.split('').filter((c, i) => (p >>> (7 - i)) & 1).reverse().join(' ') || 'none';
+function drawEntries() {
+  const reached = new Set(cur.steps.slice(0, cur.step + 1).map(s => s.id));
+  const shown = cur.walk.levels.map((L, k) => ({ L, k })).filter(({ L, k }) => reached.has('read' + k) && L.pte !== null);
+  const BLOCK = 150, H = shown.length ? shown.length * BLOCK + 6 : 46;
+  const g = setup(cvEntries, 1200, H); g.clearRect(0, 0, 1200, H);
+  if (!shown.length) { text(g, 'No entry read yet: press Next.', 56, 28, { px: 13, color: C.mute }); return; }
+  shown.forEach(({ L, k }, i) => {
+    const y0 = i * BLOCK, p = L.pte, ppn = p >>> 10, col = k === 0 ? C.vpn1 : C.vpn0;
+    const where = k === 0 ? 'top-level table' : 'second-level table';
+    text(g, `level ${L.level} entry: ${where} [0x${hex(L.index, 3)}], at 0x${hex(L.entryAddr)}  =  0x${hex(p)}`, 56, y0 + 18, { px: 13, bold: true, color: col });
+    drawBits(g, 56, y0 + 54, 34, 30, p, pteFields(p), { namePx: 12 });
+    const kind = kindOf(p, L.level);
+    const lowBits = p & 0x3ff;
+    text(g, p === 0 ? 'all 0: nothing was written here, so the walk stops at V' : `page number = bits 31..10 = 0x${ppn.toString(16)}  ->  page or table at 0x${ppn.toString(16)} * 4096 = 0x${hex(ppn * 4096)}`, 56, y0 + 118, { px: 12.5, mono: true, color: C.ppn });
+    text(g, `flags = bits 9..0 = 0x${hex(lowBits, 3)} = ${flagList(p)}  ->  ${kind.say}`, 56, y0 + 136, { px: 12.5, mono: true, color: kind.bad ? C.bad : C.good });
+    const made = p === 0 ? 'an empty entry (0)' : lowBits & 0xff ? `made as (0x${hex(ppn * 4096)} >> 2) | ${flagList(p).split(' ').join('|')}` : `made as (0x${hex(ppn * 4096)} >> 2)`;
+    text(g, made, 1144, y0 + 18, { px: 12, mono: true, color: C.mute, align: 'right' });
+  });
+}
+
 function setStep(n) {
   cur.step = Math.max(0, Math.min(cur.steps.length - 1, n));
   const s = cur.steps[cur.step];
   document.getElementById('stepText').innerHTML = `<b>Step ${cur.step + 1}.</b> ` + s.text;
   document.getElementById('stepCount').textContent = `step ${cur.step + 1} / ${cur.steps.length}`;
-  drawWalk(); drawFlow();
+  drawWalk(); drawFlow(); drawEntries();
 }
 function setWalk(va, acc, step = 0, mode = cur.mode, sum = cur.sum) {
   cur.va = va >>> 0; cur.acc = acc; cur.mode = mode; cur.sum = sum;

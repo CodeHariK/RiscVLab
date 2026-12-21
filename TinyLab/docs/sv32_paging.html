@@ -87,7 +87,8 @@ physical address divided by 4096. Its low bits are flags:</p>
   <li><b>R W X</b>: the page may be read, written, run as code. An entry with <i>none</i> of R W X is not a page
   at all: it is a <b>pointer</b> to the next table (at PPN * 4096). W without R is reserved.</li>
   <li><b>U</b> user: the page belongs to user programs (section 5 has the rule). <b>G</b> global (a TLB hint;
-  TinyLab has no TLB), <b>A</b> accessed and <b>D</b> dirty (T5c). RSW is left for the kernel's own use.</li>
+  TinyLab has no TLB), <b>A</b> accessed and <b>D</b> dirty: the CPU sets these itself (section 9). RSW is left
+  for the kernel's own use.</li>
 </ul>
 <p>Because the PPN starts at bit 10 and a page address is PPN * 4096 (that is, PPN shifted left 12), an entry for
 an aligned physical address <code>pa</code> is just <code>(pa &gt;&gt; 2) | flags</code>. That is how the
@@ -223,9 +224,14 @@ translations in a <b>TLB</b> so most accesses skip the walk.</p>
   4 GB is an access fault here.</li>
   <li><b>An access that crosses a page</b> (loads and stores may be misaligned) is translated a byte at a time,
   since the two pages can be anywhere. A store checks all its bytes before writing any.</li>
-  <li><b>Still to come (T5c):</b> the A and D bits, and the trap frame pushed at virtual addresses. Until
-  then a trap writes its frame at the physical address in sp (or sscratch), so the tests map the kernel's
-  stack to itself.</li>
+  <li><b>The CPU sets A and D.</b> Once an access has worked, the CPU writes A (accessed) into the leaf
+  entry, and D (dirty) too for a store. A kernel reads them to choose which pages to evict, and to know
+  which must be written back to disk first. Pointer entries are never changed, and an access that faults
+  changes no entry. (RISC-V also allows a CPU to fault instead and leave it to the kernel.)</li>
+  <li><b>The trap frame is at a virtual address.</b> A trap pushes its frame below sp (or sscratch) through
+  the page table, as kernel-mode stores, and <code>iret</code> reads it back the same way. So the kernel's
+  stack must be mapped, without U, in every page table, or a trap from user mode has nowhere to go
+  (the machine stops).</li>
 </ul>
 <p>The smallest test with a second-level table, <code>tests/t5a_page.s</code>, writes its tables like this:</p>
 <pre>        .section .tables, "aw"
@@ -472,7 +478,10 @@ function makeSteps(va, acc, w) {
         const t = mega
           ? `PPN[0] is 0, so the megapage is aligned. The physical address is the page's address + the 22-bit offset (VPN[0] and offset): 0x${hex(ppn * 4096)} + 0x${hex(va & 0x3fffff, 6)} = <b>0x${hex(w.pa)}</b>.`
           : `The physical address is the page's address + the offset: 0x${hex(ppn * 4096)} + 0x${hex(va & 0xfff, 3)} = <b>0x${hex(w.pa)}</b>. The ${acc} goes there.`;
-        S.push({ id: 'pa', flow: [['align', lv], ['pa', lv]], text: t });
+        const marked = (p | A | (acc === 'store' ? D : 0)) >>> 0;
+        const ad = marked === p ? ` A${acc === 'store' ? ' and D are' : ' is'} already set in the entry.`
+          : ` Once it has worked, the CPU sets A${acc === 'store' ? ' and D' : ''} in the leaf entry: 0x${hex(p)} becomes 0x${hex(marked)}.`;
+        S.push({ id: 'pa', flow: [['align', lv], ['pa', lv]], text: t + ad });
       }
     }
   }

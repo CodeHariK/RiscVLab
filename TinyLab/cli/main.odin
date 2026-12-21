@@ -145,7 +145,7 @@ report :: proc(stop: m.Stop, steps: int) {
 	case .Step_Limit:
 		why = "step limit"
 	case .Frame_Fault:
-		why = "a trap's frame couldn't be written (sp or sscratch not in RAM)"
+		why = "a trap's frame couldn't be written (where sp or sscratch points: not RAM, or with paging no page the kernel may write)"
 	case .Wait_Forever:
 		why = "wfi with nothing left that could wake it"
 	case .None:

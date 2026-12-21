@@ -177,8 +177,12 @@ All of it in one step:
    current sp.
 2. Make room on it for a 144-byte trap frame (sp - 144).
 3. Write the frame: pc, x1..x31 (x2 as it was before the trap) and the
-   status word. If the frame isn't all in RAM, nothing is written and
-   the machine stops (there is nowhere to save the program).
+   status word. With paging on, the stack is a virtual address: the
+   frame goes through the page table as kernel-mode stores (whatever
+   mode trapped), setting A and D. If the frame can't all be written
+   (not RAM; with paging, a page that isn't mapped or that the kernel
+   may not write), nothing is written and the machine stops (there is
+   nowhere to save the program).
 4. Set sp and a0 to the frame's address, so the handler is an ordinary
    C function: `void trap(struct trapframe *frame)`.
 5. Switch to kernel mode, turn interrupts off (SIE = 0), set scause and
@@ -203,7 +207,9 @@ pc, the mode (SPP) and SIE (SPIE) from it. The saved pc's low 2 bits are
 ignored (read as 0), as RISC-V does with sepc when every instruction is
 4 bytes: a handler can't send the program into the middle of an
 instruction. In user mode it is an illegal
-instruction; with sp not pointing at RAM it is a load access fault, and
+instruction. The frame is read as kernel-mode loads (through the page
+table, with paging on): where it can't be, it is a load page fault (13;
+a load access fault, 5, where there is no RAM), stval the address, and
 nothing changes. So the handler's end is: return from
 `trap`, with sp back at the frame, and `iret`. The kernel's whole trap
 entry in assembly:
@@ -249,7 +255,7 @@ divided by 4096, so the address is (entry >> 10) << 12.
 | V | valid: the entry is in use |
 | R, W, X | the page may be read, written, run as code. All three 0: the entry points to the next table |
 | U | user mode may use the page. Kernel mode may read and write it only with sstatus.SUM set, and never run it |
-| A, D | accessed, dirty: the CPU sets A when the page is used and D when it is written |
+| A, D | accessed, dirty: the CPU sets A in the leaf entry when the page is used and D when it is written, once the whole access has worked (one that faults changes no entry) |
 | G, RSW | global, and two bits for the kernel's own use: the CPU ignores them |
 
 A translation faults (scause 12 fetch, 13 load, 15 store; the address in
@@ -346,6 +352,9 @@ time: a command while BUSY is ignored.
   (with sstatus.SUM set) reads user memory directly once it has checked
   the address.
 - `sscratch` is set to the running process's kernel stack at each switch.
+  That stack must be mapped (without U) in every page table: a trap from
+  user mode pushes its frame there before the kernel runs a single
+  instruction.
 - The only assembly: the two-line trap entry above, `swtch`, which saves
   one kernel thread's ra, sp and s0..s11 and loads another's, and one
   line of inline assembly per CSR access.

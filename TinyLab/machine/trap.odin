@@ -98,13 +98,21 @@ cause_name :: proc(cause: u32) -> string {
 //   3. sp = a0 = the frame, so the handler is an ordinary function
 //      trap(frame);
 //   4. kernel mode, interrupts off, pc = stvec.
-// false if the frame couldn't be written (it isn't all in RAM): then
+// With paging on, the stack is a virtual address, and the frame is
+// written through the page table as kernel-mode stores (paging.odin:
+// frame_place), setting A and D.
+// false if the frame couldn't be written (not all in RAM, or with paging
+// on a page that isn't mapped or doesn't let the kernel write): then
 // nothing at all changes, RAM included, and the machine stops.
 take_trap :: proc() -> bool {
 	path_push(.Take_Trap)
 	stack := csrs.sscratch if cpu.mode == .User else cpu.x[2]
 	frame := stack - FRAME_SIZE
-	if stack < FRAME_SIZE || !in_ram(frame, FRAME_SIZE) {
+	if stack < FRAME_SIZE {
+		return false
+	}
+	place, _, result := frame_place(frame, .Store)
+	if result != .Ok {
 		return false // checked first: a frame half written would be a half change
 	}
 
@@ -115,11 +123,12 @@ take_trap :: proc() -> bool {
 	if cpu.mode == .Kernel {
 		status |= STATUS_SPP
 	}
-	ram_write(frame, 4, cpu.pc)
+	frame_write(place, frame, cpu.pc)
 	for n in u32(1) ..< 32 {
-		ram_write(frame + 4 * n, 4, cpu.x[n])
+		frame_write(place, frame + 4 * n, cpu.x[n])
 	}
-	ram_write(frame + FRAME_STATUS, 4, status)
+	frame_write(place, frame + FRAME_STATUS, status)
+	frame_used(place, .Store)
 
 	cpu.x[2] = frame // sp
 	cpu.x[10] = frame // a0: the handler's first argument
@@ -137,29 +146,27 @@ IRET :: 0x10200073 // RISC-V's sret encoding: `sret` in the assembler
 // SIE (SPIE). The saved pc's low 2 bits are ignored, as RISC-V reads
 // sepc's when every instruction is 4 bytes: a handler that writes pc + 6
 // goes on at pc + 4, not in the middle of an instruction. A handler ends with it, sp back at the frame. Kernel mode
-// only (from user mode: illegal). If the frame isn't in RAM it is a load
-// access fault, and nothing changes.
+// only (from user mode: illegal). The frame is read like a kernel load
+// (through the page table, with paging on): if it can't be, it is a load
+// page fault (or access fault, not in RAM), and nothing changes.
 exec_iret :: proc() -> Stop {
 	path_push(.Exec_Iret)
 	if cpu.mode != .Kernel {
 		return .Illegal
 	}
 	frame := cpu.x[2]
-	// Read it all first: a fault halfway must leave everything as it was.
+	// All of it checked first: a fault halfway must leave everything as it was.
+	place, bad, result := frame_place(frame, .Load)
+	if result != .Ok {
+		fault_address = bad
+		return .Load_Page_Fault if result == .Page_Fault else .Load_Fault
+	}
 	saved: [32]u32 // saved[0]: pc (x0's slot), saved[n]: xn
 	for n in u32(0) ..< 32 {
-		value, ok := ram_read(frame + 4 * n, 4)
-		if !ok {
-			fault_address = frame + 4 * n
-			return .Load_Fault
-		}
-		saved[n] = value
+		saved[n] = frame_read(place, frame + 4 * n)
 	}
-	status, ok := ram_read(frame + FRAME_STATUS, 4)
-	if !ok {
-		fault_address = frame + FRAME_STATUS
-		return .Load_Fault
-	}
+	status := frame_read(place, frame + FRAME_STATUS)
+	frame_used(place, .Load)
 
 	for n in 1 ..< 32 {
 		cpu.x[n] = saved[n]

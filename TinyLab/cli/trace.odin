@@ -13,6 +13,11 @@ import m "../machine"
 //   80000120 10200073 sret                        iret -> 8000000c kernel
 //   80000028 10500073 wfi                         wfi: time +99988 -> 99999 (the next step: 100000)
 //   8000002c --------                             trap scause=80000005 ... (an interrupt: nothing ran)
+//
+// With paging on, the physical address follows the virtual one, for the
+// pc and for a store:
+//
+//   00400008 (80001008) fe512e23 sw t0,-4(sp)     [00401ffc -> 80109ffc]=00001234
 
 trace_step :: proc(pc: u32) {
 	effect := m.effect
@@ -22,7 +27,12 @@ trace_step :: proc(pc: u32) {
 	line := strings.builder_make(context.temp_allocator)
 	if effect.fetched {
 		buffer: [64]u8
-		fmt.sbprintf(&line, "%08x %08x %-29s", pc, effect.inst, m.disassemble(buffer[:], pc, effect.inst))
+		if effect.paged {
+			fmt.sbprintf(&line, "%08x (%08x) ", pc, effect.fetch_pa)
+		} else {
+			fmt.sbprintf(&line, "%08x ", pc)
+		}
+		fmt.sbprintf(&line, "%08x %-29s", effect.inst, m.disassemble(buffer[:], pc, effect.inst))
 	} else {
 		fmt.sbprintf(&line, "%08x -------- %-29s", pc, "") // no instruction ran
 	}
@@ -32,7 +42,11 @@ trace_step :: proc(pc: u32) {
 	if effect.store_size != 0 {
 		// Only the bytes stored: 2 hex digits per byte.
 		mask := u32(0xffff_ffff) >> (32 - 8 * effect.store_size)
-		fmt.sbprintf(&line, " [%08x]=%0*x", effect.store_addr, int(2 * effect.store_size), effect.store_value & mask)
+		if effect.store_paged {
+			fmt.sbprintf(&line, " [%08x -> %08x]=%0*x", effect.store_addr, effect.store_pa, int(2 * effect.store_size), effect.store_value & mask)
+		} else {
+			fmt.sbprintf(&line, " [%08x]=%0*x", effect.store_addr, int(2 * effect.store_size), effect.store_value & mask)
+		}
 	}
 	if effect.waited != 0 {
 		fmt.sbprintf(&line, " wfi: time +%d -> %d", effect.waited, m.cpu.time)

@@ -16,7 +16,7 @@ package machine
 // the page's address / 4096) and its flags:
 //
 //   V valid   R read   W write   X execute: an entry with none of R W X
-//   points to the next table   U user   A accessed, D dirty (T5c)
+//   points to the next table   U user   A accessed   D dirty
 //
 // U splits the pages between the modes. User mode may use only U pages:
 // a user program can't touch the kernel. Kernel mode never runs a U page,
@@ -30,17 +30,22 @@ package machine
 // doesn't allow the access, or a megapage isn't 4 MB aligned. Reading an entry from where there is no
 // RAM is an access fault instead (1, 5, 7), as on RISC-V.
 //
+// After an access that worked, the CPU sets A in the page's entry (the
+// page was used), and D too for a store (it was written): a kernel reads
+// them to pick pages to evict, and to know which must go back to disk
+// first. Only the leaf changes, and only once the whole access has
+// worked: an access that faults changes nothing.
+//
 // There is no TLB: the table is walked on every access (RISC-V allows
-// that), so sfence.vma has nothing to do. (Not yet: A and D, and the
-// trap frame at virtual addresses, T5c.)
+// that), so sfence.vma has nothing to do.
 
 PTE_V :: u32(1 << 0) // valid
 PTE_R :: u32(1 << 1) // the page may be read
 PTE_W :: u32(1 << 2) // written
 PTE_X :: u32(1 << 3) // run as code
 PTE_U :: u32(1 << 4) // a user page: user mode may use it, kernel mode only with SUM
-PTE_A :: u32(1 << 6) // accessed (T5c)
-PTE_D :: u32(1 << 7) // dirty: written (T5c)
+PTE_A :: u32(1 << 6) // accessed: the CPU sets it when the page is used
+PTE_D :: u32(1 << 7) // dirty: the CPU sets it when the page is written
 
 PAGE_SIZE :: u32(4096)
 
@@ -89,25 +94,38 @@ Walk :: struct {
 	count:  int,
 	ending: Walk_End,
 	pa:     u32, // when ending is .Mapped
+	leaf:   u32, // the leaf entry's physical address, when .Mapped (for A and D)
 }
 
 // The physical address of virtual address `va`, for `access`, by
-// walking the page table (paging must be on).
-translate :: proc(va: u32, access: Access_Type) -> (pa: u32, result: Translation) {
+// walking the page table (paging must be on), and its leaf entry's
+// address, for mark_used once the access has worked.
+translate :: proc(va: u32, access: Access_Type) -> (pa: u32, result: Translation, leaf: u32) {
 	w := walk(va, access)
-	switch w.ending {
+	return w.pa, walk_result(w.ending), w.leaf
+}
+
+// What a walk's ending means for the access.
+walk_result :: proc(ending: Walk_End) -> Translation {
+	switch ending {
 	case .Mapped:
-		return w.pa, .Ok
+		return .Ok
 	case .No_Ram, .Too_High:
-		return 0, .Access_Fault
+		return .Access_Fault
 	case .Not_Valid, .W_Without_R, .Pointer_At_Level_0, .Kernel_Page, .User_Page, .Not_Allowed, .Megapage_Misaligned:
 	}
-	return 0, .Page_Fault
+	return .Page_Fault
 }
 
 // The walk itself, step by step (translate uses it; so does the
-// debugger, to show it). Changes nothing.
-walk :: proc(va: u32, access: Access_Type) -> (w: Walk) {
+// debugger, to show it), with the CPU's mode and SUM. Changes nothing.
+walk :: proc(va: u32, access: Access_Type) -> Walk {
+	return walk_in_mode(va, access, cpu.mode)
+}
+
+// The walk as `mode` would do it (a trap pushes its frame as the kernel,
+// whatever mode it came from).
+walk_in_mode :: proc(va: u32, access: Access_Type, mode: Mode) -> (w: Walk) {
 	table := u64(csrs.satp & SATP_PPN) << 12 // the top-level table
 	vpn := [2]u32{(va >> 12) & 0x3ff, va >> 22}
 	for level := 1; level >= 0; level -= 1 {
@@ -144,7 +162,7 @@ walk :: proc(va: u32, access: Access_Type) -> (w: Walk) {
 			continue
 		}
 		// A leaf: this entry maps the page. First: is it this mode's?
-		if cpu.mode == .User {
+		if mode == .User {
 			if pte & PTE_U == 0 {
 				w.ending = .Kernel_Page
 				return
@@ -174,93 +192,203 @@ walk :: proc(va: u32, access: Access_Type) -> (w: Walk) {
 		}
 		w.ending = .Mapped
 		w.pa = u32(physical)
+		w.leaf = u32(entry_address)
 		return
 	}
 	return
 }
 
+// Sets A in the leaf entry at `leaf`, and D for a store: the page was
+// used (written). Called once an access has worked.
+mark_used :: proc(leaf: u32, access: Access_Type) {
+	pte, ok := ram_read(leaf, 4)
+	if !ok {
+		return
+	}
+	marked := pte | PTE_A
+	if access == .Store {
+		marked |= PTE_D
+	}
+	if marked != pte {
+		ram_write(leaf, 4, marked)
+	}
+}
+
 // The instruction at virtual address `va`. Instructions are 4-byte
 // aligned, so one never crosses a page.
 vm_fetch :: proc(va: u32) -> (inst: u32, stop: Stop) {
-	pa := va
+	pa, leaf := va, u32(0)
 	if paging_on() {
 		result: Translation
-		if pa, result = translate(va, .Fetch); result != .Ok {
+		if pa, result, leaf = translate(va, .Fetch); result != .Ok {
 			return 0, .Fetch_Page_Fault if result == .Page_Fault else .Fetch_Fault
 		}
+		effect.paged = true
+		effect.fetch_pa = pa
 	}
 	value, ok := ram_read(pa, 4) // code runs from RAM only
 	if !ok {
 		return 0, .Fetch_Fault
 	}
+	if paging_on() {
+		mark_used(leaf, .Fetch)
+	}
 	return value, .None
 }
 
-// A load of `size` bytes at virtual address `va` (fault_address set if
-// it fails). One that crosses into the next page (loads may be
-// misaligned) is translated a byte at a time: the two pages can be
-// anywhere in physical memory.
-vm_load :: proc(va: u32, size: u32) -> (value: u32, stop: Stop) {
-	if !paging_on() || va % PAGE_SIZE + size <= PAGE_SIZE {
-		pa := va
+// Where each byte of an access of `size` bytes at `va` is: one piece if
+// it stays in its page; else (loads and stores may be misaligned) a
+// piece per byte, as the two pages can be anywhere in physical memory.
+// With paging off, the addresses as they are.
+@(private = "file")
+Pieces :: struct {
+	count: u32,
+	pa:    [4]u32,
+	leaf:  [4]u32,
+}
+
+@(private = "file")
+pieces_of :: proc(va: u32, size: u32, access: Access_Type) -> (pieces: Pieces, stop: Stop) {
+	pieces.count = 1 if va % PAGE_SIZE + size <= PAGE_SIZE else size
+	page_fault := [Access_Type]Stop{.Fetch = .Fetch_Page_Fault, .Load = .Load_Page_Fault, .Store = .Store_Page_Fault}
+	access_fault := [Access_Type]Stop{.Fetch = .Fetch_Fault, .Load = .Load_Fault, .Store = .Store_Fault}
+	for i in 0 ..< pieces.count {
+		pieces.pa[i] = va + i
 		if paging_on() {
 			result: Translation
-			if pa, result = translate(va, .Load); result != .Ok {
-				fault_address = va
-				return 0, .Load_Page_Fault if result == .Page_Fault else .Load_Fault
+			if pieces.pa[i], result, pieces.leaf[i] = translate(va + i, access); result != .Ok {
+				fault_address = va + i
+				return pieces, page_fault[access] if result == .Page_Fault else access_fault[access]
 			}
 		}
+	}
+	return pieces, .None
+}
+
+// A load of `size` bytes at virtual address `va` (fault_address set if
+// it fails). Every byte is translated before any is read.
+vm_load :: proc(va: u32, size: u32) -> (value: u32, stop: Stop) {
+	pieces := pieces_of(va, size, .Load) or_return
+	if pieces.count == 1 {
 		ok: bool
-		if value, ok = bus_load(pa, size); !ok {
+		if value, ok = bus_load(pieces.pa[0], size); !ok {
 			fault_address = va
 			return 0, .Load_Fault
 		}
-		return value, .None
-	}
-	for i in 0 ..< size {
-		byte_value, byte_stop := vm_load(va + i, 1)
-		if byte_stop != .None {
-			return 0, byte_stop
+	} else {
+		for i in 0 ..< size {
+			byte_value, ok := bus_load(pieces.pa[i], 1)
+			if !ok {
+				fault_address = va + i
+				return 0, .Load_Fault
+			}
+			value |= byte_value << (8 * i)
 		}
-		value |= byte_value << (8 * i)
+	}
+	if paging_on() {
+		for i in 0 ..< pieces.count {
+			mark_used(pieces.leaf[i], .Load)
+		}
 	}
 	return value, .None
 }
 
 // A store of the low `size` bytes of `value` at virtual address `va`.
-// One that crosses into the next page is translated a byte at a time,
-// all of them before any byte is written: a fault changes nothing.
+// Every byte is translated before any is written: a page fault changes
+// nothing.
 vm_store :: proc(va: u32, size: u32, value: u32) -> Stop {
-	if !paging_on() {
-		if !bus_store(va, size, value) {
+	pieces := pieces_of(va, size, .Store) or_return
+	if paging_on() {
+		effect.store_pa = pieces.pa[0]
+		effect.store_paged = true
+	}
+	if pieces.count == 1 {
+		if !bus_store(pieces.pa[0], size, value) {
 			fault_address = va
 			return .Store_Fault
 		}
-		return .None
-	}
-	physical: [4]u32
-	pieces := u32(1) if va % PAGE_SIZE + size <= PAGE_SIZE else size
-	for i in 0 ..< pieces {
-		result: Translation
-		if physical[i], result = translate(va + i, .Store); result != .Ok {
-			fault_address = va + i
-			return .Store_Page_Fault if result == .Page_Fault else .Store_Fault
+	} else {
+		for i in 0 ..< size {
+			if !bus_store(pieces.pa[i], 1, value >> (8 * i)) {
+				fault_address = va + i
+				return .Store_Fault
+			}
 		}
 	}
-	if pieces == 1 {
-		if !bus_store(physical[0], size, value) {
-			fault_address = va
-			return .Store_Fault
-		}
-		return .None
-	}
-	for i in 0 ..< size {
-		if !bus_store(physical[i], 1, value >> (8 * i)) {
-			fault_address = va + i
-			return .Store_Fault
+	if paging_on() {
+		for i in 0 ..< pieces.count {
+			mark_used(pieces.leaf[i], .Store)
 		}
 	}
 	return .None
+}
+
+// Where a trap frame [frame, frame + FRAME_SIZE) is: at most two pieces
+// (it may cross into the next page), each with its physical address. It
+// is the kernel's, so with paging on each piece is translated as a
+// kernel-mode load or store, whatever mode trapped. ok false if some of
+// it can't be used (`bad` the first such address): unmapped, not
+// allowed, or not in RAM.
+Frame_Place :: struct {
+	count: int,
+	va:    [2]u32,
+	size:  [2]u32,
+	pa:    [2]u32,
+	leaf:  [2]u32,
+}
+
+frame_place :: proc(frame: u32, access: Access_Type) -> (place: Frame_Place, bad: u32, result: Translation) {
+	va, left := frame, u32(FRAME_SIZE)
+	for left > 0 {
+		i := place.count
+		place.count += 1
+		place.va[i] = va
+		place.size[i] = min(left, PAGE_SIZE - va % PAGE_SIZE)
+		place.pa[i] = va
+		if paging_on() {
+			w := walk_in_mode(va, access, .Kernel)
+			if w.ending != .Mapped {
+				return place, va, walk_result(w.ending)
+			}
+			place.pa[i], place.leaf[i] = w.pa, w.leaf
+		}
+		if !in_ram(place.pa[i], place.size[i]) {
+			return place, va, .Access_Fault
+		}
+		va += place.size[i]
+		left -= place.size[i]
+	}
+	return place, 0, .Ok
+}
+
+// The physical address of the frame's byte at virtual `va`.
+frame_byte :: proc(place: Frame_Place, va: u32) -> u32 {
+	i := 1 if place.count == 2 && va >= place.va[1] else 0
+	return place.pa[i] + (va - place.va[i])
+}
+
+// A word of the frame (byte by byte: it may cross the page).
+frame_write :: proc(place: Frame_Place, va: u32, value: u32) {
+	for b in u32(0) ..< 4 {
+		ram_write(frame_byte(place, va + b), 1, value >> (8 * b))
+	}
+}
+
+frame_read :: proc(place: Frame_Place, va: u32) -> (value: u32) {
+	for b in u32(0) ..< 4 {
+		byte_value, _ := ram_read(frame_byte(place, va + b), 1)
+		value |= byte_value << (8 * b)
+	}
+	return
+}
+
+// A / D for a frame written or read (paging on).
+frame_used :: proc(place: Frame_Place, access: Access_Type) {
+	if paging_on() {
+		for i in 0 ..< place.count {
+			mark_used(place.leaf[i], access)
+		}
+	}
 }
 
 SFENCE_VMA_FUNCT7 :: 0b0001001

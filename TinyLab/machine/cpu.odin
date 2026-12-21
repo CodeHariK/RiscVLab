@@ -41,6 +41,11 @@ Effect :: struct {
 	returned:    bool, // was it an iret?
 	waited:      u64, // wfi: how far time jumped
 	path:        Path, // the functions it went through (path.odin; the debugger only)
+	// With paging on (paging.odin): where the fetch and the store went.
+	paged:       bool, // the fetch was translated: fetch_pa is its physical address
+	fetch_pa:    u32,
+	store_paged: bool, // the store was translated: store_pa is its first byte's
+	store_pa:    u32,
 }
 
 effect: Effect
@@ -61,7 +66,7 @@ Stop :: enum {
 	Fetch_Page_Fault, // the page table doesn't let pc's page run (paging.odin)
 	Load_Page_Fault, // or the load's page be read (fault_address)
 	Store_Page_Fault, // or the store's page be written (fault_address)
-	Frame_Fault, // a trap couldn't write its frame: the stack isn't in RAM
+	Frame_Fault, // a trap couldn't write its frame: the stack isn't RAM (or a kernel-writable page)
 	Interrupt, // an interrupt with no handler (stvec 0)
 	Wait_Forever, // wfi with nothing left that could wake it
 	Step_Limit, // ran --max-steps instructions

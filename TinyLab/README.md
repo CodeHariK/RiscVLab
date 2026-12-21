@@ -59,7 +59,7 @@ Each step is small and has a `make check`.
 | T4c (done) | The device interrupt controller, UART input (`--input`) | typed text arrives by interrupt and is echoed in capitals |
 | T5a (done) | Paging in kernel mode: satp's MODE on, the two-level Sv32 walk (4 KB pages, 4 MB megapages), R / W / X, page faults 12 / 13 / 15 with the virtual address in stval, a load across two pages, `sfence.vma` (no TLB: nothing to forget) | t5a_paging (a page at 0x40000000 reads back through RAM), t5a_faults (each fault); and one idea at a time, the page tables written as data at 0x80100000 so each runs a few instructions: t5a_megapage, t5a_page, t5a_fault_load, t5a_fault_store, t5a_fault_fetch, t5a_cross |
 | T5b (done) | User pages: user mode may use only U pages; kernel mode never runs one, and reads / writes one only with sstatus.SUM; the Paging tab says which rule a walk broke | t5b_user (a user program at its own virtual address, a system call and back), t5b_user_fault (it loads from a kernel page: scause 13), t5b_sum_fault, t5b_sum (the kernel on a user page without and with SUM), t5b_kernel_fetch (the kernel jumps into a user page: scause 12) |
-| T5c | A and D set by the CPU; the trap frame and iret through the page table; the trace shows physical addresses | |
+| T5c (done) | The CPU sets A (any access) and D (a store) in the leaf entry, once the whole access has worked; the trap frame is pushed and iret reads it through the page table, as the kernel; the trace shows the physical address of the pc and of each store | t5c_accessed, t5c_dirty (and its trace), t5c_cross_dirty (D in both pages; a store that faults marks nothing), t5c_frame_virtual (the kernel stack at a virtual address), t5c_frame_fault (no page for the frame: the machine stops), t5c_iret_fault (scause 13) |
 | T5d1 (done) | The Paging tab (side panel): satp, and the walk for the next fetch and load / store: each level's table, entry and flags, then the physical address or the fault and why; below, everything the table maps (`info mem` style, neighbouring pages merged) | t5a_faults: an unmapped load, a load across two pages |
 | T5d2 | Memory / Stack / Disassembly at virtual addresses | |
 | T6 | The disk | a program reads and writes blocks |
@@ -108,7 +108,9 @@ with no handler (stvec 0), usually its `ebreak`; then tinyemu prints why
 it stopped (the trap's name, scause, stval, the mode) and the registers.
 `--trace` prints a line per instruction on stderr: its pc, its bits,
 its text (as `riscv64-elf-objdump -d -M no-aliases` writes it), and the
-register or memory it changed, or the trap it took.
+register or memory it changed, or the trap it took. With paging on, the
+pc and each store also show their physical address:
+`00400008 (80001008) ... [00401ffc -> 80102ffc]=00001234`.
 
 ## Needs
 

@@ -26,6 +26,7 @@ Session :: struct {
 	steps:     int, // steps run since the program was loaded
 	stopped:   m.Stop, // why it stopped; .None while it can go on
 	last_pc:   u32, // where the last step ran (its trace line)
+	last_code_pc: u32, // the same in the program's code (view.odin: code_address)
 	last:      m.Effect, // what the last step did
 	has_last:  bool,
 	console:   [dynamic]u8, // what the program printed through the UART
@@ -158,9 +159,10 @@ session_step :: proc(session: ^Session) {
 		return
 	}
 	session.last_pc = m.cpu.pc
+	session.last_code_pc = code_address(m.cpu.pc)
 	session.csrs_before = csr_values()
 	access := next_access()
-	inst, _ := m.ram_read(session.last_pc, 4)
+	inst, _ := view_read(session.last_pc, 4)
 	mode, sp := m.cpu.mode, m.cpu.x[2]
 	session.stopped = m.cpu_step()
 	session.last = m.effect

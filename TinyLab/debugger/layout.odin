@@ -75,6 +75,9 @@ toolbar :: proc(session: ^Session) {
 		if clay.UI()({layout = {sizing = {width = clay.SizingFixed(16)}}}) {}
 		mode := "kernel" if m.cpu.mode == .Kernel else "user"
 		info := fmt.tprintf("%s    step %d    pc %08x    %s mode", session.name, session.steps, m.cpu.pc, mode)
+		if pa, ok := view_physical(m.cpu.pc); ok && pa != m.cpu.pc {
+			info = fmt.tprintf("%s    step %d    pc %08x (physical %08x)    %s mode", session.name, session.steps, m.cpu.pc, pa, mode)
+		}
 		clay.TextDynamic(info, ui.text_config(.Code, colors.text_dim))
 		if clay.UI()({layout = {sizing = {width = clay.SizingFixed(24)}}}) {}
 		clay.TextDynamic(status_text(session), ui.text_config(.Text, colors.stopped if session.stopped != .None else colors.text))

@@ -43,11 +43,15 @@ Stack_Frame :: struct {
 stack_tab :: proc(session: ^Session) {
 	colors := ui.palette()
 	sp := m.cpu.x[2]
-	if !m.in_ram(sp, 4) && sp != m.RAM_BASE + u32(len(m.ram)) {
-		wrapped_text(panel_ids[.Side], fmt.tprintf("sp = %08x isn't in RAM: there is no stack there.", sp), ui.text_config(.Code_Small, colors.text_dim))
+	if !view_in_ram(sp, 4) && !view_in_ram(sp - 4, 4) { // (sp - 4: an empty stack, sp at its top)
+		wrapped_text(panel_ids[.Side], fmt.tprintf("sp = %08x isn't in RAM (or, with paging, not mapped): there is no stack there.", sp), ui.text_config(.Code_Small, colors.text_dim))
 		return
 	}
+	fresh := new_stack_at(sp) // for an sp that just moved somewhere new (the next step records it)
 	stack := stack_in_use(session.stacks[:], sp)
+	if stack == nil {
+		stack = &fresh
+	}
 	frames := stack_frames(session, stack)
 	chain := make([dynamic]string, context.temp_allocator)
 	for frame in frames {
@@ -89,7 +93,7 @@ stack_tab :: proc(session: ^Session) {
 			name := frame.name if frame.caller == "" else fmt.tprintf("%s, called from %s", frame.name, frame.caller)
 			heading(&table, name, fmt.tprintf("%d bytes", frame.high - frame.low))
 		}
-		word, _ := m.ram_read(address, 4)
+		word, _ := view_read(address, 4)
 		note := trap_slot(address - trap_frame) if in_trap else frame_note(session, frame, address, word)
 		if address == sp {
 			note = "<- sp" if note == "" else fmt.tprintf("%s  <- sp", note)
@@ -150,7 +154,11 @@ stack_frames :: proc(session: ^Session, stack: ^Stack) -> [dynamic]Stack_Frame {
 // The function `address` is in ("?" if the program has no names).
 @(private = "file")
 function_name :: proc(session: ^Session, address: u32) -> string {
-	text := symbol_offset_text(session.symbols[:], address)
+	code := code_address(address) // (a user program's code runs at another address)
+	if code < m.code_start || code >= m.code_end {
+		return "?"
+	}
+	text := symbol_offset_text(session.symbols[:], code)
 	if text == "" {
 		return "?"
 	}
@@ -206,7 +214,7 @@ frame_note :: proc(session: ^Session, frame: Stack_Frame, address: u32, word: u3
 		return ""
 	}
 	ra_slot := frame.high - 4
-	ra_saved, _ := m.ram_read(ra_slot, 4)
+	ra_saved, _ := view_read(ra_slot, 4)
 	switch {
 	case address == ra_slot && word == frame.call.return_address:
 		back := strings.trim(symbol_offset_text(session.symbols[:], word), "<>")
@@ -215,7 +223,7 @@ frame_note :: proc(session: ^Session, frame: Stack_Frame, address: u32, word: u3
 		// At -O0 the caller's s0 is its frame pointer (an address just
 		// above this frame); optimised code uses s0 for any value it
 		// keeps across calls (fib's n at -O1).
-		if word >= frame.high && m.in_ram(word - 1, 1) {
+		if word >= frame.high && view_in_ram(word - 1, 1) {
 			return "saved s0: the caller's frame pointer"
 		}
 		return "saved s0: the caller's s0 (a value it keeps across calls)"

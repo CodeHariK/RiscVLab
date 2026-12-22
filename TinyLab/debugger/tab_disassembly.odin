@@ -51,10 +51,18 @@ disassembly :: proc(session: ^Session) {
 		ui.tab(TAB_DISASM_REAL, "Real", !disasm_short)
 		ui.tab(TAB_DISASM_SHORT, "Shorthand", disasm_short)
 	}
-	pc := m.cpu.pc
+	pc := code_address(m.cpu.pc) // where pc is in the program's code
 	rows := 30
 	if box, found := panel_box(.Code); found {
 		rows = max(5, (int(box.height) - CODE_PANEL_HEADER - DISASSEMBLY_SWITCH) / LINE_HEIGHT)
+	}
+	if pc != m.cpu.pc {
+		// Paging runs this code at another address (a user program).
+		note := fmt.tprintf("pc %08x: paging runs the code below from there; it is at %08x", m.cpu.pc, pc)
+		if clay.UI()({layout = {padding = {6, 6, 0, 4}}}) {
+			clay.TextDynamic(note, ui.text_config(.Code_Small, colors.accent))
+		}
+		rows -= 1
 	}
 	// In instructions from code_start: pc's LINES_BEFORE_PC down, the
 	// rows filled to the end of the code, then the wheel's scroll.
@@ -85,7 +93,7 @@ disassembly_row :: proc(session: ^Session, address: u32, at_pc: bool, symbols: [
 	inst, _ := m.ram_read(address, 4)
 	buffer: [64]u8
 	text := m.disassemble_short(buffer[:], address, inst) if disasm_short else m.disassemble(buffer[:], address, inst)
-	mark := "> " if session.has_last && address == session.last_pc else "  " // the last step ran it
+	mark := "> " if session.has_last && address == session.last_code_pc else "  " // the last step ran it
 	target_name := ""
 	switch m.opcode(inst) {
 	case m.JAL:

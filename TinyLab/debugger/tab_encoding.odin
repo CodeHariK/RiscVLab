@@ -17,9 +17,9 @@ import m "../machine"
 encoding_panel :: proc() {
 	colors := ui.palette()
 	pc := m.cpu.pc
-	inst, ok := m.ram_read(pc, 4)
+	inst, ok := view_read(pc, 4)
 	if !ok {
-		clay.TextDynamic("pc is outside RAM: nothing to fetch", ui.text_config(.Text, colors.text_dim))
+		clay.TextDynamic("pc is outside RAM (or, with paging, not mapped): nothing to fetch", ui.text_config(.Text, colors.text_dim))
 		return
 	}
 	encoding := encoding_of(inst)

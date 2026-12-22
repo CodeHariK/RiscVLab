@@ -22,17 +22,7 @@ Access :: struct {
 // The access the instruction at pc will make, if it is a load or store
 // (its address as the program sees it: virtual when paging is on).
 next_access :: proc() -> Access {
-	// The instruction is where the fetch will find it: through the page
-	// table when paging is on (a user program's pc is a virtual address).
-	pc_physical := m.cpu.pc
-	if m.paging_on() {
-		fetch := m.walk(m.cpu.pc, .Fetch)
-		if fetch.ending != .Mapped {
-			return {}
-		}
-		pc_physical = fetch.pa
-	}
-	inst, ok := m.ram_read(pc_physical, 4)
+	inst, ok := view_read(m.cpu.pc, 4) // through the page table, with paging on
 	if !ok {
 		return {}
 	}

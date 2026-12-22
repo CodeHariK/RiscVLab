@@ -124,8 +124,9 @@ walk :: proc(va: u32, access: Access_Type) -> Walk {
 }
 
 // The walk as `mode` would do it (a trap pushes its frame as the kernel,
-// whatever mode it came from).
-walk_in_mode :: proc(va: u32, access: Access_Type, mode: Mode) -> (w: Walk) {
+// whatever mode it came from). With `check` false the leaf's U and R / W
+// / X aren't looked at: any mapped page will do (peek_address).
+walk_in_mode :: proc(va: u32, access: Access_Type, mode: Mode, check := true) -> (w: Walk) {
 	table := u64(csrs.satp & SATP_PPN) << 12 // the top-level table
 	vpn := [2]u32{(va >> 12) & 0x3ff, va >> 22}
 	for level := 1; level >= 0; level -= 1 {
@@ -162,7 +163,9 @@ walk_in_mode :: proc(va: u32, access: Access_Type, mode: Mode) -> (w: Walk) {
 			continue
 		}
 		// A leaf: this entry maps the page. First: is it this mode's?
-		if mode == .User {
+		if !check {
+			// (peek_address: any mapped page)
+		} else if mode == .User {
 			if pte & PTE_U == 0 {
 				w.ending = .Kernel_Page
 				return
@@ -172,7 +175,7 @@ walk_in_mode :: proc(va: u32, access: Access_Type, mode: Mode) -> (w: Walk) {
 			return
 		}
 		needed := [Access_Type]u32{.Fetch = PTE_X, .Load = PTE_R, .Store = PTE_W}
-		if pte & needed[access] == 0 {
+		if check && pte & needed[access] == 0 {
 			w.ending = .Not_Allowed
 			return
 		}
@@ -196,6 +199,14 @@ walk_in_mode :: proc(va: u32, access: Access_Type, mode: Mode) -> (w: Walk) {
 		return
 	}
 	return
+}
+
+// Where virtual address `va` is in physical memory, if the page table
+// maps it at all, whatever the page allows: for the debugger, which
+// shows memory as the program sees it. Changes nothing (no A / D).
+peek_address :: proc(va: u32) -> (pa: u32, ok: bool) {
+	w := walk_in_mode(va, .Load, cpu.mode, check = false)
+	return w.pa, w.ending == .Mapped
 }
 
 // Sets A in the leaf entry at `leaf`, and D for a store: the page was

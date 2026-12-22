@@ -26,6 +26,10 @@ import m "../machine"
 // load or store before is coloured too. A device register isn't memory:
 // it is named on a line of its own, and the dump goes to the next place
 // on the list that is RAM. The dump stays inside RAM where it can.
+//
+// With paging on, the addresses are virtual, as the program sees them
+// (view.odin): a line says where each page shown is in physical memory,
+// and bytes on a page that isn't mapped show as "--".
 
 MEMORY_ROWS_BEFORE :: 4
 MEMORY_ROW_HEIGHT :: 18 // a Code_Small table row
@@ -72,9 +76,15 @@ memory_tab :: proc(session: ^Session) {
 	if box, found := panel_box(.Side); found {
 		rows = max(4, (int(box.height) - 170) / MEMORY_ROW_HEIGHT)
 	}
+	if m.paging_on() {
+		rows = max(4, rows - 2) // room for the page lines
+	}
 	row_bytes := u32(16) if memory_layout == .Words else 8
 	cell_size := u32(4) if memory_layout == .Words else 1
 	first := first_row(focus, row_bytes, u32(rows))
+	if m.paging_on() {
+		page_lines(first, first + u32(rows) * row_bytes)
+	}
 	table := make([dynamic]ui.Table_Row, 0, rows, context.temp_allocator)
 	for row in 0 ..< rows {
 		address := first + u32(row) * row_bytes
@@ -106,7 +116,7 @@ last_store :: proc(session: ^Session) -> Access {
 @(private = "file")
 first_row :: proc(focus: u32, row_bytes: u32, rows: u32) -> u32 {
 	first := focus - focus % row_bytes
-	if !m.in_ram(focus, 1) {
+	if m.paging_on() || !m.in_ram(focus, 1) { // (virtual addresses: no RAM ends to keep to)
 		return first - min(first, MEMORY_ROWS_BEFORE * row_bytes)
 	}
 	ram_end := m.RAM_BASE + u32(len(m.ram))
@@ -136,14 +146,15 @@ memory_focus :: proc(session: ^Session, next: Access, stored: Access) -> (addres
 		if access.kind == .None {
 			continue
 		}
-		if m.in_ram(access.address, 1) {
+		if view_in_ram(access.address, 1) {
 			return access.address, candidate.reason, device_note
 		}
-		if name := device_register_name(access.address); name != "" && device_note == "" {
+		physical, _ := view_physical(access.address)
+		if name := device_register_name(physical); name != "" && device_note == "" {
 			device_note = fmt.tprintf("%s: %08x is a device register, %s, not memory (see the Devices tab)", candidate.reason, access.address, name)
 		}
 	}
-	if m.in_ram(m.cpu.x[2], 1) {
+	if view_in_ram(m.cpu.x[2], 1) {
 		return m.cpu.x[2], fmt.tprintf("around the stack: sp = %08x", m.cpu.x[2]), device_note
 	}
 	return m.cpu.pc, "the instruction at pc: code is in memory like any data", device_note
@@ -170,7 +181,7 @@ bytes_text :: proc(size: u32) -> string {
 memory_cell :: proc(address: u32, size: u32, next: Access, stored: Access, recent: Access) -> ui.Table_Cell {
 	colors := ui.palette()
 	cell := ui.Table_Cell{text = "--------" if size == 4 else "--"}
-	if value, ok := m.ram_read(address, size); ok {
+	if value, ok := view_read(address, size); ok {
 		cell.text = fmt.tprintf("%08x", value) if size == 4 else fmt.tprintf("%02x", value)
 	}
 	if access_overlaps(recent, address, size) {
@@ -194,8 +205,28 @@ memory_cell :: proc(address: u32, size: u32, next: Access, stored: Access, recen
 row_characters :: proc(address: u32, count: u32) -> string {
 	text := make([]u8, count, context.temp_allocator)
 	for i in 0 ..< count {
-		c, ok := m.ram_read(address + i, 1)
+		c, ok := view_read(address + i, 1)
 		text[i] = u8(c) if ok && c >= ' ' && c <= '~' else '.'
 	}
 	return string(text)
+}
+
+// With paging on: a line per page the dump shows, "virtual 00401000..
+// is physical 80109000.." (or not mapped).
+@(private = "file")
+page_lines :: proc(first: u32, end: u32) {
+	colors := ui.palette()
+	page := first &~ (m.PAGE_SIZE - 1)
+	for {
+		text := fmt.tprintf("virtual %08x.. is not mapped", page)
+		if pa, ok := view_physical(page); ok {
+			text = fmt.tprintf("virtual %08x.. is physical %08x..", page, pa)
+		}
+		wrapped_text(panel_ids[.Side], text, ui.text_config(.Code_Small, colors.accent))
+		next := page + m.PAGE_SIZE
+		if next >= end || next < page {
+			break
+		}
+		page = next
+	}
 }

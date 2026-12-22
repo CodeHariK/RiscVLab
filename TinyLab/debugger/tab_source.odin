@@ -25,7 +25,7 @@ source_tab :: proc(session: ^Session) {
 		return
 	}
 	source := &session.source
-	current, known := source_line_at(source, m.cpu.pc, m.code_end)
+	current, known := source_line_at(source, code_address(m.cpu.pc), m.code_end)
 	if !known {
 		message := fmt.tprintf("pc %08x has no source line (it is outside the program's code): see the Disassembly tab", m.cpu.pc)
 		clay.TextDynamic(message, ui.text_config(.Text, colors.text_dim))
@@ -33,7 +33,7 @@ source_tab :: proc(session: ^Session) {
 	}
 	last := -1
 	if session.has_last {
-		last, _ = source_line_at(source, session.last_pc, m.code_end)
+		last, _ = source_line_at(source, session.last_code_pc, m.code_end)
 	}
 
 	rows := 30

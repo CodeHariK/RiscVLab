@@ -53,7 +53,7 @@ registers :: proc(session: ^Session) {
 	}
 	if has_frame {
 		status := frame_cell(session, frame, m.FRAME_STATUS, true)
-		if word, ok := m.ram_read(frame + m.FRAME_STATUS, 4); ok {
+		if word, ok := view_read(frame + m.FRAME_STATUS, 4); ok {
 			status.text = fmt.tprintf(
 				"SPP=%s SPIE=%d",
 				"kernel" if word & m.STATUS_SPP != 0 else "user",
@@ -80,7 +80,7 @@ frame_cell :: proc(session: ^Session, frame: u32, offset: u32, show: bool) -> ui
 	}
 	colors := ui.palette()
 	address := frame + offset
-	word, ok := m.ram_read(address, 4)
+	word, ok := view_read(address, 4)
 	if !ok {
 		return {text = "--------", color = colors.text_dim}
 	}

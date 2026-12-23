@@ -15,6 +15,8 @@ bus_load :: proc(address: u32, size: u32) -> (value: u32, ok: bool) {
 		return intc_load(address - INTC_BASE)
 	case address >= UART_BASE && address < UART_BASE + DEVICE_SIZE:
 		return uart_load(address - UART_BASE)
+	case address >= DISK_BASE && address < DISK_BASE + DEVICE_SIZE:
+		return disk_load(address - DISK_BASE)
 	}
 	return 0, false
 }
@@ -28,6 +30,8 @@ bus_store :: proc(address: u32, size: u32, value: u32) -> bool {
 		return intc_store(address - INTC_BASE, value)
 	case address >= UART_BASE && address < UART_BASE + DEVICE_SIZE:
 		return uart_store(address - UART_BASE, value)
+	case address >= DISK_BASE && address < DISK_BASE + DEVICE_SIZE:
+		return disk_store(address - DISK_BASE, value)
 	}
 	return false
 }

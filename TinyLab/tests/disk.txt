@@ -1,0 +1,4 @@
+TinyLab test disk, block 0
+block 1: hello from the disk
+block 2: a test writes over this block
+block 3: the last block

@@ -99,6 +99,7 @@ cpu_step :: proc() -> Stop {
 	effect = {} // (the path too: this step's starts empty)
 	path_push(.Cpu_Step)
 	cpu.time += 1 // time counts steps: every run is the same
+	disk_tick() // a disk command whose time has come finishes (disk.odin)
 	// An interrupt waiting? It is taken before the next instruction runs.
 	if cause, ok := interrupt_to_take(); ok {
 		csrs.scause = cause

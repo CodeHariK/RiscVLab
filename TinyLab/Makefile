@@ -28,6 +28,11 @@ ARCH    := -march=rv32im_zicsr -mabi=ilp32
 TESTS   := $(filter-out tests/crt0.s,$(wildcard tests/*.s)) $(wildcard tests/*.c)
 TEST_ELFS := $(addprefix $(BUILD)/,$(addsuffix .elf,$(basename $(TESTS))))
 
+# The disk image the disk tests use (# args: --disk build/tests/disk.img):
+# a block per line of tests/disk.txt, each padded to 1024 bytes with
+# zeros. Built, so no binary file is kept in git.
+TEST_DISK := $(BUILD)/tests/disk.img
+
 # The C test programs (K0): C on the bare machine, no OS. gcc -O0 keeps
 # every variable on the stack and every call a real call, so each step
 # in the debugger matches a line of C. crt0.s runs first and calls main;
@@ -50,7 +55,7 @@ DBG     := $(BUILD)/tinydbg
 debugger: $(DBG)
 
 # The test programs too, for its Programs window.
-debugui: $(DBG) $(TEST_ELFS)
+debugui: $(DBG) $(TEST_ELFS) $(TEST_DISK)
 	./$(DBG) $(PROGRAM)
 
 $(DBG): $(wildcard machine/*.odin debugger/*.odin ../emulator/debugger/ui/*.odin)
@@ -73,7 +78,11 @@ $(BUILD)/tests/%.elf: tests/%.c $(BUILD)/tests/crt0.o tests/link.ld tests/elf_li
 	$(CROSS)ld -m elf32lriscv -T tests/link.ld $(BUILD)/tests/crt0.o $(BUILD)/tests/$*.o $(LIBGCC) -o $@
 	OBJDUMP=$(CROSS)objdump sh tests/elf_lines.sh $@ $< > $(BUILD)/tests/$*.lines
 
-check: $(EMU) $(DBG) $(TEST_ELFS)
+$(TEST_DISK): tests/disk.txt tests/make_disk.sh
+	@mkdir -p $(BUILD)/tests
+	sh tests/make_disk.sh tests/disk.txt $@
+
+check: $(EMU) $(DBG) $(TEST_ELFS) $(TEST_DISK)
 	@sh tests/check.sh $(EMU) $(BUILD)/tests $(TESTS)
 	@sh tests/compare_disasm.sh $(EMU) $(CROSS)objdump $(TEST_ELFS)
 

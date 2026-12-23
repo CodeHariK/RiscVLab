@@ -329,7 +329,9 @@ The UART's pending bit is on while a byte waits and CONTROL bit 0 is set.
 ## Disk (0xF0003000)
 
 1024-byte blocks (the size xv6's file system uses), read and written
-straight to and from RAM.
+straight to and from RAM. ADDR is a physical address: the disk copies
+to and from RAM itself, without the page table (as a real disk's DMA
+does).
 
 | Offset | Name | Access | What |
 |---|---|---|---|
@@ -340,9 +342,25 @@ straight to and from RAM.
 | 0x10 | ACK | write | any value: DONE off, and the disk's pending bit with it |
 | 0x14 | SIZE | read | the disk's size in blocks |
 
-A command finishes some time later (the driver must not count on when):
-then DONE is set and, if enabled, the disk interrupts. One command at a
-time: a command while BUSY is ignored.
+A command finishes some time later (the driver must not count on when;
+here it is 100 steps): only then is the block copied, and DONE set (and,
+if enabled, the disk interrupts). So a driver that reads its buffer
+before DONE sees the old bytes. The command keeps the BLOCK and ADDR it
+started with: changing them while BUSY changes nothing until the next
+one.
+
+One command at a time: a command while BUSY is ignored, as is a value
+other than 1 or 2. A command that can't be done (a block at or past
+SIZE, a buffer not all in RAM, or no disk at all) finishes the same way
+with ERROR set too, and copies nothing. The next command starts with
+DONE and ERROR off.
+
+A read of COMMAND or ACK gives 0; a write to STATUS or SIZE does
+nothing.
+
+The disk's contents are an image file the front end loads (`tinyemu
+--disk FILE`; without one, SIZE is 0). A run works on a copy: the file
+itself never changes, so every run starts from the same disk.
 
 ## What TinyOS does with it (a sketch, for the OS's own doc later)
 

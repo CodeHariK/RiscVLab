@@ -7,9 +7,10 @@ package machine
 // the UART's typed input and a place for its output (uart_output).
 
 // Everything back to how the machine starts (docs/machine.md: Starting),
-// with `file` (an ELF file) loaded and `input` waiting at the UART as
-// typed input. error is "" when it loaded, else why not.
-machine_load :: proc(file: []u8, input: []u8, ram_size: u32 = RAM_SIZE_DEFAULT) -> (error: string) {
+// with `file` (an ELF file) loaded, `input` waiting at the UART as typed
+// input, and `disk_image` in the disk (a copy: the machine never changes
+// it; nil: no disk). error is "" when it loaded, else why not.
+machine_load :: proc(file: []u8, input: []u8, disk_image: []u8 = nil, ram_size: u32 = RAM_SIZE_DEFAULT) -> (error: string) {
 	if len(ram) != int(ram_size) {
 		delete(ram)
 		ram_init(ram_size)
@@ -30,5 +31,6 @@ machine_load :: proc(file: []u8, input: []u8, ram_size: u32 = RAM_SIZE_DEFAULT) 
 	uart_input = input
 	uart_input_next = 0
 	intc_enable = 0
+	disk_reset(disk_image)
 	return ""
 }

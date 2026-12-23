@@ -7,7 +7,7 @@ import m "../machine"
 
 // tinyemu: runs a program on the TinyLab machine.
 //
-//   tinyemu <program.elf> [--trace] [--input TEXT] [--max-steps N] [--peek ADDRESS]
+//   tinyemu <program.elf> [--trace] [--input TEXT] [--disk FILE] [--max-steps N] [--peek ADDRESS]
 //   tinyemu <program.elf> --disasm [--short]
 //
 // The program is a 32-bit RISC-V ELF file (machine/elf.odin). When it
@@ -17,7 +17,8 @@ import m "../machine"
 // waiting from the start, as if typed ahead. --disasm lists the program's
 // code instead of running it (--short: in shorthand, mv, li, ret, ...).
 // --peek adds the word at ADDRESS (hex) to the report, for a test that
-// checks memory: mem[81ffff80]=11111111.
+// checks memory: mem[81ffff80]=11111111. --disk gives the disk an image
+// (machine/disk.odin): the run works on a copy, the file never changes.
 
 main :: proc() {
 	path := ""
@@ -25,6 +26,7 @@ main :: proc() {
 	disasm := false
 	short := false
 	input := ""
+	disk_path := ""
 	max_steps := 1_000_000
 	peek: Maybe(u32)
 	args := os.args[1:]
@@ -54,6 +56,9 @@ main :: proc() {
 		} else if args[i] == "--input" && i + 1 < len(args) {
 			input = args[i + 1]
 			i += 1
+		} else if args[i] == "--disk" && i + 1 < len(args) {
+			disk_path = args[i + 1]
+			i += 1
 		} else if path == "" {
 			path = args[i]
 		} else {
@@ -69,7 +74,16 @@ main :: proc() {
 		fmt.eprintfln("tinyemu: cannot read %s: %v", path, read_err)
 		os.exit(2)
 	}
-	if error := m.machine_load(file, transmute([]u8)input); error != "" {
+	disk_image: []u8 // no --disk: no disk (SIZE 0)
+	if disk_path != "" {
+		image, disk_err := os.read_entire_file(disk_path, context.allocator)
+		if disk_err != nil {
+			fmt.eprintfln("tinyemu: cannot read %s: %v", disk_path, disk_err)
+			os.exit(2)
+		}
+		disk_image = image
+	}
+	if error := m.machine_load(file, transmute([]u8)input, disk_image); error != "" {
 		fmt.eprintfln("tinyemu: cannot load %s: %s", path, error)
 		os.exit(2)
 	}
@@ -104,7 +118,7 @@ main :: proc() {
 }
 
 usage :: proc() {
-	fmt.eprintln("usage: tinyemu <program.elf> [--trace] [--input TEXT] [--max-steps N] [--peek ADDRESS]")
+	fmt.eprintln("usage: tinyemu <program.elf> [--trace] [--input TEXT] [--disk FILE] [--max-steps N] [--peek ADDRESS]")
 	fmt.eprintln("       tinyemu <program.elf> --disasm [--short]")
 	os.exit(2)
 }

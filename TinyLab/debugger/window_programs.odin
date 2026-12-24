@@ -1,6 +1,7 @@
 package tinydbg
 
 import "core:fmt"
+import "core:path/filepath"
 import "core:strings"
 import clay "../../emulator/vendor/clay-odin"
 import rl "vendor:raylib"
@@ -101,7 +102,7 @@ programs_window_input :: proc(session: ^Session) {
 @(private = "file")
 open_program :: proc(session: ^Session, index: int) {
 	program := programs[index]
-	if !session_open(session, program.path, program.input) {
+	if !session_open(session, program.path, program.input, program.disk) {
 		programs_window.failed = index
 		return
 	}
@@ -186,6 +187,9 @@ program_row :: proc(session: ^Session, index: int, chosen: bool) {
 		}
 		if program.input != "" {
 			title = fmt.tprintf("%s   input: %s", title, program.input)
+		}
+		if program.disk != "" {
+			title = fmt.tprintf("%s   disk: %s", title, filepath.base(program.disk))
 		}
 		clay.TextDynamic(title, ui.text_config(.Text, colors.text))
 		if program.description != "" {

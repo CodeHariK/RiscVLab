@@ -23,6 +23,7 @@ Session :: struct {
 	name:      string, // the file's name, for the toolbar
 	file:      []u8,
 	input:     string, // --input: typed ahead, before the program starts
+	disk:      []u8, // the disk image (--disk; nil: no disk), loaded again at each reset
 	steps:     int, // steps run since the program was loaded
 	stopped:   m.Stop, // why it stopped; .None while it can go on
 	last_pc:   u32, // where the last step ran (its trace line)
@@ -61,20 +62,32 @@ Typed_Byte :: struct {
 current: ^Session
 
 // Opens the program at `path` (an absolute path, kept: the caller's
-// string must last) with `input` as its typed input. If it can't be read
-// or loaded, says why on the terminal and returns false, and the program
-// that was open stays open, at the same step.
-session_open :: proc(session: ^Session, path: string, input: string) -> bool {
+// string must last) with `input` as its typed input and the image at
+// `disk_path` in its disk ("": no disk). If it can't be read or loaded,
+// says why on the terminal and returns false, and the program that was
+// open stays open, at the same step.
+session_open :: proc(session: ^Session, path: string, input: string, disk_path: string) -> bool {
 	file, error := os.read_entire_file(path, context.allocator)
 	if error != nil {
 		fmt.eprintfln("tinydbg: cannot read %s: %v", path, error)
 		return false
 	}
+	disk: []u8
+	if disk_path != "" {
+		image, disk_error := os.read_entire_file(disk_path, context.allocator)
+		if disk_error != nil {
+			fmt.eprintfln("tinydbg: cannot read the disk image %s: %v", disk_path, disk_error)
+			delete(file)
+			return false
+		}
+		disk = image
+	}
 	// Load it first, before anything of the open program is let go: if
 	// this machine can't run it, that one stays, as it was.
-	if load_error := m.machine_load(file, transmute([]u8)input); load_error != "" {
+	if load_error := m.machine_load(file, transmute([]u8)input, disk); load_error != "" {
 		fmt.eprintfln("tinydbg: cannot load %s: %s", path, load_error)
 		delete(file)
+		delete(disk)
 		if session.file != nil {
 			session_replay(session, session.steps) // the machine back where it was
 		}
@@ -85,6 +98,8 @@ session_open :: proc(session: ^Session, path: string, input: string) -> bool {
 	session.name = filepath.base(path)
 	session.file = file
 	session.input = input
+	delete(session.disk)
+	session.disk = disk
 	clear(&session.typed) // a new program: nothing typed yet
 	delete(session.symbols)
 	session.symbols = symbols_load(file)
@@ -102,7 +117,7 @@ session_open :: proc(session: ^Session, path: string, input: string) -> bool {
 session_reset :: proc(session: ^Session) -> string {
 	clear(&session.uart_bytes)
 	append(&session.uart_bytes, ..transmute([]u8)session.input)
-	error := m.machine_load(session.file, session.uart_bytes[:])
+	error := m.machine_load(session.file, session.uart_bytes[:], session.disk)
 	current = session
 	m.uart_output = console_output
 	session.steps = 0

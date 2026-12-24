@@ -24,6 +24,7 @@ Program :: struct {
 	description: string,
 	path:        string, // the ELF
 	input:       string, // the UART's typed input
+	disk:        string, // the disk image (absolute), or ""
 }
 
 // What each step's tests are about (README: Plan), for the list's
@@ -33,6 +34,8 @@ step_title :: proc(step: string) -> string {
 	case "t2": return "T2: the CPU, memory and UART output"
 	case "t3": return "T3: CSRs and traps"
 	case "t4": return "T4: interrupts, the timer and UART input"
+	case "t5": return "T5: paging"
+	case "t6": return "T6: the disk"
 	case "k0": return "K0: C on the bare machine (no OS yet)"
 	}
 	return step
@@ -61,6 +64,9 @@ programs_load :: proc() {
 		program.description = without_step(program.description, program.name)
 		program.step = program.name[:min(2, len(program.name))]
 		program.path = elf
+		if program.disk != "" {
+			program.disk = join({here, "..", program.disk})
+		}
 		append(&programs, program)
 	}
 }
@@ -131,6 +137,9 @@ read_header :: proc(path: string) -> (program: Program) {
 			for word, i in words {
 				if word == "--input" && i + 1 < len(words) {
 					program.input = strings.clone(words[i + 1])
+				}
+				if word == "--disk" && i + 1 < len(words) {
+					program.disk = strings.clone(words[i + 1]) // from TinyLab's folder, as make check runs it
 				}
 			}
 		case strings.has_prefix(text, "expect:"):

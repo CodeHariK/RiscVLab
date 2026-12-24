@@ -6,7 +6,9 @@ package machine
 // table, as a real disk's DMA doesn't) and what to do (COMMAND: 1 read
 // the block into RAM, 2 write RAM to the block). The disk is busy for
 // DISK_DELAY steps, then does it all at once and sets DONE; ACK turns
-// DONE off. So a driver that reads its buffer before DONE sees the old
+// DONE off. While DONE is on, the disk's bit in the interrupt controller
+// is pending (so with it enabled, the disk interrupts), and wfi waits
+// for a running command to finish (interrupts.odin). So a driver that reads its buffer before DONE sees the old
 // bytes: it must wait.
 //
 // A command that can't be done (a block past the end, a buffer not all

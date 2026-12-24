@@ -9,7 +9,8 @@ package machine
 //
 // SEIP is on while PENDING & ENABLE isn't 0. The kernel's handler reads
 // PENDING to see which device it was, and deals with it at the device,
-// which turns its pending bit off (the UART: by reading its bytes).
+// which turns its pending bit off (the UART: by reading its bytes; the
+// disk: by ACK).
 
 INTC_BASE :: u32(0xF000_1000)
 
@@ -17,7 +18,7 @@ INTC_PENDING :: 0x00
 INTC_ENABLE :: 0x04
 
 DEVICE_UART :: u32(1 << 0)
-DEVICE_DISK :: u32(1 << 1) // (T6)
+DEVICE_DISK :: u32(1 << 1)
 
 intc_enable: u32
 
@@ -26,6 +27,9 @@ intc_pending :: proc() -> u32 {
 	pending: u32 = 0
 	if uart_pending() {
 		pending |= DEVICE_UART
+	}
+	if disk.status & DISK_DONE != 0 {
+		pending |= DEVICE_DISK // a command finished, not ACKed yet
 	}
 	return pending
 }

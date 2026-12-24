@@ -15,8 +15,9 @@ WFI :: 0x10500073
 
 // wfi: wait for an interrupt. Kernel mode only (in user mode: illegal).
 // Nothing runs while waiting, so instead of stepping through empty time
-// the clock jumps to the moment the timer will fire; the next step then
-// takes the interrupt (if SIE is on; with SIE off, wfi just ends and the
+// the clock jumps to the moment the timer will fire, or a disk command
+// will finish (disk.odin), whichever is first; the next step then takes
+// the interrupt (if SIE is on; with SIE off, wfi just ends and the
 // kernel goes on). It waits for an interrupt that is enabled in sie,
 // whatever SIE says, as RISC-V's wfi does. With nothing enabled that
 // could ever come, it would wait for ever: the machine stops.
@@ -28,15 +29,22 @@ exec_wfi :: proc() -> Stop {
 	if interrupts_pending() & csrs.sie != 0 {
 		return .None // one is waiting already
 	}
+	wake := max(u64) // the time the first interrupt that can come comes
 	if csrs.sie & INTERRUPT_TIMER != 0 && csrs.stimecmp > cpu.time {
-		// The next step adds 1: it will see time == stimecmp.
-		effect.waited = csrs.stimecmp - 1 - cpu.time
-		cpu.time = csrs.stimecmp - 1
+		wake = csrs.stimecmp
+	}
+	if csrs.sie & INTERRUPT_DEVICE != 0 && intc_enable & DEVICE_DISK != 0 && disk.status & DISK_BUSY != 0 {
+		wake = min(wake, disk.done_at)
+	}
+	if wake != max(u64) {
+		// The next step adds 1: it will see time == wake.
+		effect.waited = wake - 1 - cpu.time
+		cpu.time = wake - 1
 		return .None
 	}
-	// No timer to wait for, and no device interrupt pending. In tinyemu
-	// typed input is all there from the start (--input), so nothing else
-	// can come. (tinydbg lets the program go on if something is typed in
+	// No timer or disk to wait for, and no device interrupt pending. In
+	// tinyemu typed input is all there from the start (--input), so
+	// nothing else can come. (tinydbg lets the program go on if something is typed in
 	// its Console: the wfi runs again, and the interrupt is taken.)
 	return .Wait_Forever
 }

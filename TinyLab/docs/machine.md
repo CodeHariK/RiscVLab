@@ -70,8 +70,8 @@ RV32I and M, as the RISC-V unprivileged spec defines them:
   SIE off (it doesn't take the interrupt then: it only stops waiting).
   Kernel mode only. With nothing enabled that could ever wake it,
   tinyemu stops the machine.
-- `sfence.vma` empties the TLB (its operands are ignored: it empties all
-  of it).
+- `sfence.vma` forgets kept translations; TinyLab keeps none (no TLB),
+  so it does nothing but check the mode (docs below: Paging).
 - Not there: compressed instructions (C), atomics (A), floating point
   (F, D), `fence.i`, `mret`. Each is an illegal instruction (cause 2).
 - Loads and stores may be misaligned. A jump or branch to an address that
@@ -278,7 +278,9 @@ reading one from where there is no RAM is an access fault (1, 5, 7).
 
 As RISC-V's (the Sstc extension). `time` counts the CPU's steps: one per
 instruction run, and one per interrupt taken, so every run is the same. While the CPU waits in `wfi`,
-time jumps ahead to the next interrupt.
+time jumps ahead to the next interrupt: the timer's, or a running disk
+command finishing (with the disk's interrupt enabled), whichever comes
+first.
 
 Each is 64 bits, as two CSRs on a 32-bit machine: time / timeh and
 stimecmp / stimecmph. The timer interrupt is pending (sip.STIP) while

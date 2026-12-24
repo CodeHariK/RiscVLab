@@ -63,7 +63,7 @@ Each step is small and has a `make check`.
 | T5d1 (done) | The Paging tab (side panel): satp, and the walk for the next fetch and load / store: each level's table, entry and flags, then the physical address or the fault and why; below, everything the table maps (`info mem` style, neighbouring pages merged) | t5a_faults: an unmapped load, a load across two pages |
 | T5d2 (done) | The debugger sees memory as the CPU does: with paging on, Memory, Stack, Encoding and the frame column read through the page table (any mapped page, nothing changed), Memory says where each page shown is in physical memory; Source and Disassembly find code that paging runs at another address (a user program) at its physical address; the header shows pc's physical address; a stack sp moves to (a user stack, a kernel stack at a virtual address) gets its own entry in the Stack tab | t5b_user in user mode (Source, Disassembly, Memory, Stack), t5c_frame_virtual in its handler (Stack, the frame column) |
 | T6a (done) | The disk, polled: BLOCK / ADDR / COMMAND, 100 steps later the block is copied (ADDR is physical: no page table) and DONE set; ERROR for a block past the end, a buffer not in RAM, no disk; a command while BUSY is ignored; `tinyemu --disk FILE` (a copy: the file never changes); build/tests/disk.img made from tests/disk.txt | t6a_read, t6a_early (the buffer before DONE: the old bytes), t6a_write (write a block, read it back), t6a_error, t6a_busy, t6a_no_disk |
-| T6b | The disk's interrupt (pending while DONE), wfi waiting for it; tinydbg `--disk` and the Devices tab | t6b_interrupt, t6b_wfi_forever |
+| T6b (done) | The disk's interrupt: its PENDING bit is on while DONE (ACK ends it); wfi jumps time to when a running command finishes; tinydbg `--disk FILE`, a test's `# args: --disk` image in the Programs window, and the disk in the Devices tab (its registers, what it is doing, when it finishes, why it failed) | t6b_interrupt (wfi, the handler sees PENDING = 2, ACKs), t6b_wfi_forever (the disk idle: nothing can come) |
 | T7a (done) | The machine as a library (`machine/`), tinyemu in `cli/`; a disassembler (objdump's text, checked against it), `--disasm`, and the trace shows each instruction | 25 programs' code matches objdump |
 | T7b (done) | The debugger window (`debugger/`: RiscVLab's ui package, raylib + Clay): registers and the mode, the disassembly around pc, Step, Reset | open a test program and step through it |
 | T7d (done) | The CSRs and what each value means; the trap frame being handled, beside the registers; the Encoding panel (the instruction at pc, field by field) | step into a trap handler (t3c_iret) |
@@ -101,7 +101,7 @@ build/tinyemu build/tests/t2d_hello.elf --disasm      # list its code
 make debugger                      # the debugger: build/tinydbg
 make debugui                       # build it and the test programs, and open it
 build/tinydbg                      # the last program (or the first test); Programs (P) picks another
-build/tinydbg build/tests/t3b_trap.elf [--input TEXT]  # Step / Prev (the arrows), Reset
+build/tinydbg build/tests/t3b_trap.elf [--input TEXT] [--disk FILE]  # Step / Prev (the arrows), Reset
 ```
 
 tinyemu loads a 32-bit RISC-V ELF file. A program runs until a trap

@@ -1,0 +1,23 @@
+/* Chapter 0's made-up machine (tiny.js). */
+.tiny { display:grid; grid-template-columns:minmax(0,1fr) 230px; gap:18px; }
+@media (max-width:720px) { .tiny { grid-template-columns:1fr; } }
+.tiny h4 { margin:0 0 6px; font-size:14px; color:var(--mute); font-weight:600; }
+.boxes { display:grid; grid-template-columns:repeat(5,minmax(0,1fr)); gap:7px; }
+.cell { border:1.5px solid var(--line); border-radius:7px; padding:3px 8px 5px; min-height:62px; box-sizing:border-box; background:#fff; }
+.cell .no { font-size:11.5px; color:var(--mute); }
+.cell input, .cell output { display:block; width:100%; box-sizing:border-box; border:0; padding:0; background:none; color:inherit;
+  font:600 18px ui-monospace,SFMono-Regular,Menlo,Consolas,monospace; }
+.cell .means { font-size:12px; color:#1d5fc4; min-height:16px; white-space:nowrap; }
+.cell.pc { border-color:#2a6fdb; box-shadow:0 0 0 1.5px #2a6fdb; }
+.cell.read { background:#e4eefc; }
+.cell.changed { background:#fff3c4; border-color:#c4620a; }
+.cell.wrong { background:#fdeaea; border-color:#c92a2a; }
+.cpu .cell { margin-bottom:8px; min-height:0; }
+.paper { font:600 17px ui-monospace,Menlo,Consolas,monospace; background:var(--soft); border-radius:7px; padding:6px 10px; min-height:28px; overflow-wrap:anywhere; }
+.phases { display:flex; gap:6px; margin-bottom:12px; font-size:13px; }
+.phases span { border:1px solid var(--line); border-radius:12px; padding:1px 11px; color:var(--mute); }
+.phases .on { background:#1d5fc4; border-color:#1d5fc4; color:#fff; font-weight:600; }
+.good { color:#137a42; font-weight:600; }
+.notyet { color:#c92a2a; font-weight:600; }
+details { max-width:760px; margin:10px 0; }
+summary { cursor:pointer; color:var(--link); }

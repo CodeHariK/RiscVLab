@@ -1,0 +1,184 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Chapter 0: What is a computer?</title>
+<link rel="stylesheet" href="book.css">
+<link rel="stylesheet" href="tiny.css">
+</head>
+<body>
+<main>
+<p class="chapter">Chapter 0</p>
+<h1>What is a computer?</h1>
+<p>In this book we build a computer, and then an operating system that runs on it. Before the real one, here is a
+toy. It is called Tiny, it doesn't exist, and by the end of this chapter you will have written programs for it.</p>
+<p>Tiny has the same parts as the machine we will build, and works the same way. There is just much less of it.</p>
+
+<h2>Memory is a row of numbered boxes</h2>
+<p>Each box holds one number. Tiny has 20 boxes, numbered from 0 to 19. You can do two things with a box: look at
+the number in it, or put another number there. The old number is then gone.</p>
+<p>Keep the two numbers apart: which box it is, and what is in it. Box 10 might hold 20. The number of a box is
+called its <b>address</b>.</p>
+
+<h2>The CPU does the work</h2>
+<p>Memory only remembers. The part that does things is the <b>CPU</b>. It has a few boxes of its own, called
+<b>registers</b>. Tiny has two:</p>
+<ul>
+  <li><b>A</b> holds the number being worked on.</li>
+  <li><b>pc</b> holds the address of the next instruction. The name is short for "program counter".</li>
+</ul>
+
+<h2>A program is numbers too</h2>
+<p>The CPU does one small thing at a time, and each of those is an <b>instruction</b>. Tiny knows seven:</p>
+<table>
+  <tr><th>Number</th><th>Instruction</th><th>What it does</th></tr>
+  <tr><td><code>1</code> and a box</td><td>load</td><td>copy the box into A</td></tr>
+  <tr><td><code>2</code> and a box</td><td>store</td><td>copy A into the box</td></tr>
+  <tr><td><code>3</code> and a box</td><td>add</td><td>add the box to A</td></tr>
+  <tr><td><code>4</code> and a box</td><td>subtract</td><td>take the box away from A</td></tr>
+  <tr><td><code>500</code></td><td>print</td><td>print A</td></tr>
+  <tr><td><code>6</code> and a box</td><td>jump</td><td>if A is not 0, go on from that box</td></tr>
+  <tr><td><code>0</code></td><td>stop</td><td>stop</td></tr>
+</table>
+<p>To write "load box 10", take the 1 for load and the 10 for the box: <code>110</code>. "Add box 11" is
+<code>311</code>. Box 5 is written with two digits, so "load box 5" is <code>105</code>.</p>
+<p>Since an instruction is a number, it can go in a box. So the program sits in memory, next to the numbers
+it works on.</p>
+
+<h2>Fetch, decode, execute</h2>
+<p>Here is a program that adds 20 and 4. It is in boxes 0 to 4, and its numbers are in boxes 10 and 11. The CPU
+does the same three things for every instruction:</p>
+<ol>
+  <li><b>Fetch</b>: copy the number from the box pc points at, and move pc to the next box.</li>
+  <li><b>Decode</b>: work out what that number means.</li>
+  <li><b>Execute</b>: do it.</li>
+</ol>
+<p>Press Next and follow it.</p>
+<figure id="figAdd">
+  <div class="machine"></div>
+  <figcaption>Figure 1. Tiny adds two numbers. The blue outline is the instruction being worked on; yellow is what just
+  changed. The left and right arrow keys work too.</figcaption>
+</figure>
+<p>That is a whole computer. Every computer you have used runs this loop, billions of times a second.</p>
+<div class="aside">Nothing marks a box as program or as data. Box 10 holds 20 because we put it there, and box 0 holds
+110 for the same reason. The CPU treats a number as an instruction only because pc led to it.</div>
+
+<h2>Before programs were numbers</h2>
+<p>ENIAC, finished in 1945, could calculate faster than anything before it. To give it a new problem, people plugged
+in cables and set switches, which could take days.</p>
+<p>The next idea was to put the program in memory, as numbers, like any other data. In June 1948 a computer in
+Manchester ran the first program stored that way. It was nicknamed the Baby. It had 32 boxes of memory and seven
+instructions, so it was not much bigger than Tiny.</p>
+
+<h2>Going back</h2>
+<p>So far the CPU only moves forward, and a program of 5 instructions is over after 5 steps. Jump changes that. It puts
+another number in pc, so the CPU goes on from somewhere else, even from a box it has already been to.</p>
+<p>It jumps only when A is not 0. That makes it a decision too: go round again, or carry on.</p>
+<figure id="figLoop">
+  <div class="machine"></div>
+  <figcaption>Figure 2. Counting down from 3. Next now runs a whole instruction.</figcaption>
+</figure>
+<p>Four instructions printed three numbers. With 1000 in box 10, the same four would print a thousand. Going
+round like this is called a <b>loop</b>.</p>
+
+<h2>Your turn</h2>
+<p>This Tiny is yours. Type numbers into the boxes, then press Next or Run. Changing a box starts the program again.
+Pick a task, and press Check when you think it works.</p>
+<figure id="figYours">
+  <div class="controls" id="tasks"></div>
+  <p id="taskText" style="margin:4px 0 14px; max-width:760px; font-size:16px"></p>
+  <div class="machine"></div>
+  <div class="controls" style="margin:12px 0 0"><button type="button" id="check">Check</button><span id="verdict" aria-live="polite"></span></div>
+  <figcaption>Figure 3. Tiny, for you to program. Keep your numbers out of the way of your program: boxes 10 and up are
+  a good place.</figcaption>
+</figure>
+<details><summary>A hint for multiplying</summary>
+<p>6 times 7 is 6 added up 7 times. Keep a total in one box, and count down in another, as Figure 2 does. A can only
+hold one of them at a time, so load and store each in turn.</p></details>
+<details><summary>One way to multiply</summary>
+<pre>0: 112   load 12       the total so far
+1: 310   add 10
+2: 212   store 12
+3: 111   load 11       how many times are left
+4: 413   subtract 13   one fewer
+5: 211   store 11
+6: 600   jump to 0     if there are any left
+7: 112   load 12
+8: 500   print
+9: 0     stop</pre></details>
+
+<h2>From Tiny to the real one</h2>
+<table>
+  <tr><th></th><th>Tiny</th><th>The computer we build</th></tr>
+  <tr><td>Memory</td><td>20 boxes</td><td>about 33 million boxes</td></tr>
+  <tr><td>Registers to work in</td><td>1</td><td>32</td></tr>
+  <tr><td>Instructions</td><td>7</td><td>about 60</td></tr>
+  <tr><td>What the CPU does</td><td>fetch, decode, execute</td><td>fetch, decode, execute</td></tr>
+</table>
+<p>You may have noticed something while multiplying. With only A to work in, half the program was moving numbers out of
+A and back again. Would more registers help? That is Chapter 1.</p>
+</main>
+
+<script src="book.js"></script>
+<script src="tiny.js"></script>
+<script>
+"use strict";
+tinyFigure(byId('figAdd'), { phases: true, mem: [110, 311, 212, 500, 0, 0, 0, 0, 0, 0, 20, 4] });
+tinyFigure(byId('figLoop'), { mem: [110, 500, 411, 601, 0, 0, 0, 0, 0, 0, 3, 1] });
+
+// The tasks: what to do, the boxes to begin with, and the tests: each
+// puts numbers in some boxes and says what must be printed.
+const TASKS = [
+  { name: '1. Count from 5', text: 'This is the program from Figure 2. Change one box so that it prints 5 4 3 2 1.',
+    mem: [110, 500, 411, 601, 0, 0, 0, 0, 0, 0, 3, 1], tests: [[{}, [5, 4, 3, 2, 1]]] },
+  { name: '2. Add three numbers', text: 'Boxes 10, 11 and 12 hold three numbers. Print their sum. (Check tries other numbers there too.)',
+    mem: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 20, 30, 40], tests: [[{}, [90]], [{ 10: 1, 11: 2, 12: 5 }, [8]]] },
+  { name: '3. Multiply', text: 'Box 10 holds 6 and box 11 holds 7. Tiny can\'t multiply, so make it: print 42. Box 12 is 0 and box 13 is 1, in case they help. (Harder: hints below.)',
+    mem: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 6, 7, 0, 1], tests: [[{ 10: 6, 11: 7 }, [42]], [{ 10: 3, 11: 5 }, [15]]] },
+  { name: 'Empty', text: 'All zeros. Write anything you like.', mem: [], tests: null },
+];
+const yours = tinyFigure(byId('figYours'), { edit: true, mem: TASKS[0].mem });
+let task = null;
+const saved = new Map();  // what was written for each task, while the page is open
+const taskButtons = TASKS.map(t => {
+  const b = document.createElement('button');
+  b.type = 'button'; b.textContent = t.name;
+  b.onclick = () => choose(t);
+  byId('tasks').appendChild(b);
+  return b;
+});
+function choose(t) {
+  if (task) saved.set(task, yours.mem());
+  task = t;
+  yours.load(saved.get(t) || t.mem);
+  taskButtons.forEach((b, i) => {
+    const on = TASKS[i] === t;
+    b.setAttribute('aria-pressed', on);
+    b.style.cssText = on ? 'background:#1d5fc4;border-color:#1d5fc4;color:#fff' : '';
+  });
+  byId('taskText').textContent = t.text;
+  byId('verdict').textContent = '';
+  byId('check').hidden = !t.tests;
+}
+byId('check').onclick = () => {
+  const verdict = byId('verdict');
+  for (const [boxes, want] of task.tests) {
+    const mem = yours.mem();
+    for (const [i, v] of Object.entries(boxes)) mem[i] = v;
+    const s = tinyRun(mem);
+    if (s.stopped && s.out.join() === want.join()) continue;
+    const given = Object.entries(boxes).map(([i, v]) => `${v} in box ${i}`).join(', ');
+    verdict.className = 'notyet';
+    verdict.textContent = `Not yet. ${given ? 'With ' + given + ', it' : 'It'} should print ${want.join(' ')}` +
+      (!s.stopped ? ', but it never stopped.' : s.out.length ? `, but it printed ${s.out.slice(0, 8).join(' ')}${s.out.length > 8 ? ' ...' : ''}.` : ', but it printed nothing.');
+    return;
+  }
+  verdict.className = 'good';
+  verdict.textContent = 'It works!';
+};
+byId('figYours').addEventListener('input', () => { byId('verdict').textContent = ''; });
+choose(TASKS[0]);
+</script>
+</body>
+</html>

@@ -1,0 +1,411 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Chapter 0: Two ways to design a CPU</title>
+<link rel="stylesheet" href="book.css">
+</head>
+<body>
+<main>
+<p class="chapter">Chapter 0</p>
+<h1>Two ways to design a CPU</h1>
+<p>In this book we build a small computer, then an operating system that runs on it. The computer's CPU is
+a RISC-V, and it has 32 registers, a stack that is mostly a habit, and instructions that each do very little.
+None of that is obvious. This chapter is about where those choices came from. There is no code to write yet.</p>
+
+<h2>What a CPU does</h2>
+<p>A CPU repeats three steps for as long as it has power:</p>
+<ol>
+  <li><b>Fetch</b> the next instruction, a few bytes in memory.</li>
+  <li><b>Decode</b> it: work out which operation it is, and on what.</li>
+  <li><b>Execute</b> it, and move on to the one after.</li>
+</ol>
+<p>That loop is the machine we will write. What differs from one CPU to another is what an instruction can say.</p>
+
+<h2>Where the parts came from</h2>
+<p>Registers, the stack, interrupts and paging feel as if they had always been there. Each was invented to
+solve a problem somebody had.</p>
+<figure>
+  <div class="canvas"><canvas id="cvTime"></canvas></div>
+  <div class="say" id="sayTime"></div>
+  <figcaption>Figure 1. Click a machine or an idea. Years are when a machine first ran or was announced.</figcaption>
+</figure>
+
+<h3>Programs in memory</h3>
+<p>ENIAC (1945) was programmed by plugging in cables and setting switches. The next idea was to keep the program in
+memory, as numbers, next to its data. The Manchester Baby ran the first such program in June 1948. It had
+32 words of memory and seven instructions.</p>
+
+<h3>One register, then a few, then many</h3>
+<p>The Baby did its arithmetic in one register, the <b>accumulator</b>. An instruction only had to name one thing,
+the memory address, because the other operand and the result were always the accumulator.</p>
+<p>Going through an array was awkward. The address was part of the instruction, so a program had to change its own
+instructions as it ran. The Manchester Mark 1 (1949) added <b>index registers</b>: a number added to the address
+on the way to memory. Registers that could be used for either job followed in the 1950s, and in 1964 IBM's
+System/360 had sixteen of them. Registers were expensive, but they were much faster than memory.</p>
+
+<h3>Where do I go back to?</h3>
+<p>A function has to return to whoever called it. Early machines had no instruction for that. On EDSAC (1949) the
+called function wrote a jump into its own last instruction, so that it led back to the caller. It worked,
+but such a function could not call itself: the second call would overwrite the first one's way back.</p>
+<p>A <b>stack</b> fixes this. Each call puts its return address on top, and each return takes the top one off, so
+calls can nest as deep as memory allows. Alan Turing described the idea in 1946, with operations he called "bury"
+and "unbury". Bauer and Samelson worked it out for translating formulas in the 1950s, and the Burroughs B5000 (1961)
+was built around one.</p>
+
+<h3>Sharing one machine</h3>
+<p>Two more ideas came once computers were expensive enough to share. <b>Interrupts</b> (1950s) let a slow device
+say "I'm done", so the CPU could do other work meanwhile. The Atlas (1962) had a permanent
+supervisor program and <b>paging</b>, which let programs use more memory than there was. An operating system
+needs both, and so we will build both.</p>
+
+<h2>One formula, three designs</h2>
+<p>By the 1960s there were three ways to give an instruction its operands. Here they all compute
+<code>c = (a + b) * (a - b)</code> with a = 7 and b = 3. Watch the count at the bottom: how often each one goes to
+memory for a variable.</p>
+<figure>
+  <div class="controls" id="ctlDesigns"></div>
+  <div class="canvas"><canvas id="cvDesigns"></canvas></div>
+  <div class="say" id="sayDesigns"></div>
+  <figcaption>Figure 2. The same formula on an accumulator, a stack and a register machine. Next runs one instruction on
+  each; the arrow keys work too.</figcaption>
+</figure>
+<p>The accumulator machine has nowhere to keep a second value, so it must store one in memory and fetch it back. The
+stack machine keeps values on its stack, but using a and b takes them off, so it has to fetch them again. The register
+machine fetches each one once. That is why registers won: the more of them there are, the less a program waits for memory.</p>
+<div class="aside">Stack machines didn't disappear. The Java virtual machine and WebAssembly are both stack machines, because
+code for one is short and easy to generate.</div>
+
+<h2>The NES: a CPU you can hold in your head</h2>
+<p>The Nintendo Famicom came out in Japan in 1983, and as the NES in America in 1985. Its CPU is a version of the
+MOS 6502 from 1975, a chip that became popular because it was very cheap. It ran at about 1.8 MHz,
+with 2 KB of RAM.</p>
+<p>The 6502 has an accumulator, A, and two index registers, X and Y: the ideas of 1949 on one chip. With so few
+registers, programs lived in memory, and the first 256 bytes had shorter, faster instructions to help.</p>
+<table>
+  <tr><th></th><th>NES (6502)</th><th>Our machine (RV32)</th></tr>
+  <tr><td>Registers</td><td>A, X, Y (8 bits each)</td><td>32, of 32 bits (one is always 0)</td></tr>
+  <tr><td>Memory it can address</td><td>64 KB</td><td>4 GB</td></tr>
+  <tr><td>Stack</td><td>Built in: 256 bytes, at a fixed place</td><td>Anywhere: sp is an ordinary register</td></tr>
+  <tr><td>On an interrupt</td><td>Pushes 3 bytes; <code>RTI</code> pops them</td><td>Pushes 144 bytes; <code>iret</code> pops them</td></tr>
+  <tr><td>Kernel and user mode</td><td>No</td><td>Yes</td></tr>
+  <tr><td>Paging</td><td>No</td><td>Yes</td></tr>
+</table>
+<p>The last two rows matter most. A NES game owns the whole machine. Nothing stops it writing anywhere, and
+nothing needs to, as it is the only program there. An operating system runs programs that must not be
+able to break each other, and that takes help from the CPU.</p>
+
+<h2>CISC: let one instruction do more</h2>
+<p>In the 1960s and 70s memory was small and slow, and much code was written by hand in assembly. So designers made
+each instruction do more. Programs got shorter, and assembly got closer to what the programmer meant. Intel's x86
+(1978) and DEC's VAX (1977) come from that time. The VAX had an instruction that evaluated a polynomial.</p>
+<p>These CPUs were often built with <b>microcode</b>: a small program inside the CPU that carried out each big instruction
+as a series of simple steps. Adding an instruction was mostly a matter of adding microcode.</p>
+
+<h2>RISC: let every instruction do less</h2>
+<p>By the late 1970s compilers wrote more of the code, and people measured what they produced. It was mostly the
+simple instructions: load, store, add, compare, branch. Several groups drew the same
+conclusion: IBM's 801 project under John Cocke, then David Patterson's group at Berkeley and John Hennessy's at
+Stanford. Make the common instructions fast, and leave the rest to the compiler.</p>
+<p>Berkeley named this the <b>reduced instruction set computer</b>, RISC, and the older style became
+<b>complex</b>, CISC. The rules of a typical RISC:</p>
+<ul>
+  <li>Every instruction is the same size.</li>
+  <li>Only loads and stores touch memory. Arithmetic works on registers.</li>
+  <li>There are plenty of registers.</li>
+  <li>An instruction is simple enough to be done in one short step.</li>
+</ul>
+
+<h2>The same job on three CPUs</h2>
+<p>Add 1 to a number in memory that holds 41.</p>
+<figure>
+  <div class="controls" id="ctlAdd"></div>
+  <div class="canvas"><canvas id="cvAdd"></canvas></div>
+  <div class="say" id="sayAdd"></div>
+  <figcaption>Figure 3. One instruction or three. The bytes are the real encodings. The 6502's number is one byte, the
+  others' are four.</figcaption>
+</figure>
+<p>All three do the same work: read the number, add, write it back. The 6502 and x86 put it in one instruction, and RISC-V
+spells it out. RISC-V pays with six times the bytes of the 6502 here. What does it get for that?</p>
+
+<h2>Where does the next instruction start?</h2>
+<p>One answer is easier decoding. Here are the first bytes of three programs, as the CPU sees them.</p>
+<figure>
+  <div class="controls" id="ctlStarts"></div>
+  <div class="canvas"><canvas id="cvStarts"></canvas></div>
+  <div class="say" id="sayStarts"></div>
+  <figcaption>Figure 4. Finding the instructions in a row of bytes.</figcaption>
+</figure>
+<p>On the 6502 and x86 you can't find the third instruction without working out how long the first two are. On our
+machine the third one is 8 bytes in, whatever the first two were. A chip can use that to look at several
+instructions at once. We get something from it too: our whole fetch step will be "read 4 bytes at pc".</p>
+<div class="aside">Real RISC-V chips often add the C extension, 2-byte versions of common instructions, which makes
+programs smaller again. We leave it out to keep every instruction 4 bytes.</div>
+
+<h2>So who won?</h2>
+<p>Both, by borrowing from each other. Since the mid 1990s, x86 chips have split their instructions into simpler
+internal steps and run those. ARM, a RISC from 1985, now has a great many instructions, some of them far from
+simple. RISC and CISC say how an instruction set began better than how a chip works today.</p>
+<p>The 6502 doesn't fit either name. It has few instructions, all simple, but also few registers, instructions of 1 to 3
+bytes, and arithmetic straight on memory. It was designed to be cheap.</p>
+
+<h2>RISC-V, and why we use it</h2>
+<p>RISC-V began at Berkeley in 2010. It is the fifth RISC design from there, which is what the V stands for. Two things make it a
+good CPU to build:</p>
+<ul>
+  <li><b>It is small.</b> The base, RV32I, has about 40 instructions, and it is complete: compilers
+  can target it. Everything else is an optional extension.</li>
+  <li><b>It is open.</b> Anyone may read the specification and build one.</li>
+</ul>
+<p>It is also young enough to have learned from the others. Look at what became of the ideas in this chapter:</p>
+<table>
+  <tr><th>Idea</th><th>In RISC-V</th></tr>
+  <tr><td>Registers</td><td>32 of them, and <code>x0</code> always reads 0</td></tr>
+  <tr><td>Index registers</td><td>Every load and store adds a constant to a register: <code>lw a0, 8(sp)</code></td></tr>
+  <tr><td>Return address</td><td>A call puts it in a register, <code>ra</code>. A function that makes calls of its own must save it</td></tr>
+  <tr><td>Stack</td><td>No push or pop. Compilers agree to use <code>x2</code> as <code>sp</code>, and that agreement is the stack</td></tr>
+  <tr><td>Interrupts</td><td>Taken in kernel mode, at an address the kernel chooses</td></tr>
+  <tr><td>Paging</td><td>A page table in memory, two levels on a 32-bit machine</td></tr>
+</table>
+<p>Our machine changes one of these. When a trap happens, a real RISC-V saves almost nothing, and the kernel begins with
+a page of careful assembly to save the rest. Ours pushes every register onto the stack, much as the 6502 pushes its 3
+bytes. That breaks the RISC rule of doing less, and it lets us write nearly all of the operating system in C.</p>
+
+<h2>Try it</h2>
+<ol>
+  <li>Write <code>c = a + b + b</code> for each machine in Figure 2. How many times does each one go to memory?</li>
+  <li>In Figure 4, pretend the CPU starts at the second byte of the 6502 program instead of the first. The byte
+  <code>10</code> is a real instruction too, 2 bytes long. When does it get back in step?</li>
+</ol>
+<p>Next, in Chapter 1, we give our machine some memory and run its first instruction.</p>
+</main>
+
+<script src="book.js"></script>
+<script>
+"use strict";
+// ---------------------------------------------------------------- Figure 1: the timeline
+const EVENTS = [
+  // year, row, name, colour, what to say
+  [1945, 0, 'ENIAC', C.mute, 'Programmed with cables and switches: no program in memory yet.'],
+  [1946, 1, 'Stack (idea)', C.blue, 'Alan Turing describes "burying" return addresses and "unburying" them, for a computer not yet built.'],
+  [1948, 2, 'Baby', C.orange, 'The Manchester Baby runs the first program kept in electronic memory. One accumulator, seven instructions.'],
+  [1949, 3, 'Index registers', C.blue, 'The Manchester Mark 1: a register added to an address, so loops over an array no longer change their own code.'],
+  [1949, 4, 'EDSAC', C.orange, 'A practical stored-program computer with a library of subroutines. Each wrote its own jump back to the caller.'],
+  [1951, 0, 'Microcode (idea)', C.blue, 'Maurice Wilkes proposes building a CPU\'s control as a small program inside it.'],
+  [1955, 2, 'Interrupts', C.blue, 'In the mid 1950s: a device can ask for attention, instead of the program asking it again and again.'],
+  [1961, 0, 'Burroughs B5000', C.orange, 'A machine built around a stack, meant to be programmed in a high-level language.'],
+  [1962, 1, 'Atlas: paging', C.blue, 'Paging and a supervisor program: memory divided into pages, brought in when they are needed.'],
+  [1964, 2, 'System/360', C.orange, 'Sixteen general registers, and one instruction set for a whole range of computers, small and large.'],
+  [1970, 0, 'PDP-11', C.orange, 'Eight registers, one of them the stack pointer, used by calls and interrupts. Unix grew up on it.'],
+  [1971, 1, 'Intel 4004', C.orange, 'A CPU on one chip, made for a calculator.'],
+  [1975, 2, '6502', C.orange, 'A very cheap 8-bit CPU: Apple II, Commodore 64, and later the NES.'],
+  [1977, 0, 'VAX', C.red, 'CISC at its fullest: many operations, and operands that could be almost anywhere.'],
+  [1978, 3, 'Intel 8086', C.red, 'The first x86. PCs still run its descendants.'],
+  [1980, 1, 'RISC', C.green, 'Around 1980: IBM\'s 801 project, then Berkeley and Stanford, build CPUs with fewer, simpler instructions.'],
+  [1983, 2, 'NES', C.purple, 'Sold in Japan as the Famicom, and in America from 1985. A 6502 at about 1.8 MHz.'],
+  [1985, 0, 'ARM', C.green, 'A small British team designs its own RISC, for a home computer. Its descendants are in nearly every phone.'],
+  [1994, 1, 'PlayStation', C.purple, 'A MIPS CPU, the design that came out of the Stanford project.'],
+  [1995, 3, 'Pentium Pro', C.red, 'An x86 that splits its instructions into simpler steps and runs those.'],
+  [1996, 2, 'Nintendo 64', C.purple, 'MIPS again, this time a 64-bit one.'],
+  [2010, 0, 'RISC-V', C.green, 'Begins at Berkeley as a clean design for teaching and research, open to everyone. The CPU we build.'],
+];
+{
+  const cv = byId('cvTime'), W = 1100, H = 332, g = setup(cv, W, H);
+  const X = year => 40 + (year - 1944) * (W - 130) / 67;
+  const Y0 = 52, ROW = 50;
+  const spots = EVENTS.map(([year, row, name, color, say]) => {
+    g.font = '600 12.5px ' + SANS;
+    return { year, name, color, say, x: X(year), y: Y0 + row * ROW, w: g.measureText(name).width + 16, h: 24 };
+  });
+  let chosen = EVENTS.length - 1;
+  function draw() {
+    g.clearRect(0, 0, W, H);
+    for (let y = 1950; y <= 2010; y += 10) {
+      line(g, X(y), 34, X(y), H - 34, '#e6e9ed');
+      text(g, String(y), X(y), 24, { px: 12, color: C.mute, align: 'center' });
+    }
+    spots.forEach((s, i) => {
+      const on = i === chosen;
+      box(g, s.x, s.y, s.w, s.h, { fill: on ? s.color : tint(s.color, 0.12), stroke: s.color, width: on ? 2 : 1 });
+      text(g, s.name, s.x + 8, s.y + 16.5, { px: 12.5, bold: true, color: on ? '#fff' : s.color });
+    });
+    let x = 40;
+    for (const [name, color] of [['idea', C.blue], ['computer or CPU', C.orange], ['CISC', C.red], ['RISC', C.green], ['console', C.purple]]) {
+      box(g, x, H - 22, 12, 12, { fill: tint(color, 0.2), stroke: color, r: 3 });
+      text(g, name, x + 18, H - 12, { px: 12, color: C.mute });
+      x += 44 + g.measureText(name).width;
+    }
+    const s = spots[chosen];
+    byId('sayTime').innerHTML = `<b>${s.name}, ${s.year}.</b> ${s.say}`;
+  }
+  const at = e => { const p = mouse(cv, e); return spots.findIndex(s => p.x >= s.x && p.x <= s.x + s.w && p.y >= s.y && p.y <= s.y + s.h); };
+  cv.addEventListener('click', e => { const i = at(e); if (i >= 0) { chosen = i; draw(); } });
+  cv.addEventListener('mousemove', e => { cv.style.cursor = at(e) >= 0 ? 'pointer' : 'default'; });
+  draw();
+}
+
+// ---------------------------------------------------------------- Figures 2 and 3: programs side by side
+// A machine: title, sub (its registers in words), regs and mem as they start, and code.
+// Each instruction: text, bytes (or none), do(m) changes m.regs / m.mem / m.stack, uses
+// (how many variables it reads or writes in memory), say.
+function programsFigure(cvId, ctlId, sayId, machines, H, countName, countOf) {
+  const cv = byId(cvId), W = 1100, g = setup(cv, W, H);
+  const COL = 352, GAP = 22, last = Math.max(...machines.map(m => m.code.length));
+  // every state, worked out once: runs[machine][step]
+  const runs = machines.map(m => {
+    const states = [{ regs: { ...m.regs }, mem: { ...m.mem }, stack: m.stack && [...m.stack], count: 0 }];
+    for (const c of m.code) {
+      const p = states[states.length - 1];
+      const n = { regs: { ...p.regs }, mem: { ...p.mem }, stack: p.stack && [...p.stack], count: p.count + countOf(c) };
+      c.do(n); states.push(n);
+    }
+    return states;
+  });
+  const rows = last;
+  function cells(x, y, label, now, before) {
+    text(g, label, x, y, { px: 12, color: C.mute });
+    let cx = x;
+    for (const [name, value] of Object.entries(now)) {
+      const changed = before && before[name] !== value;
+      box(g, cx, y + 8, 64, 40, { fill: changed ? C.now : '#fff', stroke: changed ? C.orange : C.line, width: changed ? 2 : 1.2 });
+      text(g, name, cx + 32, y + 22, { px: 11, color: C.mute, align: 'center' });
+      text(g, value === null ? '-' : String(value), cx + 32, y + 40, { px: 14, mono: true, bold: true, align: 'center' });
+      cx += 70;
+    }
+  }
+  stepper(byId(ctlId), last, step => {
+    g.clearRect(0, 0, W, H);
+    const says = [];
+    machines.forEach((m, i) => {
+      const x = i * (COL + GAP), at = Math.min(step, m.code.length), fresh = step > 0 && step <= m.code.length;
+      const now = runs[i][at], before = fresh ? runs[i][at - 1] : null;
+      box(g, x + 1, 1, COL - 2, H - 2, { stroke: '#e0e4e9', r: 8 });
+      text(g, m.title, x + 16, 26, { px: 15, bold: true });
+      text(g, m.sub, x + 16, 44, { px: 12, color: C.mute });
+      m.code.forEach((c, j) => {
+        const y = 58 + j * 24, ran = fresh && j === at - 1;
+        if (ran) box(g, x + 10, y, COL - 20, 22, { fill: C.now, stroke: C.now, r: 4 });
+        const color = j < at ? C.ink : '#8a949f';
+        text(g, c.text, x + 18, y + 15.5, { px: 13, mono: true, bold: ran, color });
+        if (c.bytes) text(g, c.bytes, x + COL - 18, y + 15.5, { px: 12, mono: true, color: C.purple, align: 'right' });
+      });
+      let y = 58 + rows * 24 + 22;
+      cells(x + 16, y, m.regsName, now.regs, before && before.regs);
+      if (now.stack) {
+        text(g, 'stack (top on the right)', x + 16, y, { px: 12, color: C.mute });
+        if (!now.stack.length) text(g, 'empty', x + 16, y + 33, { px: 13, color: C.mute });
+        now.stack.forEach((v, j) => {
+          const top = j === now.stack.length - 1;
+          box(g, x + 16 + j * 70, y + 8, 64, 40, { fill: top && fresh ? C.now : '#fff', stroke: top && fresh ? C.orange : C.line, width: top && fresh ? 2 : 1.2 });
+          text(g, String(v), x + 48 + j * 70, y + 33, { px: 14, mono: true, bold: true, align: 'center' });
+        });
+      }
+      y += 74;
+      cells(x + 16, y, 'memory', now.mem, before && before.mem);
+      text(g, countName(now.count, at, m), x + 16, H - 16, { px: 13, bold: true, color: at === m.code.length ? C.green : C.ink });
+      says.push(`<b>${m.title}:</b> ` + (step === 0 ? m.start : fresh ? m.code[at - 1].say : 'done.'));
+    });
+    byId(sayId).innerHTML = says.join('<br>');
+  });
+}
+
+programsFigure('cvDesigns', 'ctlDesigns', 'sayDesigns', [
+  { title: 'Accumulator machine', sub: 'one register, used by every instruction', regsName: 'register',
+    regs: { acc: 0 }, mem: { a: 7, b: 3, tmp: 0, c: 0 }, start: 'an instruction names one variable.',
+    code: [
+      { text: 'load  a',   uses: 1, do: m => { m.regs.acc = m.mem.a; }, say: 'a into the accumulator.' },
+      { text: 'sub   b',   uses: 1, do: m => { m.regs.acc -= m.mem.b; }, say: 'a - b.' },
+      { text: 'store tmp', uses: 1, do: m => { m.mem.tmp = m.regs.acc; }, say: 'the accumulator is needed for a + b, so a - b goes to memory.' },
+      { text: 'load  a',   uses: 1, do: m => { m.regs.acc = m.mem.a; }, say: 'a again.' },
+      { text: 'add   b',   uses: 1, do: m => { m.regs.acc += m.mem.b; }, say: 'a + b.' },
+      { text: 'mul   tmp', uses: 1, do: m => { m.regs.acc *= m.mem.tmp; }, say: 'times the a - b it saved.' },
+      { text: 'store c',   uses: 1, do: m => { m.mem.c = m.regs.acc; }, say: 'the result into c.' },
+    ] },
+  { title: 'Stack machine', sub: 'arithmetic takes the top two, leaves one', regsName: '',
+    regs: {}, stack: [], mem: { a: 7, b: 3, c: 0 }, start: 'an add names nothing at all.',
+    code: [
+      { text: 'push a', uses: 1, do: m => { m.stack.push(m.mem.a); }, say: 'a on the stack.' },
+      { text: 'push b', uses: 1, do: m => { m.stack.push(m.mem.b); }, say: 'b on top of it.' },
+      { text: 'add',    uses: 0, do: m => { const y = m.stack.pop(), x = m.stack.pop(); m.stack.push(x + y); }, say: 'a and b come off, a + b goes on.' },
+      { text: 'push a', uses: 1, do: m => { m.stack.push(m.mem.a); }, say: 'a again: the add used it up.' },
+      { text: 'push b', uses: 1, do: m => { m.stack.push(m.mem.b); }, say: 'and b again.' },
+      { text: 'sub',    uses: 0, do: m => { const y = m.stack.pop(), x = m.stack.pop(); m.stack.push(x - y); }, say: 'a - b, with a + b waiting below.' },
+      { text: 'mul',    uses: 0, do: m => { const y = m.stack.pop(), x = m.stack.pop(); m.stack.push(x * y); }, say: 'the two halves multiplied.' },
+      { text: 'pop  c', uses: 1, do: m => { m.mem.c = m.stack.pop(); }, say: 'the result into c.' },
+    ] },
+  { title: 'Register machine', sub: 'arithmetic names three registers', regsName: 'registers',
+    regs: { r1: 0, r2: 0, r3: 0, r4: 0 }, mem: { a: 7, b: 3, c: 0 }, start: 'only load and store touch memory.',
+    code: [
+      { text: 'load  r1, a',      uses: 1, do: m => { m.regs.r1 = m.mem.a; }, say: 'a into r1.' },
+      { text: 'load  r2, b',      uses: 1, do: m => { m.regs.r2 = m.mem.b; }, say: 'b into r2.' },
+      { text: 'add   r3, r1, r2', uses: 0, do: m => { m.regs.r3 = m.regs.r1 + m.regs.r2; }, say: 'a + b into r3; a and b are still there.' },
+      { text: 'sub   r4, r1, r2', uses: 0, do: m => { m.regs.r4 = m.regs.r1 - m.regs.r2; }, say: 'a - b, with no more loads.' },
+      { text: 'mul   r3, r3, r4', uses: 0, do: m => { m.regs.r3 *= m.regs.r4; }, say: 'the two halves multiplied.' },
+      { text: 'store c, r3',      uses: 1, do: m => { m.mem.c = m.regs.r3; }, say: 'the result into c.' },
+    ] },
+], 440, (n, at) => `${at} instruction${at === 1 ? '' : 's'}, ${n} trip${n === 1 ? '' : 's'} to memory for a variable`, c => c.uses);
+
+programsFigure('cvAdd', 'ctlAdd', 'sayAdd', [
+  { title: '6502 (NES)', sub: 'the number is at address $10 (hex)', regsName: 'registers',
+    regs: { A: 0, X: 0, Y: 0 }, mem: { '$10': 41 }, start: 'one instruction will do.',
+    code: [{ text: 'inc $10', bytes: 'e6 10', do: m => { m.mem['$10']++; },
+             say: 'reads the byte at address $10, adds 1 and writes it back. No register changes.' }] },
+  { title: 'x86 (32-bit)', sub: 'the number is where ebx points', regsName: 'registers',
+    regs: { eax: 0, ebx: 1000 }, mem: { '1000': 41 }, start: 'one instruction will do.',
+    code: [{ text: 'add dword [ebx], 1', bytes: '83 03 01', do: m => { m.mem['1000']++; },
+             say: 'the same: read, add and write in one instruction.' }] },
+  { title: 'RISC-V', sub: 'the number is where s0 points', regsName: 'registers',
+    regs: { t0: 0, s0: 1000 }, mem: { '1000': 41 }, start: 'load, add, store.',
+    code: [
+      { text: 'lw   t0, 0(s0)', bytes: '83 22 04 00', do: m => { m.regs.t0 = m.mem['1000']; }, say: 'load the number into t0.' },
+      { text: 'addi t0, t0, 1', bytes: '93 82 12 00', do: m => { m.regs.t0++; }, say: 'add 1 in the register. Memory still has 41.' },
+      { text: 'sw   t0, 0(s0)', bytes: '23 20 54 00', do: m => { m.mem['1000'] = m.regs.t0; }, say: 'store it back.' },
+    ] },
+], 320, (n, at) => `${at} instruction${at === 1 ? '' : 's'}, ${n} bytes of code`, c => c.bytes.split(' ').length);
+
+// ---------------------------------------------------------------- Figure 4: where instructions start
+const STREAMS = [
+  { name: '6502', code: [['a5 10', 'lda $10'], ['18', 'clc'], ['69 05', 'adc #5'], ['85 10', 'sta $10'], ['e8', 'inx'], ['4c 00 c0', 'jmp $c000'], ['60', 'rts']] },
+  { name: 'x86', code: [['55', 'push ebp'], ['89 e5', 'mov ebp, esp'], ['8b 45 08', 'mov eax, [ebp+8]'], ['83 c0 05', 'add eax, 5'], ['5d', 'pop ebp'], ['c3', 'ret']] },
+  { name: 'RISC-V', fixed: true, code: [['83 22 04 00', 'lw t0, 0(s0)'], ['93 82 12 00', 'addi t0, t0, 1'], ['23 20 54 00', 'sw t0, 0(s0)'], ['67 80 00 00', 'ret']] },
+];
+{
+  const cv = byId('cvStarts'), W = 1100, H = 300, g = setup(cv, W, H);
+  const CW = 58, X0 = 100, COLORS = [C.blue, C.orange];
+  const SAY = [
+    'Three rows of bytes. Nothing marks where one instruction ends and the next begins.',
+    'RISC-V is finished already: every 4 bytes, without looking at one of them. On the others the CPU decodes the first instruction to learn its length.',
+    'Then the second, which starts where the first ended.',
+    'And the third.',
+  ];
+  stepper(byId('ctlStarts'), 7, step => {
+    g.clearRect(0, 0, W, H);
+    STREAMS.forEach((s, r) => {
+      const y = 26 + r * 94;
+      text(g, s.name, 16, y + 25, { px: 15, bold: true });
+      let b = 0;
+      s.code.forEach(([bytes, name], i) => {
+        const known = s.fixed ? step > 0 : i < step, now = !s.fixed && i === step - 1, color = COLORS[i % 2];
+        const list = bytes.split(' '), x = X0 + b * CW, w = list.length * CW;
+        list.forEach((v, j) => {
+          const bx = x + j * CW;
+          g.fillStyle = known ? tint(color, now ? 0.3 : 0.14) : '#fff'; g.fillRect(bx, y, CW, 38);
+          g.strokeStyle = C.line; g.lineWidth = 1; g.strokeRect(bx + 0.5, y + 0.5, CW, 38);
+          text(g, v, bx + CW / 2, y + 25, { px: 15, mono: true, align: 'center' });
+        });
+        if (known) {
+          box(g, x + 1.5, y + 1, w - 3, 37, { fill: 'rgba(0,0,0,0)', stroke: color, width: 2.2, r: 4 });
+          // names take turns on two lines, so short instructions' names don't collide
+          const low = !s.fixed && i % 2 === 1;
+          text(g, name, x + 3, y + (low ? 72 : 55), { px: 12, mono: true, color });
+        }
+        b += list.length;
+      });
+    });
+    byId('sayStarts').textContent = SAY[step] || (step === 7 ? 'Every instruction found: one at a time on the 6502 and x86.' : 'One at a time, to the end of the program.');
+  });
+}
+</script>
+</body>
+</html>

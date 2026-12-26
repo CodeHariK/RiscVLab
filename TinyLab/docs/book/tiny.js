@@ -18,17 +18,20 @@ function tinyMeans(n) {
 
 const tinyStart = mem => ({ mem: [...mem], a: 0, pc: 0, out: [], phase: 'ready', inst: null, at: null,
                             read: -1, changed: -1, aChanged: false, stopped: false, wrong: -1,
+                            trip: null, trips: 0,  // a number on its way: {box, value, to: 'inst' or 'a', store}
                             say: 'Nothing has run yet. pc is 0: the program starts in box 0.' });
 
 // The machine after one more step: fetch, decode, then execute.
 function tinyStep(s) {
   if (s.stopped) return s;
-  const n = { ...s, mem: [...s.mem], out: [...s.out], read: -1, changed: -1, aChanged: false };
+  const n = { ...s, mem: [...s.mem], out: [...s.out], read: -1, changed: -1, aChanged: false, trip: null };
+  const trip = t => { n.trip = t; n.trips++; };
   const stop = (say, wrong = -1) => { n.stopped = true; n.say = say; n.wrong = wrong; return n; };
   if (s.phase === 'ready' || s.phase === 'execute') {
     n.phase = 'fetch';
     if (s.pc >= TINY_BOXES) return stop(`pc is ${s.pc}, and there is no box ${s.pc}. The program ran off the end of memory: did it need a stop?`);
     n.at = s.pc; n.inst = s.mem[s.pc]; n.pc = s.pc + 1;
+    trip({ box: n.at, value: n.inst, to: 'inst' });
     n.say = `<b>Fetch.</b> The CPU copies the number in box ${n.at}: ${n.inst}. pc moves on to ${n.pc}, ready for the next one.`;
     return n;
   }
@@ -42,10 +45,10 @@ function tinyStep(s) {
   }
   n.phase = 'execute';
   const v = s.mem[box];
-  const setA = (value, say) => { n.a = value; n.aChanged = true; n.read = box; n.say = '<b>Execute.</b> ' + say; };
+  const setA = (value, say) => { n.a = value; n.aChanged = true; n.read = box; trip({ box, value: v, to: 'a' }); n.say = '<b>Execute.</b> ' + say; };
   if (op === 0) return stop('<b>Execute.</b> Stop: the program is finished.');
   if (op === 1) setA(v, `Box ${box} holds ${v}, so now A does too. The box keeps its number.`);
-  if (op === 2) { n.mem[box] = s.a; n.changed = box; n.say = `<b>Execute.</b> A holds ${s.a}, so now box ${box} does too. What was there before is gone.`; }
+  if (op === 2) { n.mem[box] = s.a; n.changed = box; trip({ box, value: s.a, to: 'a', store: true }); n.say = `<b>Execute.</b> A holds ${s.a}, so now box ${box} does too. What was there before is gone.`; }
   if (op === 3) setA(s.a + v, `A was ${s.a} and box ${box} holds ${v}: A is now ${s.a + v}.`);
   if (op === 4) setA(s.a - v, `A was ${s.a} and box ${box} holds ${v}: A is now ${s.a - v}.`);
   if (op === 5) { n.out.push(s.a); n.say = `<b>Execute.</b> ${s.a} is printed.`; }
@@ -68,7 +71,8 @@ function tinyRun(mem) {
 }
 
 // A Tiny on the page, in `figure`'s .machine. options: mem, phases (Next
-// is one phase, not a whole instruction), edit (the boxes can be typed
+// is one phase, not a whole instruction, and arrows show each number
+// going to or from memory), edit (the boxes can be typed
 // in, and there is a Run button).
 function tinyFigure(figure, { mem, phases = false, edit = false }) {
   const root = figure.querySelector('.machine');
@@ -79,7 +83,10 @@ function tinyFigure(figure, { mem, phases = false, edit = false }) {
      <div class="cpu"><h4>CPU</h4>
        <div class="cell a"><span class="no">A</span><output></output></div>
        <div class="cell pc"><span class="no">pc (next box)</span><output></output></div>
-       <h4>Printed</h4><div class="paper"></div></div></div>
+       ${phases ? '<div class="cell inst"><span class="no">instruction</span><output></output></div>' : ''}
+       <h4>Printed</h4><div class="paper"></div>
+       ${phases ? '<h4 class="trips"></h4>' : ''}</div>
+     ${phases ? '<svg class="trip" aria-hidden="true"></svg>' : ''}</div>
      <div class="say" aria-live="polite"></div>`;
   const find = q => root.querySelector(q);
   const cells = mem.map((v, i) => {
@@ -122,10 +129,39 @@ function tinyFigure(figure, { mem, phases = false, edit = false }) {
     find('.paper').textContent = s.out.join('  ');
     find('.say').innerHTML = s.say;
     if (phases) root.querySelectorAll('.phases span').forEach(p => p.classList.toggle('on', p.textContent === s.phase));
+    if (phases) {
+      find('.inst output').value = s.inst === null ? '-' : s.inst;
+      find('.inst').classList.toggle('changed', s.phase === 'fetch' && s.trip !== null);
+      find('.trips').textContent = `Trips to memory: ${s.trips}`;
+      drawTrip(s.trip);
+    }
     start.disabled = prev.disabled = f.step === 0;
     next.disabled = s.stopped;
     if (run) run.disabled = s.stopped;
   }
+  // The number on its way, as an arrow between its box and the CPU.
+  function drawTrip(trip) {
+    const svg = find('.trip'), area = find('.tiny').getBoundingClientRect();
+    if (!trip) { svg.innerHTML = ''; return; }
+    const edge = (el, right) => {
+      const r = el.getBoundingClientRect();
+      // beside each other: from side to side; stacked (a phone): bottom to top
+      return stacked ? [r.left + r.width / 2 - area.left, (right ? r.bottom : r.top) - area.top]
+                     : [(right ? r.right : r.left) - area.left, r.top + r.height / 2 - area.top];
+    };
+    const cpu = find('.' + trip.to);
+    const stacked = cpu.getBoundingClientRect().top > cells[TINY_BOXES - 1].getBoundingClientRect().bottom;
+    let from = edge(cells[trip.box], true), to = edge(cpu, false);
+    if (trip.store) [from, to] = [to, from];
+    const angle = Math.atan2(to[1] - from[1], to[0] - from[0]);
+    const wing = d => `${to[0] - 11 * Math.cos(angle + d)},${to[1] - 11 * Math.sin(angle + d)}`;
+    const mid = [(from[0] + to[0]) / 2, (from[1] + to[1]) / 2], w = 16 + 9.5 * String(trip.value).length;
+    svg.innerHTML = `<line x1="${from[0]}" y1="${from[1]}" x2="${to[0] - 6 * Math.cos(angle)}" y2="${to[1] - 6 * Math.sin(angle)}"/>` +
+      `<polygon points="${to} ${wing(0.45)} ${wing(-0.45)}"/>` +
+      `<rect x="${mid[0] - w / 2}" y="${mid[1] - 12}" width="${w}" height="24" rx="12"/><text x="${mid[0]}" y="${mid[1] + 5}">${trip.value}</text>`;
+  }
+  if (phases) new ResizeObserver(() => drawTrip(history[f.step].trip)).observe(root);
+
   const f = {
     step: 0,
     go(n) {

@@ -54,12 +54,14 @@ does the same three things for every instruction:</p>
   <li><b>Decode</b>: work out what that number means.</li>
   <li><b>Execute</b>: do it.</li>
 </ol>
-<p>Press Next and follow it.</p>
+<p>Press Next and follow it. An orange arrow is a number on its way between memory and the CPU.</p>
 <figure id="figAdd">
   <div class="machine"></div>
   <figcaption>Figure 1. Tiny adds two numbers. The blue outline is the instruction being worked on; yellow is what just
   changed. The left and right arrow keys work too.</figcaption>
 </figure>
+<p>Watch "add 11". It makes two trips to memory: one to fetch the instruction, and one to get the number in
+box 11. Memory is slow compared to a CPU, so we will count these trips again later.</p>
 <p>That is a whole computer. Every computer you have used runs this loop, billions of times a second.</p>
 <div class="aside">Nothing marks a box as program or as data. Box 10 holds 20 because we put it there, and box 0 holds
 110 for the same reason. The CPU treats a number as an instruction only because pc led to it.</div>
@@ -71,13 +73,29 @@ in cables and set switches, which could take days.</p>
 Manchester ran the first program stored that way. It was nicknamed the Baby. It had 32 boxes of memory and seven
 instructions, so it was not much bigger than Tiny.</p>
 
+<h2>One memory for both</h2>
+<p>A computer that keeps its program and its data in the same memory is called a <b>von Neumann machine</b>, after John
+von Neumann, who described the design in 1945. ENIAC's builders had worked on it too, and who deserves the credit is
+still argued over. Tiny is one, and so is the computer we will build.</p>
+<p>Something odd follows. If instructions are numbers in boxes, and a program can change boxes, then a program can
+change itself. In this one, box 3 holds 0, which is stop. So it should never print anything.</p>
+<figure id="figSelf">
+  <div class="machine"></div>
+  <figcaption>Figure 2. Box 1 stores a new instruction in box 3, before the CPU gets there. Next now runs a whole
+  instruction.</figcaption>
+</figure>
+<p>Early programs did this on purpose, and in Chapter 1 we will see why. Today programs rarely change themselves, but
+the idea is everywhere: loading an app means writing numbers into memory, and then running them.</p>
+<div class="aside">The other choice is a separate memory for instructions, called a <b>Harvard machine</b>. Many of the
+small chips inside toys and washing machines are built that way.</div>
+
 <h2>Going back</h2>
 <p>So far the CPU only moves forward, and a program of 5 instructions is over after 5 steps. Jump changes that. It puts
 another number in pc, so the CPU goes on from somewhere else, even from a box it has already been to.</p>
 <p>It jumps only when A is not 0. That makes it a decision too: go round again, or carry on.</p>
 <figure id="figLoop">
   <div class="machine"></div>
-  <figcaption>Figure 2. Counting down from 3. Next now runs a whole instruction.</figcaption>
+  <figcaption>Figure 3. Counting down from 3.</figcaption>
 </figure>
 <p>Four instructions printed three numbers. With 1000 in box 10, the same four would print a thousand. Going
 round like this is called a <b>loop</b>.</p>
@@ -90,11 +108,11 @@ Pick a task, and press Check when you think it works.</p>
   <p id="taskText" style="margin:4px 0 14px; max-width:760px; font-size:16px"></p>
   <div class="machine"></div>
   <div class="controls" style="margin:12px 0 0"><button type="button" id="check">Check</button><span id="verdict" aria-live="polite"></span></div>
-  <figcaption>Figure 3. Tiny, for you to program. Keep your numbers out of the way of your program: boxes 10 and up are
+  <figcaption>Figure 4. Tiny, for you to program. Keep your numbers out of the way of your program: boxes 10 and up are
   a good place.</figcaption>
 </figure>
 <details><summary>A hint for multiplying</summary>
-<p>6 times 7 is 6 added up 7 times. Keep a total in one box, and count down in another, as Figure 2 does. A can only
+<p>6 times 7 is 6 added up 7 times. Keep a total in one box, and count down in another, as Figure 3 does. A can only
 hold one of them at a time, so load and store each in turn.</p></details>
 <details><summary>One way to multiply</summary>
 <pre>0: 112   load 12       the total so far
@@ -107,6 +125,16 @@ hold one of them at a time, so load and store each in turn.</p></details>
 7: 112   load 12
 8: 500   print
 9: 0     stop</pre></details>
+
+<h2>What can't Tiny do?</h2>
+<p>With seven instructions, you might expect a long list. But Tiny couldn't multiply either, and you made it multiply.</p>
+<p>It turns out that very little is enough. If a computer can change its memory, and can choose what to do next by
+looking at a number, then with enough memory and time it can work out anything that any other computer can. Such a machine
+is called <b>Turing complete</b>, after Alan Turing, who worked this out in 1936, before there were computers to try it on.</p>
+<p>So a bigger computer is not one that can do more kinds of things. It is faster, and easier to write
+programs for.</p>
+<div class="aside">"Enough memory" is doing a lot of work there. Tiny's 20 boxes run out quickly, and even the largest
+computer's memory ends somewhere, so strictly speaking no real machine is Turing complete.</div>
 
 <h2>From Tiny to the real one</h2>
 <table>
@@ -125,12 +153,13 @@ A and back again. Would more registers help? That is Chapter 1.</p>
 <script>
 "use strict";
 tinyFigure(byId('figAdd'), { phases: true, mem: [110, 311, 212, 500, 0, 0, 0, 0, 0, 0, 20, 4] });
+tinyFigure(byId('figSelf'), { mem: [110, 203, 111, 0, 0, 0, 0, 0, 0, 0, 500, 7] });
 tinyFigure(byId('figLoop'), { mem: [110, 500, 411, 601, 0, 0, 0, 0, 0, 0, 3, 1] });
 
 // The tasks: what to do, the boxes to begin with, and the tests: each
 // puts numbers in some boxes and says what must be printed.
 const TASKS = [
-  { name: '1. Count from 5', text: 'This is the program from Figure 2. Change one box so that it prints 5 4 3 2 1.',
+  { name: '1. Count from 5', text: 'This is the program from Figure 3. Change one box so that it prints 5 4 3 2 1.',
     mem: [110, 500, 411, 601, 0, 0, 0, 0, 0, 0, 3, 1], tests: [[{}, [5, 4, 3, 2, 1]]] },
   { name: '2. Add three numbers', text: 'Boxes 10, 11 and 12 hold three numbers. Print their sum. (Check tries other numbers there too.)',
     mem: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 20, 30, 40], tests: [[{}, [90]], [{ 10: 1, 11: 2, 12: 5 }, [8]]] },

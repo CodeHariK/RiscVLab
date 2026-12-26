@@ -169,6 +169,24 @@ delegation, extensions), not the instructions.
       appendix, tinydbg --steps N --tab ... --screenshot for figures
       regenerated from the real code, and the questions asked along the
       way as asides.
+      Started in TinyLab/docs/book (Chapter 0).
+  - [ ] A chapter on pipelining: starting the next instruction before the
+        last one is finished (fetch, decode, execute overlapped), and
+        what gets in the way: an instruction that needs the result of
+        the one before, a branch (stalls, forwarding, prediction). Shows
+        what RISC's fixed-size, simple instructions are good for. Our
+        machine runs one instruction at a time, so this is a figure to
+        step through, not a change to it.
+  - [ ] A chapter on parallelism, the ways to do more at once: several
+        instructions per step (superscalar), one instruction on many
+        numbers (SIMD, vectors), and several cores (the next section).
+        In that order: pipelining, parallelism, then cores.
+  - [ ] A section on one core and many: why CPUs got faster by raising
+        the clock until the mid 2000s, the power wall that ended it, and
+        why chips got more cores instead; then what a second core would
+        change in TinyOS (turning interrupts off is no longer enough:
+        atomic instructions, spinlocks). Goes after the locks and
+        scheduler chapters (K4), where TinyOS counts on one CPU.
 - [ ] Debugger: step back by replay instead of an undo log. People step a
       few hundred instructions by hand, so: when stepping starts (the
       program opens, or a Run stops) save one snapshot (registers, pc,

@@ -1,0 +1,275 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Chapter 1: One register or many?</title>
+<link rel="stylesheet" href="book.css">
+<link rel="stylesheet" href="tiny.css">
+<link rel="stylesheet" href="machines.css">
+</head>
+<body>
+<main>
+<p class="chapter">Chapter 1</p>
+<h1>One register or many?</h1>
+<p>In Chapter 0 you made Tiny multiply. Each time round the loop it ran seven instructions:</p>
+<pre>load total       add x       store total
+load times       subtract 1  store times
+jump</pre>
+<p>Only two of them do any arithmetic. Four just move numbers in and out of A, because A is the only
+place to work, and there are two numbers to look after.</p>
+<p>That moving is slow. Memory is a long way from the CPU, and on a modern computer one trip can take as long as a hundred
+additions. So this chapter has one question: how can a CPU make fewer trips?</p>
+<p>We will try three machines on the same small job. With a = 7 and b = 3, work out</p>
+<pre>c = (a + b) * (a - b)</pre>
+<div class="aside">From here on we give memory boxes names, like a and c, and write instructions as words, not
+numbers. The machine still sees only numbers. A program called an <b>assembler</b> does the translating, and
+instructions written as words are called <b>assembly language</b>. These machines can also multiply.</div>
+
+<h2>One register</h2>
+<p>This is Tiny again. Every instruction works on A, so it only has to name one box. A register used this way is called
+an <b>accumulator</b>, because it is where a result builds up.</p>
+<figure><div id="mOne"></div>
+<figcaption>Figure 1. One register. Yellow is the line that just ran and what it changed; the blue mark is the next line.</figcaption></figure>
+<p>The trouble comes at line 3. A holds a - b, and now we need A for a + b. There is nowhere else to put
+the first answer, so it goes to memory, to be fetched again three lines later.</p>
+<p>Under the figure is the count. Every instruction is one trip, to fetch it. Every number read or written is another.</p>
+
+<h2>A pile of numbers</h2>
+<p>What if the CPU could hold several numbers, without having to say which is which? Think of a pile of plates. You can
+put one on top, and you can take the top one off. That is all.</p>
+<p>Such a pile is called a <b>stack</b>. Putting a number on is <b>push</b>, and taking one off is <b>pop</b>. Arithmetic
+takes the top two numbers and puts the answer back.</p>
+<figure><div id="mStack"></div>
+<figcaption>Figure 2. A stack. Look at add, sub and mul: they name nothing at all.</figcaption></figure>
+<p>This time a + b waits quietly in the pile while a - b is worked out, and nothing extra goes to memory. But add
+used up a and b, so we had to push them both again.</p>
+<p>Machines like this were built in the 1960s, and the idea is still in use. The programs that run Java and
+WebAssembly work this way. A stack is also just right for remembering where to go back to when one piece of code calls
+another, and we will meet it again there.</p>
+
+<h2>Several registers</h2>
+<p>The third idea is the plainest. Have several registers, and let each instruction say which ones it means:
+<code>add r3, r1, r2</code> is "add r1 and r2, and put the answer in r3".</p>
+<figure><div id="mRegs"></div>
+<figcaption>Figure 3. Several registers. After the first two lines, a and b stay in r1 and r2 for as long as they are needed.</figcaption></figure>
+<p>a and b are each fetched once. All the arithmetic happens inside the CPU, and only the answer goes back.</p>
+<table>
+  <tr><th></th><th>Instructions</th><th>Numbers</th><th>Trips</th></tr>
+  <tbody id="tCompare"></tbody>
+</table>
+<p>For one small formula that is a nice saving. In a loop it is much more.</p>
+
+<h2>Multiplying again</h2>
+<p>Here is your loop from Chapter 0, next to the same loop with registers. Press Run on both.</p>
+<figure>
+  <div class="two">
+    <div><h3>One register</h3><div id="mLoopOne"></div></div>
+    <div><h3>Several registers</h3><div id="mLoopRegs"></div></div>
+  </div>
+  <figcaption>Figure 4. 6 times 7, by adding. <code>set</code> is new: it puts a number written in the instruction itself
+  into a register.</figcaption>
+</figure>
+<p>With registers, the loop touches memory only to fetch its own instructions. Every number it needs is already inside.</p>
+
+<h2>A register can hold an address</h2>
+<p>Registers fix a second problem. Suppose you have a list of numbers in boxes 14, 15 and 16, and want to print them all. A
+loop is the natural way. But "load 14" always loads box 14. How can the same instruction load 15 the next time?</p>
+<p>On Tiny there is only one way, and you saw it in Chapter 0: the program has to change itself.</p>
+<figure id="figSelf"><div class="machine"></div>
+<figcaption>Figure 5. Tiny prints a list. Watch box 0: the program loads its own first instruction, adds 1 to it and stores it
+back. Box 13 holds 117, to tell when the list is over.</figcaption></figure>
+<p>This is how early programs went through lists. It works, but it is hard to read, and easy to get wrong.</p>
+<p>The better way is to keep the address in a register. <code>load r1, [r2]</code> means "look in r2 for the number of a
+box, and load that box". To move along the list, add 1 to r2. The program itself never changes.</p>
+<figure><div id="mList"></div>
+<figcaption>Figure 6. The same list, with its address in r2.</figcaption></figure>
+<p>This came early: a computer in Manchester had registers for addresses in 1949, a year after the Baby. A register that
+holds an address is called a <b>pointer</b>, and almost everything in this book will use one.</p>
+
+<h2>Why not a million of them?</h2>
+<p>If registers are so good, why have any other memory? There are two reasons.</p>
+<ul>
+  <li><b>They have to be named.</b> <code>add r3, r1, r2</code> names three registers, and the names take up room in the
+  instruction. With a million registers, each name would be longer than the rest of the instruction.</li>
+  <li><b>They are fast because they are few.</b> The more boxes there are to choose from, the longer it takes to
+  reach one.</li>
+</ul>
+<p>So designers pick a number in between. Ours has 32. That is enough for most loops, and small enough that three
+names fit easily.</p>
+
+<h2>Your turn</h2>
+<p>Here is a machine with six registers. Type a program, one instruction to a line.</p>
+<table>
+  <tr><td><code>load r1, a</code></td><td>box a into r1</td><td><code>add r3, r1, r2</code></td><td>r1 + r2 into r3 (also <code>sub</code>, <code>mul</code>)</td></tr>
+  <tr><td><code>store r1, a</code></td><td>r1 into box a</td><td><code>loop:</code></td><td>gives the next line a name</td></tr>
+  <tr><td><code>load r1, [r2]</code></td><td>the box whose number is in r2</td><td><code>jump r1, loop</code></td><td>if r1 is not 0, go to loop</td></tr>
+  <tr><td><code>set r1, 5</code></td><td>5 into r1</td><td><code>print r1</code>, <code>stop</code></td><td></td></tr>
+</table>
+<figure id="figYours">
+  <div class="controls" id="tasks"></div>
+  <p id="taskText" style="margin:4px 0 14px; max-width:760px; font-size:16px"></p>
+  <div id="mYours"></div>
+  <div class="controls" style="margin:12px 0 0"><button type="button" id="check">Check</button><span id="verdict" aria-live="polite"></span></div>
+  <figcaption>Figure 7. Your machine. The blue line runs next.</figcaption>
+</figure>
+<details><summary>A hint for adding up a list</summary>
+<p>Start from Figure 6. Print once, at the end, and keep a total in another register.</p></details>
+<details><summary>One way to add up the list</summary>
+<pre>set r1, 14       # where the list is
+set r2, 4        # how many are left
+set r3, 1
+set r4, 0        # the total
+loop:
+load r5, [r1]
+add r4, r4, r5
+add r1, r1, r3
+sub r2, r2, r3
+jump r2, loop
+print r4
+stop</pre></details>
+
+<h2>What we have now</h2>
+<ul>
+  <li>Trips to memory are slow, and a CPU's registers are how it avoids them.</li>
+  <li>One register, a stack and several registers can all do the same jobs. They differ in how often they go to memory, and in
+  how much each instruction has to say.</li>
+  <li>A register can hold an address, and that is how a program goes through a list.</li>
+</ul>
+<p>The computer we build has several registers. But so did a great many others, and they were very different from each other. How
+much should one instruction do? That argument is Chapter 2.</p>
+<div class="pages"><a href="00_what_is_a_computer.html">Chapter 0: What is a computer?</a><span></span></div>
+</main>
+
+<script src="book.js"></script>
+<script src="tiny.js"></script>
+<script src="machines.js"></script>
+<script>
+"use strict";
+const ONE = `load a
+sub b
+store tmp
+load a
+add b
+mul tmp
+store c`;
+const STACK = `push a
+push b
+add
+push a
+push b
+sub
+mul
+pop c`;
+const REGS = `load r1, a
+load r2, b
+add r3, r1, r2
+sub r4, r1, r2
+mul r3, r3, r4
+store r3, c`;
+const LOOP_ONE = `loop:
+load total
+add x
+store total
+load times
+sub one
+store times
+jump loop
+load total
+print
+stop`;
+const LOOP_REGS = `load r1, x
+load r2, times
+set r3, 1
+set r4, 0
+loop:
+add r4, r4, r1
+sub r2, r2, r3
+jump r2, loop
+print r4
+stop`;
+const LIST = `set r2, 14       # where the list is
+set r3, 1
+set r4, 3        # how many are left
+loop:
+load r1, [r2]
+print r1
+add r2, r2, r3   # the next box
+sub r4, r4, r3
+jump r4, loop
+stop`;
+const abc = { a: 7, b: 3, c: 0 };
+machineFigure(byId('mOne'), { kind: 'one', source: ONE, mem: { ...abc, tmp: 0 } });
+machineFigure(byId('mStack'), { kind: 'stack', source: STACK, mem: abc });
+machineFigure(byId('mRegs'), { kind: 'regs', source: REGS, mem: abc, regs: ['r1', 'r2', 'r3', 'r4'] });
+machineFigure(byId('mLoopOne'), { kind: 'one', source: LOOP_ONE, mem: { x: 6, times: 7, total: 0, one: 1 }, run: true });
+machineFigure(byId('mLoopRegs'), { kind: 'regs', source: LOOP_REGS, mem: { x: 6, times: 7 }, regs: ['r1', 'r2', 'r3', 'r4'], run: true });
+tinyFigure(byId('figSelf'), { mem: [114, 500, 100, 312, 200, 413, 600, 0, 0, 0, 0, 0, 1, 117, 5, 8, 2] });
+machineFigure(byId('mList'), { kind: 'regs', source: LIST, mem: { 14: 5, 15: 8, 16: 2 }, regs: ['r1', 'r2', 'r3', 'r4'] });
+
+// The table is counted by running the figures' own programs.
+byId('tCompare').innerHTML = [['One register', 'one', ONE, { ...abc, tmp: 0 }], ['Stack', 'stack', STACK, abc], ['Several registers', 'regs', REGS, abc]]
+  .map(([name, kind, source, mem]) => {
+    const s = machineRun(kind, source, mem);
+    return `<tr><td>${name}</td><td>${s.instructions}</td><td>${s.numbers}</td><td><b>${s.instructions + s.numbers}</b></td></tr>`;
+  }).join('');
+
+// The tasks. A test: what is in some boxes before, and what must be
+// printed (out) or in boxes afterwards (mem).
+const TASKS = [
+  { name: '1. Swap', text: 'Swap the numbers in x and y. (With one register you would need a spare box to do this.)',
+    mem: { x: 12, y: 34 }, source: '# r1 and r2 can hold both at once\n', tests: [{ before: {}, mem: { x: 34, y: 12 } }, { before: { x: 5, y: 9 }, mem: { x: 9, y: 5 } }] },
+  { name: '2. Add up a list', text: 'Boxes 14 to 17 hold four numbers. Print their sum, using a loop. (Check tries other numbers there too.)',
+    mem: { 14: 5, 15: 8, 16: 2, 17: 10 }, source: 'set r1, 14       # where the list is\nset r2, 4        # how many are left\n',
+    tests: [{ before: {}, out: [25] }, { before: { 14: 1, 15: 2, 16: 3, 17: 40 }, out: [46] }] },
+  { name: 'Anything', text: 'Write anything you like.', mem: { a: 7, b: 3, c: 0, 14: 5, 15: 8, 16: 2 }, source: 'load r1, a\nprint r1\nstop\n', tests: null },
+];
+const yours = machineFigure(byId('mYours'), { kind: 'regs', source: '', mem: TASKS[0].mem, edit: true });
+const saved = new Map();
+let task = null;
+const taskButtons = TASKS.map(t => {
+  const b = document.createElement('button');
+  b.type = 'button'; b.textContent = t.name;
+  b.onclick = () => choose(t);
+  byId('tasks').appendChild(b);
+  return b;
+});
+function choose(t) {
+  if (task) saved.set(task, yours.source());
+  task = t;
+  yours.load(saved.get(t) ?? t.source, t.mem);
+  taskButtons.forEach((b, i) => {
+    const on = TASKS[i] === t;
+    b.setAttribute('aria-pressed', on);
+    b.style.cssText = on ? 'background:#1d5fc4;border-color:#1d5fc4;color:#fff' : '';
+  });
+  byId('taskText').textContent = t.text;
+  byId('verdict').textContent = '';
+  byId('check').hidden = !t.tests;
+}
+byId('check').onclick = () => {
+  const verdict = byId('verdict');
+  const no = why => { verdict.className = 'notyet'; verdict.innerHTML = 'Not yet. ' + why; };
+  const boxes = o => Object.entries(o).map(([k, v]) => `${v} in ${k}`).join(' and ');
+  let first = null;
+  for (const t of task.tests) {
+    const mem = { ...task.mem, ...t.before }, s = machineRun('regs', yours.source(), mem);
+    const given = Object.keys(t.before).length ? `Starting with ${boxes(t.before)}: ` : '';
+    if (s.error) return no(s.error);
+    if (!s.stopped) return no(given + 'it never stopped.');
+    if (s.failed) return no(given + s.say);
+    if (t.out && s.out.join() !== t.out.join()) return no(`${given}it should print ${t.out.join(' ')}, but it printed ${s.out.slice(0, 8).join(' ') || 'nothing'}.`);
+    if (t.mem) {
+      const now = Object.fromEntries(Object.keys(t.mem).map(k => [k, s.mem[k]]));
+      if (Object.keys(t.mem).some(k => now[k] !== t.mem[k])) return no(`${given}there should be ${boxes(t.mem)}, but there is ${boxes(now)}.`);
+    }
+    first = first || s;
+  }
+  verdict.className = 'good';
+  verdict.textContent = `It works! ${tripsText(first)}.`;
+};
+byId('figYours').addEventListener('input', () => { byId('verdict').textContent = ''; });
+choose(TASKS[0]);
+</script>
+</body>
+</html>

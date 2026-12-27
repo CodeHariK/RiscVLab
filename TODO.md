@@ -170,6 +170,14 @@ delegation, extensions), not the instructions.
       regenerated from the real code, and the questions asked along the
       way as asides.
       Started in TinyLab/docs/book (Chapter 0).
+  - [ ] Maybe port the machine (TinyLab/machine, and a small tinyemu) to
+        C, so the whole book is in one language: TinyOS is C already.
+        Decide at Chapter 3, whose code is short: show it in Odin and in
+        C and see which reads better. If yes, port after TinyOS (the
+        machine may still change while it is written), checked by the
+        same tests and by comparing traces. The debugger stays in Odin:
+        readers only use it, and Odin can call C, so it could run on the
+        C machine, and there would be one machine again.
   - [ ] A chapter on pipelining: starting the next instruction before the
         last one is finished (fetch, decode, execute overlapped), and
         what gets in the way: an instruction that needs the result of

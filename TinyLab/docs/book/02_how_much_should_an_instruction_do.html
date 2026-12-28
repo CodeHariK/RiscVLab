@@ -1,0 +1,299 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Chapter 2: How much should an instruction do?</title>
+<link rel="stylesheet" href="book.css">
+<style>
+  .bytes { display:flex; flex-wrap:wrap; gap:4px; margin:10px 0; }
+  .bytes button { font:600 17px ui-monospace,SFMono-Regular,Menlo,Consolas,monospace; padding:8px 11px; }
+  .bytes button.found { background:#dce9fc; border-color:#2a6fdb; }
+  .bytes button.found.odd { background:#fbe9d9; border-color:#c4620a; }
+  .bytes button.start { box-shadow:0 0 0 1.5px currentColor; }
+  .on { background:#1d5fc4 !important; border-color:#1d5fc4; color:#fff; }
+  .pages { display:flex; justify-content:space-between; gap:20px; margin-top:56px; border-top:1px solid var(--line); padding-top:14px; }
+</style>
+</head>
+<body>
+<main>
+<p class="chapter">Chapter 2</p>
+<h1>How much should an instruction do?</h1>
+<p>In Chapter 1 the machine with several registers won. But that leaves a lot open. Should it have one instruction that
+adds a number straight to memory, or make you load, add and store? Should there be fifty instructions, or five hundred?</p>
+<p>People argued about this for years. This chapter is about the two answers they gave, and the one we will build.</p>
+
+<div class="aside"><b>Real memory.</b> On a real computer, each box holds a small number, from 0 to 255. That is called
+a <b>byte</b>. Four boxes in a row together can hold numbers up to about 4 billion. In this chapter you will see bytes written with
+two characters, like <code>e6</code> or <code>10</code>. You don't need to read them yet. Just count them.</div>
+
+<h2>A real one: the NES</h2>
+<p>The Nintendo Famicom came out in Japan in 1983, and as the NES in America two years later. Its CPU is a version of a chip
+from 1975, the <b>6502</b>, which became popular because it was very cheap.</p>
+<table>
+  <tr><th></th><th>Tiny</th><th>NES</th><th>The computer we build</th></tr>
+  <tr><td>Memory in the machine</td><td>20 boxes</td><td>2 thousand</td><td>about 33 million</td></tr>
+  <tr><td>Registers to work with</td><td>1</td><td>3, called A, X and Y</td><td>32</td></tr>
+  <tr><td>Largest number in a register</td><td>-</td><td>255</td><td>about 4 billion</td></tr>
+</table>
+<p>A is the same as Tiny's A. X and Y are for counting, and for going through lists as in Chapter 1. With so few
+registers, a game kept nearly everything in memory, and the 6502 has instructions that work on memory directly.</p>
+
+<h2>One answer: do more</h2>
+<p>In the 1960s and 70s, memory was small and expensive, and people wrote a lot of code by hand. So each new CPU got
+instructions that did more. A program needed fewer of them, took less memory, and was easier to write.</p>
+<p>Two famous ones are the VAX, from 1977, and Intel's x86, from 1978, whose descendants run most PCs today. The VAX had
+hundreds of instructions. One of them worked out a whole polynomial.</p>
+
+<h2>The other answer: do less</h2>
+<p>By the end of the 1970s, most code was written by compilers, programs that turn a language like C into instructions.
+When people looked at what compilers produced, it was nearly all simple: load, store, add, compare, jump. The clever
+instructions were hardly used.</p>
+<p>So groups at IBM, Berkeley and Stanford tried the opposite. Keep only simple instructions, and make those very fast:</p>
+<ul>
+  <li>Only load and store touch memory. Everything else works on registers.</li>
+  <li>There are plenty of registers.</li>
+  <li>Every instruction is the same size.</li>
+</ul>
+<p>Berkeley called this a <b>reduced instruction set computer</b>, or <b>RISC</b>. The older kind became known as
+<b>complex</b>: <b>CISC</b>.</p>
+
+<h2>The same job on three CPUs</h2>
+<p>A box in memory holds 41. Add 1 to it.</p>
+<figure>
+  <div class="controls" id="ctlAdd"></div>
+  <div class="canvas"><canvas id="cvAdd"></canvas></div>
+  <div class="say" id="sayAdd"></div>
+  <figcaption>Figure 1. In purple, the bytes of each instruction, as they are in memory.</figcaption>
+</figure>
+<p>All three do the same work: read the number, add 1, write it back. The first two say it in one instruction. RISC-V, the
+RISC we will build, needs three, and six times as many bytes as the 6502.</p>
+<p>So what does it get in return?</p>
+
+<h2>Finding the next instruction</h2>
+<p>You be the CPU. Here is a 6502 program in memory. Its instructions are 1, 2 or 3 bytes long, and only the first byte
+tells you which:</p>
+<table>
+  <tr><td><code>a5</code> <code>69</code> <code>85</code></td><td>2 bytes</td></tr>
+  <tr><td><code>18</code> <code>e8</code> <code>60</code></td><td>1 byte</td></tr>
+  <tr><td><code>4c</code></td><td>3 bytes</td></tr>
+</table>
+<figure>
+  <p style="margin:0">The first instruction starts at the first byte. Click the byte where the next one starts, and go on to the end.</p>
+  <div class="bytes" id="hunt"></div>
+  <div class="say" id="sayHunt" aria-live="polite"></div>
+  <div class="controls" style="margin:10px 0 0"><button type="button" id="again">Again</button></div>
+  <figcaption>Figure 2. Where does each instruction start?</figcaption>
+</figure>
+<p>You had to do them in order. There is no way to know where the fourth one starts before working out the first three. Now the
+same three CPUs side by side:</p>
+<figure>
+  <div class="controls" id="ctlStarts"></div>
+  <div class="canvas"><canvas id="cvStarts"></canvas></div>
+  <div class="say" id="sayStarts"></div>
+  <figcaption>Figure 3. Finding every instruction.</figcaption>
+</figure>
+<p>RISC-V instructions are all 4 bytes, so they start at 0, 4, 8, 12 and so on. A fast chip can use that to look at several
+at once. We get something from it too: in the machine we write, fetch will be "read 4 bytes", with nothing to work out.</p>
+
+<h2>So who won?</h2>
+<p>Nobody, or both. For about thirty years, chips for PCs have split their big x86 instructions into small simple steps, and run
+those. They are CISC on the outside and much like RISC on the inside. Phones use ARM, which began as a RISC in 1985
+and has since grown a great many instructions.</p>
+<p>And the 6502? It has few instructions, all simple, but also few registers, and arithmetic straight on memory. It
+doesn't fit either name. It was made to be cheap.</p>
+<div class="aside">Look for these CPUs in game consoles: the first PlayStation and the Nintendo 64 used MIPS, the RISC that came out of the
+work at Stanford.</div>
+
+<h2>RISC-V</h2>
+<p>RISC-V, said "risk five", began at Berkeley in 2010. It is the fifth RISC designed there. We use it for two reasons:</p>
+<ul>
+  <li><b>It is small.</b> About 40 instructions are enough for a complete computer. Everything else is optional.</li>
+  <li><b>It is open.</b> Anyone may read how it works, and build one.</li>
+</ul>
+
+<h2>Why 32 registers?</h2>
+<p>Chapter 1 said that a register's name takes up room in the instruction. Now we can see how much.</p>
+<p>An instruction is 4 bytes, which is 32 <b>bits</b>, 32 places for a 0 or a 1. A name made of 1 bit can tell 2 registers apart. With 2
+bits it is 4, then 8, 16, and with 5 bits, 32. Each extra bit doubles the number.</p>
+<p>Try different numbers of registers, and watch what is left.</p>
+<figure>
+  <div class="controls" id="counts"></div>
+  <div class="canvas"><canvas id="cvBits"></canvas></div>
+  <div class="say" id="sayBits"></div>
+  <figcaption>Figure 4. Two RISC-V instructions, 32 bits each. The first adds two registers. The second adds a number written in the
+  instruction itself, like Chapter 1's <code>set</code>. (The real ones have the same parts, in another order.)</figcaption>
+</figure>
+<p>With too few registers, a program keeps going back to memory. With too many, the names push out everything else, and the
+numbers an instruction can hold become too small to be useful. 32 is a good place in between, and most RISCs
+chose it.</p>
+<p>RISC-V calls its registers <code>x0</code> to <code>x31</code>. One of them is odd: <code>x0</code> is always 0, whatever you put in it. That sounds
+like a waste, but it saves instructions. RISC-V has no "copy a register", for example, because adding <code>x0</code> does the
+same.</p>
+<p>The others also have second names, like <code>sp</code> and <code>a0</code>, which say what each is usually for. We will need them when one
+piece of code calls another, and they get a chapter of their own.</p>
+
+<h2>What we have now</h2>
+<ul>
+  <li>CISC instructions do more each. RISC instructions do less, and are easier to read and run quickly.</li>
+  <li>RISC-V is a small RISC: every instruction is 4 bytes, and only load and store touch memory.</li>
+  <li>It has 32 registers because 5 bits is a good size for a name.</li>
+</ul>
+<p>That is enough reading. In Chapter 3 we start building.</p>
+<div class="pages"><a href="01_one_register_or_many.html">Chapter 1: One register or many?</a><span></span></div>
+</main>
+
+<script src="book.js"></script>
+<script>
+"use strict";
+// ---------------------------------------------------------------- Figure 1: add 1 on three CPUs
+// One column per CPU. Its states are written out: registers, memory, and
+// which of them the instruction changed.
+const CPUS = [
+  { title: '6502 (NES)', sub: 'the number is in box 16', regs: ['A', 'X', 'Y'],
+    code: [['inc 16', 'e6 10', 'Read box 16, add 1, write it back. No register changes.']],
+    states: [[[0, 0, 0], 41], [[0, 0, 0], 42]] },
+  { title: 'x86', sub: 'ebx holds the address of the number', regs: ['eax', 'ebx'],
+    code: [['add dword [ebx], 1', '83 03 01', 'The same, for a box whose address is in ebx.']],
+    states: [[[0, 1000], 41], [[0, 1000], 42]] },
+  { title: 'RISC-V', sub: 'x8 holds the address of the number', regs: ['x5', 'x8'],
+    code: [['lw   x5, 0(x8)', '83 22 04 00', 'Load the number into x5.'],
+           ['addi x5, x5, 1', '93 82 12 00', 'Add 1 to x5. Memory still has 41.'],
+           ['sw   x5, 0(x8)', '23 20 54 00', 'Store x5 back.']],
+    states: [[[0, 1000], 41], [[41, 1000], 41], [[42, 1000], 41], [[42, 1000], 42]] },
+];
+{
+  const W = 1100, H = 290, g = setup(byId('cvAdd'), W, H), COL = 352, GAP = 22;
+  const cell = (x, y, name, value, changed) => {
+    box(g, x, y, 70, 42, { fill: changed ? C.now : '#fff', stroke: changed ? C.orange : C.line, width: changed ? 2 : 1.2 });
+    text(g, name, x + 35, y + 15, { px: 11.5, color: C.mute, align: 'center' });
+    text(g, String(value), x + 35, y + 34, { px: 15, mono: true, bold: true, align: 'center' });
+  };
+  stepper(byId('ctlAdd'), 3, step => {
+    g.clearRect(0, 0, W, H);
+    const says = CPUS.map((c, i) => {
+      const x = i * (COL + GAP), at = Math.min(step, c.code.length), fresh = step > 0 && step <= c.code.length;
+      const [regs, mem] = c.states[at], [regs0, mem0] = c.states[fresh ? at - 1 : at];
+      box(g, x + 1, 1, COL - 2, H - 2, { stroke: '#e0e4e9', r: 8 });
+      text(g, c.title, x + 16, 26, { px: 15, bold: true });
+      text(g, c.sub, x + 16, 45, { px: 12.5, color: C.mute });
+      c.code.forEach(([name, bytes], j) => {
+        const y = 58 + j * 25, ran = fresh && j === at - 1;
+        if (ran) box(g, x + 10, y, COL - 20, 23, { fill: C.now, stroke: C.now, r: 4 });
+        text(g, name, x + 18, y + 16, { px: 13.5, mono: true, bold: ran, color: j < at ? C.ink : '#6f7a86' });
+        text(g, bytes, x + COL - 18, y + 16, { px: 12.5, mono: true, color: C.purple, align: 'right' });
+      });
+      text(g, 'registers', x + 16, 160, { px: 12.5, color: C.mute });
+      c.regs.forEach((r, j) => cell(x + 16 + j * 76, 168, r, regs[j], regs[j] !== regs0[j]));
+      text(g, 'memory', x + 262, 160, { px: 12.5, color: C.mute });
+      cell(x + 262, 168, i === 0 ? '16' : '1000', mem, mem !== mem0);
+      const bytes = c.code.slice(0, at).reduce((n, [, b]) => n + b.split(' ').length, 0), done = at === c.code.length;
+      text(g, `${at} instruction${at === 1 ? '' : 's'}, ${bytes} bytes${done ? ': done' : ''}`, x + 16, H - 24, { px: 13.5, bold: true, color: done ? C.green : C.ink });
+      return `<b>${c.title}:</b> ` + (step === 0 ? 'ready.' : fresh ? c.code[at - 1][2] : 'done.');
+    });
+    byId('sayAdd').innerHTML = says.join('<br>');
+  });
+}
+
+// ---------------------------------------------------------------- Figures 2 and 3: where instructions start
+const STREAMS = [
+  { name: '6502', code: [['a5 10', 'load A'], ['18', 'clear carry'], ['69 05', 'add 5'], ['85 10', 'store A'], ['e8', 'add 1 to X'], ['4c 00 c0', 'jump'], ['60', 'return']] },
+  { name: 'x86', code: [['55', 'push'], ['89 e5', 'copy'], ['8b 45 08', 'load'], ['83 c0 05', 'add 5'], ['5d', 'pop'], ['c3', 'return']] },
+  { name: 'RISC-V', fixed: true, code: [['83 22 04 00', 'load'], ['93 82 12 00', 'add 1'], ['23 20 54 00', 'store'], ['67 80 00 00', 'return']] },
+];
+{
+  const code = STREAMS[0].code, bytes = code.flatMap(([b]) => b.split(' '));
+  const starts = []; let n = 0;
+  for (const [b] of code) { starts.push(n); n += b.split(' ').length; }
+  let found = 1;  // how many starts have been found
+  const say = (s, cls = '') => { byId('sayHunt').innerHTML = `<span style="${cls}">${s}</span>`; };
+  const buttons = bytes.map((v, i) => {
+    const b = document.createElement('button');
+    b.type = 'button'; b.textContent = v; b.setAttribute('aria-label', `byte ${i}: ${v}`);
+    b.onclick = () => {
+      if (found === starts.length) return;
+      const last = starts[found - 1], length = starts[found] - last;
+      if (i === starts[found]) {
+        found++; draw();
+        if (found === starts.length) say('All seven found. You had to read every one of them on the way.', 'color:#137a42;font-weight:600');
+        else say(`Yes: ${bytes[last]} is ${length} byte${length === 1 ? '' : 's'} long, so the next one starts here, with ${v}.`);
+      } else if (i <= last) say('That one is already found. Look further on.');
+      else say(`Not there. The last one you found starts with ${bytes[last]}. How long is it, in the table above?`, 'color:#c92a2a');
+    };
+    byId('hunt').appendChild(b);
+    return b;
+  });
+  function draw() {
+    buttons.forEach((b, i) => {
+      const k = starts.findLastIndex(s => s <= i), known = k < found - 1 || found === starts.length;
+      b.className = (known ? 'found' + (k % 2 ? ' odd' : '') : '') + (starts[k] === i && k < found ? ' start' : '');
+    });
+  }
+  byId('again').onclick = () => { found = 1; draw(); say('The first one starts with a5.'); };
+  byId('again').onclick();
+}
+{
+  const W = 1100, H = 300, g = setup(byId('cvStarts'), W, H), CW = 58, X0 = 100;
+  stepper(byId('ctlStarts'), 7, step => {
+    g.clearRect(0, 0, W, H);
+    STREAMS.forEach((s, r) => {
+      const y = 22 + r * 94;
+      text(g, s.name, 16, y + 25, { px: 15, bold: true });
+      let b = 0;
+      s.code.forEach(([bytes, name], i) => {
+        const known = s.fixed ? step > 0 : i < step, now = !s.fixed && i === step - 1, color = [C.blue, C.orange][i % 2];
+        const list = bytes.split(' '), x = X0 + b * CW;
+        list.forEach((v, j) => {
+          g.fillStyle = known ? tint(color, now ? 0.3 : 0.14) : '#fff'; g.fillRect(x + j * CW, y, CW, 38);
+          g.strokeStyle = C.line; g.lineWidth = 1; g.strokeRect(x + j * CW + 0.5, y + 0.5, CW, 38);
+          text(g, v, x + (j + 0.5) * CW, y + 25, { px: 15, mono: true, align: 'center' });
+        });
+        if (known) {
+          box(g, x + 1.5, y + 1, list.length * CW - 3, 37, { fill: 'rgba(0,0,0,0)', stroke: color, width: 2.2, r: 4 });
+          // short instructions' names take turns on two lines, so they don't collide
+          text(g, name, x + 3, y + (!s.fixed && i % 2 ? 72 : 55), { px: 12.5, color });
+        }
+        b += list.length;
+      });
+    });
+    byId('sayStarts').textContent = step === 0 ? 'Three programs, as bytes.'
+      : step === 1 ? 'RISC-V is finished already: every 4 bytes, without looking at one of them. The others have found one instruction each.'
+      : step < 7 ? 'The 6502 and x86 go on, one instruction at a time.' : 'All found.';
+  });
+}
+
+// ---------------------------------------------------------------- Figure 4: how many registers?
+{
+  const W = 1100, H = 218, g = setup(byId('cvBits'), W, H), CW = 31, X0 = 54;
+  function draw(count) {
+    const n = Math.log2(count), free = 32 - 10 - 2 * n, spare = 32 - 10 - 3 * n, max = 2 ** (free - 1);
+    g.clearRect(0, 0, W, H);
+    const row = (y, title, parts) => {
+      text(g, title, X0, y - 10, { px: 14, bold: true });
+      let x = X0;
+      for (const [bits, name, color] of parts) {
+        g.fillStyle = tint(color, 0.16); g.fillRect(x, y, bits * CW, 38);
+        for (let i = 0; i <= bits; i++) line(g, x + i * CW, y, x + i * CW, y + 38, '#dfe3e8');
+        g.strokeStyle = color; g.lineWidth = 2; g.strokeRect(x + 1, y + 1, bits * CW - 2, 36);
+        text(g, name, x + bits * CW / 2, y + 24, { px: 13, bold: true, color, align: 'center' });
+        text(g, bits === 1 ? '1 bit' : `${bits} bits`, x + bits * CW / 2, y + 54, { px: 12, color: C.mute, align: 'center' });
+        x += bits * CW;
+      }
+    };
+    const op = [10, 'which instruction', C.mute];
+    row(34, 'add x3, x1, x2', [op, [n, 'x3', C.blue], [n, 'x1', C.blue], [n, 'x2', C.blue]].concat([[spare, 'free', C.green]]));
+    row(142, 'addi x3, x1, 5', [op, [n, 'x3', C.blue], [n, 'x1', C.blue], [free, 'the number', C.orange]]);
+    byId('sayBits').innerHTML = `<b>${count} registers:</b> a name takes ${n} bits. An <code>addi</code> can hold numbers from ${-max} to ${max - 1}.` +
+      (count === 32 ? ' This is RISC-V. (It uses the free bits of the first one to tell add, subtract and others apart.)' : count < 32 ? ' More room for the number, but less room to work.' : ' Plenty of room to work, but larger numbers need extra instructions.');
+    [...byId('counts').children].forEach(b => { const on = b.textContent === String(count); b.className = on ? 'on' : ''; b.setAttribute('aria-pressed', on); });
+  }
+  for (const count of [8, 16, 32, 64, 128]) {
+    const b = document.createElement('button');
+    b.type = 'button'; b.textContent = count; b.onclick = () => draw(count);
+    byId('counts').appendChild(b);
+  }
+  draw(32);
+}
+</script>
+</body>
+</html>

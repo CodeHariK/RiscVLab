@@ -1,0 +1,85 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Appendix: A timeline</title>
+<link rel="stylesheet" href="book.css">
+</head>
+<body>
+<main>
+<p class="chapter">Appendix</p>
+<h1>A timeline</h1>
+<p>The machines and ideas this book mentions, and a few of their neighbours.</p>
+<figure>
+  <div class="canvas"><canvas id="cvTime"></canvas></div>
+  <div class="say" id="sayTime"></div>
+  <figcaption>Click one to read about it. Years are when a machine first ran or was announced.</figcaption>
+</figure>
+</main>
+<script src="book.js"></script>
+<script>
+"use strict";
+// ---------------------------------------------------------------- the timeline
+const EVENTS = [
+  // year, row, name, colour, what to say
+  [1945, 0, 'ENIAC', C.mute, 'Programmed with cables and switches: no program in memory yet.'],
+  [1946, 1, 'Stack (idea)', C.blue, 'Alan Turing describes "burying" return addresses and "unburying" them, for a computer not yet built.'],
+  [1948, 2, 'Baby', C.orange, 'The Manchester Baby runs the first program kept in electronic memory. One accumulator, seven instructions.'],
+  [1949, 3, 'Index registers', C.blue, 'The Manchester Mark 1: a register added to an address, so loops over an array no longer change their own code.'],
+  [1949, 4, 'EDSAC', C.orange, 'A practical stored-program computer with a library of subroutines. Each wrote its own jump back to the caller.'],
+  [1951, 0, 'Microcode (idea)', C.blue, 'Maurice Wilkes proposes building a CPU\'s control as a small program inside it.'],
+  [1955, 2, 'Interrupts', C.blue, 'In the mid 1950s: a device can ask for attention, instead of the program asking it again and again.'],
+  [1961, 0, 'Burroughs B5000', C.orange, 'A machine built around a stack, meant to be programmed in a high-level language.'],
+  [1962, 1, 'Atlas: paging', C.blue, 'Paging and a supervisor program: memory divided into pages, brought in when they are needed.'],
+  [1964, 2, 'System/360', C.orange, 'Sixteen general registers, and one instruction set for a whole range of computers, small and large.'],
+  [1970, 0, 'PDP-11', C.orange, 'Eight registers, one of them the stack pointer, used by calls and interrupts. Unix grew up on it.'],
+  [1971, 1, 'Intel 4004', C.orange, 'A CPU on one chip, made for a calculator.'],
+  [1975, 2, '6502', C.orange, 'A very cheap 8-bit CPU: Apple II, Commodore 64, and later the NES.'],
+  [1977, 0, 'VAX', C.red, 'CISC at its fullest: many operations, and operands that could be almost anywhere.'],
+  [1978, 3, 'Intel 8086', C.red, 'The first x86. PCs still run its descendants.'],
+  [1980, 1, 'RISC', C.green, 'Around 1980: IBM\'s 801 project, then Berkeley and Stanford, build CPUs with fewer, simpler instructions.'],
+  [1983, 2, 'NES', C.purple, 'Sold in Japan as the Famicom, and in America from 1985. A 6502 at about 1.8 MHz.'],
+  [1985, 0, 'ARM', C.green, 'A small British team designs its own RISC, for a home computer. Its descendants are in nearly every phone.'],
+  [1994, 1, 'PlayStation', C.purple, 'A MIPS CPU, the design that came out of the Stanford project.'],
+  [1995, 3, 'Pentium Pro', C.red, 'An x86 that splits its instructions into simpler steps and runs those.'],
+  [1996, 2, 'Nintendo 64', C.purple, 'MIPS again, this time a 64-bit one.'],
+  [2010, 0, 'RISC-V', C.green, 'Begins at Berkeley as a clean design for teaching and research, open to everyone. The CPU we build.'],
+];
+{
+  const cv = byId('cvTime'), W = 1100, H = 332, g = setup(cv, W, H);
+  const X = year => 40 + (year - 1944) * (W - 130) / 67;
+  const Y0 = 52, ROW = 50;
+  const spots = EVENTS.map(([year, row, name, color, say]) => {
+    g.font = '600 12.5px ' + SANS;
+    return { year, name, color, say, x: X(year), y: Y0 + row * ROW, w: g.measureText(name).width + 16, h: 24 };
+  });
+  let chosen = EVENTS.length - 1;
+  function draw() {
+    g.clearRect(0, 0, W, H);
+    for (let y = 1950; y <= 2010; y += 10) {
+      line(g, X(y), 34, X(y), H - 34, '#e6e9ed');
+      text(g, String(y), X(y), 24, { px: 12, color: C.mute, align: 'center' });
+    }
+    spots.forEach((s, i) => {
+      const on = i === chosen;
+      box(g, s.x, s.y, s.w, s.h, { fill: on ? s.color : tint(s.color, 0.12), stroke: s.color, width: on ? 2 : 1 });
+      text(g, s.name, s.x + 8, s.y + 16.5, { px: 12.5, bold: true, color: on ? '#fff' : s.color });
+    });
+    let x = 40;
+    for (const [name, color] of [['idea', C.blue], ['computer or CPU', C.orange], ['CISC', C.red], ['RISC', C.green], ['console', C.purple]]) {
+      box(g, x, H - 22, 12, 12, { fill: tint(color, 0.2), stroke: color, r: 3 });
+      text(g, name, x + 18, H - 12, { px: 12, color: C.mute });
+      x += 44 + g.measureText(name).width;
+    }
+    const s = spots[chosen];
+    byId('sayTime').innerHTML = `<b>${s.name}, ${s.year}.</b> ${s.say}`;
+  }
+  const at = e => { const p = mouse(cv, e); return spots.findIndex(s => p.x >= s.x && p.x <= s.x + s.w && p.y >= s.y && p.y <= s.y + s.h); };
+  cv.addEventListener('click', e => { const i = at(e); if (i >= 0) { chosen = i; draw(); } });
+  cv.addEventListener('mousemove', e => { cv.style.cursor = at(e) >= 0 ? 'pointer' : 'default'; });
+  draw();
+}
+</script>
+</body>
+</html>

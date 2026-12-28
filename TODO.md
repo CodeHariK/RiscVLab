@@ -169,7 +169,7 @@ delegation, extensions), not the instructions.
       appendix, tinydbg --steps N --tab ... --screenshot for figures
       regenerated from the real code, and the questions asked along the
       way as asides.
-      Started in TinyLab/docs/book (Chapter 0).
+      Started in TinyLab/docs/book (Chapters 0 to 2, and a timeline).
   - [ ] Maybe port the machine (TinyLab/machine, and a small tinyemu) to
         C, so the whole book is in one language: TinyOS is C already.
         Decide at Chapter 3, whose code is short: show it in Odin and in
@@ -178,6 +178,28 @@ delegation, extensions), not the instructions.
         same tests and by comparing traces. The debugger stays in Odin:
         readers only use it, and Odin can call C, so it could run on the
         C machine, and there would be one machine again.
+  - [ ] A chapter "Calling a function", after the reader knows RISC-V's
+        basic instructions and before C on the bare machine (K0):
+        - the return address: a call puts it in ra, and a second call
+          overwrites it, so it has to be saved somewhere
+        - why a stack is the right data structure: the last function
+          called is the first to finish, so what was saved last is
+          needed first; saving and dropping a frame is one addition to
+          sp; no searching, no gaps; and every call gets its own frame,
+          so a function can call itself. Compare what goes wrong with a
+          fixed box per function (no recursion) and with a queue
+        - parameters: a0..a7, the ninth on on the stack; the result in a0
+        - what each of the 32 registers is for, and who saves it (a map
+          to click); only an agreement: the hardware knows x0, and on
+          our machine sp, where a trap pushes its frame
+        - history: EDSAC's functions wrote their own jump back (1949),
+          Turing's "bury" and "unbury" (1946), Burroughs B5000 (1961)
+        - figures from the real programs: k0a_calls, k0c_fib, k0c_args
+  - [ ] History for other chapters, from the first draft (git: bb78492,
+        docs/book/00_risc_and_cisc.html): traps: the 6502 pushes 3 bytes
+        on an interrupt and RTI pops them, as our frame and iret; paging:
+        the Atlas (1962); a CISC aside: microcode.
+  - [ ] Check the book's dates and history against sources.
   - [ ] A chapter on pipelining: starting the next instruction before the
         last one is finished (fetch, decode, execute overlapped), and
         what gets in the way: an instruction that needs the result of

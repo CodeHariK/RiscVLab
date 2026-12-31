@@ -169,15 +169,13 @@ delegation, extensions), not the instructions.
       appendix, tinydbg --steps N --tab ... --screenshot for figures
       regenerated from the real code, and the questions asked along the
       way as asides.
-      Started in TinyLab/docs/book (Chapters 0 to 3, and a timeline).
-  - [ ] Maybe port the machine (TinyLab/machine, and a small tinyemu) to
-        C, so the whole book is in one language: TinyOS is C already.
-        Decide at Chapter 4, whose code is short: show it in Odin and in
-        C and see which reads better. If yes, port after TinyOS (the
-        machine may still change while it is written), checked by the
-        same tests and by comparing traces. The debugger stays in Odin:
-        readers only use it, and Odin can call C, so it could run on the
-        C machine, and there would be one machine again.
+      Started in TinyLab/docs/book (Chapters 0 to 5, and a timeline).
+  - [ ] The book's code is C (decided at Chapter 4, after seeing it in
+        both), as TinyOS will be: docs/book/code/<chapter>/main.c, grown
+        a chapter at a time. After TinyOS, make the book's machine and
+        TinyLab/machine (Odin) one: the C one, checked by the same tests
+        and by comparing traces. The debugger stays in Odin: readers only
+        use it, and Odin can call C, so it could run on the C machine.
   - [ ] A chapter "Calling a function", after the reader knows RISC-V's
         basic instructions and before C on the bare machine (K0):
         - the return address: a call puts it in ra, and a second call

@@ -1,0 +1,9 @@
+/* The chapters with code in them (from Chapter 4 on). */
+.on { background:#1d5fc4 !important; border-color:#1d5fc4; color:#fff; }
+main > pre.code { max-width:832px; margin:14px 0; font-size:14px; }
+.code i, .run i { font-style:normal; color:var(--mute); }
+input, select { font:600 16px ui-monospace,SFMono-Regular,Menlo,Consolas,monospace; padding:5px 8px; border:1.5px solid #b9c1cb; border-radius:6px; color:inherit; background:#fff; }
+input.wrong { border-color:#c92a2a; background:#fdeaea; }
+.good { color:#137a42; font-weight:600; } .notyet { color:#c92a2a; font-weight:600; }
+details { max-width:860px; margin:10px 0; } summary { cursor:pointer; color:var(--link); }
+.pages { display:flex; justify-content:space-between; gap:20px; margin-top:56px; border-top:1px solid var(--line); padding-top:14px; }

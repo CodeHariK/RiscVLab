@@ -5,14 +5,8 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Chapter 4: The first instruction</title>
 <link rel="stylesheet" href="book.css">
+<link rel="stylesheet" href="code.css">
 <style>
-  input, select { font:600 16px ui-monospace,SFMono-Regular,Menlo,Consolas,monospace; padding:5px 8px; border:1.5px solid #b9c1cb; border-radius:6px; color:inherit; background:#fff; }
-  input.wrong { border-color:#c92a2a; background:#fdeaea; }
-  .language { position:sticky; top:0; z-index:2; background:#fff; padding:10px 0; margin:18px 0; font-size:15px; display:flex; gap:8px; align-items:center; border-bottom:1px solid var(--line); }
-  .on { background:#1d5fc4 !important; border-color:#1d5fc4; color:#fff; }
-  .code { max-width:860px; } .code pre { margin:14px 0; font-size:14px; }
-  .code i, .run i { font-style:normal; color:var(--mute); }
-  body[data-lang=odin] [data-lang=c], body[data-lang=c] [data-lang=odin] { display:none; }
   .scroll { overflow-x:auto; }
   .word { display:flex; min-width:900px; margin:4px 0 14px; }
   .word div { text-align:center; margin-right:7px; font-size:13px; }
@@ -22,7 +16,6 @@
   .number button, .number b { background:#fbe9d9; } .rs1 button { background:#e4eefc; } .rd button { background:#e3f4ea; } .funct3 button, .opcode button { background:#eef0f3; }
   .fill b { background:#fff3c4; }
   .big { font:600 20px/1.6 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace; margin:6px 0 0; }
-  .good { color:#137a42; font-weight:600; } .notyet { color:#c92a2a; font-weight:600; }
   .run { display:grid; grid-template-columns:minmax(0,1fr) 300px; gap:22px; }
   @media (max-width:860px) { .run { grid-template-columns:1fr; } }
   .run pre { margin:0; padding:10px 0; font-size:13px; line-height:21px; }
@@ -30,11 +23,9 @@
   .state table { margin:0; width:100%; font-size:14px; } .state td { padding:4px 8px; font-family:ui-monospace,Menlo,Consolas,monospace; } .state td:first-child { color:var(--mute); }
   .state h4 { margin:0 0 4px; font-size:14px; color:var(--mute); } .state table + h4 { margin-top:16px; }
   .state .now td { background:#fff3c4; } .state .next td { background:#dce9fc; }
-  details { max-width:860px; margin:10px 0; } summary { cursor:pointer; color:var(--link); }
-  .pages { display:flex; justify-content:space-between; gap:20px; margin-top:56px; border-top:1px solid var(--line); padding-top:14px; }
 </style>
 </head>
-<body data-lang="odin">
+<body>
 <main>
 <p class="chapter">Chapter 4</p>
 <h1>The first instruction</h1>
@@ -50,8 +41,7 @@ an operating system.</p>
 the program.</p>
 <p>So a0 becomes 0 + 42, and then 42 - 1. We expect 41.</p>
 
-<div class="language" role="group" aria-label="Language of the code">Show the code in <button type="button" data-set="odin">Odin</button><button type="button" data-set="c">C</button></div>
-<p>Make a file called <span data-lang="odin"><code>main.odin</code></span><span data-lang="c"><code>main.c</code></span>, and add each piece of code to it as we go.</p>
+<p>Make a file called <code>main.c</code>, and add each piece of code to it as we go.</p>
 
 <h2>Memory</h2>
 <p>Memory is a row of bytes, so an array of bytes is all we need. We make it 32 MB. The first byte has the address
@@ -59,30 +49,7 @@ the program.</p>
 <p>Instructions are four bytes long, and the byte worth the least comes first. Reading a word puts the four together, and
 writing one takes it apart.</p>
 <!-- code memory -->
-<div class="code" data-part="memory">
-<pre data-lang="odin">package main
-
-import "core:fmt"
-
-RAM_START :: u32(0x80000000)
-RAM_SIZE  :: 32 * 1024 * 1024
-
-ram: [RAM_SIZE]u8
-
-<i>// The four bytes at address, as one word: the first is worth the least.</i>
-read_word :: proc(address: u32) -&gt; u32 {
-    b := ram[address - RAM_START:]
-    return u32(b[0]) | u32(b[1]) &lt;&lt; 8 | u32(b[2]) &lt;&lt; 16 | u32(b[3]) &lt;&lt; 24
-}
-
-write_word :: proc(address: u32, word: u32) {
-    b := ram[address - RAM_START:]
-    b[0] = u8(word)
-    b[1] = u8(word &gt;&gt; 8)
-    b[2] = u8(word &gt;&gt; 16)
-    b[3] = u8(word &gt;&gt; 24)
-}</pre>
-<pre data-lang="c">#include &lt;stdint.h&gt;
+<pre class="code" data-part="memory">#include &lt;stdint.h&gt;
 #include &lt;stdio.h&gt;
 
 #define RAM_START 0x80000000u
@@ -103,7 +70,6 @@ void write_word(uint32_t address, uint32_t word) {
     b[2] = (uint8_t)(word &gt;&gt; 16);
     b[3] = (uint8_t)(word &gt;&gt; 24);
 }</pre>
-</div>
 <!-- /code -->
 <p>This is Figure 3 of Chapter 3 as code. <code>&lt;&lt;</code> is a shift to the left, which moves a byte up to its place, and
 <code>|</code> joins them.</p>
@@ -111,17 +77,7 @@ void write_word(uint32_t address, uint32_t word) {
 <h2>The CPU</h2>
 <p>There isn't much to it: 32 registers and pc.</p>
 <!-- code cpu -->
-<div class="code" data-part="cpu">
-<pre data-lang="odin">x:  [32]u32 <i>// the registers</i>
-pc: u32     <i>// the address of the next instruction</i>
-
-<i>// x0 is always 0, so a write to it is thrown away.</i>
-set_register :: proc(r: u32, value: u32) {
-    if r != 0 {
-        x[r] = value
-    }
-}</pre>
-<pre data-lang="c">uint32_t x[32];  <i>// the registers</i>
+<pre class="code" data-part="cpu">uint32_t x[32];  <i>// the registers</i>
 uint32_t pc;     <i>// the address of the next instruction</i>
 
 <i>// x0 is always 0, so a write to it is thrown away.</i>
@@ -130,7 +86,6 @@ void set_register(uint32_t r, uint32_t value) {
         x[r] = value;
     }
 }</pre>
-</div>
 <!-- /code -->
 <p>Every change to a register goes through <code>set_register</code>, so the rule about <code>x0</code> is written once, and we can't forget it.</p>
 
@@ -156,18 +111,12 @@ void set_register(uint32_t r, uint32_t value) {
 </ul>
 <p>Taking them out is the shift and mask from Chapter 3, so we write that once:</p>
 <!-- code bits -->
-<div class="code" data-part="bits">
-<pre data-lang="odin"><i>// `count` bits of an instruction, from bit `first` up.</i>
-bits :: proc(inst: u32, first: u32, count: u32) -&gt; u32 {
-    return (inst &gt;&gt; first) &amp; ((1 &lt;&lt; count) - 1)
-}</pre>
-<pre data-lang="c"><i>// `count` bits of an instruction, from bit `first` up.</i>
+<pre class="code" data-part="bits"><i>// `count` bits of an instruction, from bit `first` up.</i>
 uint32_t bits(uint32_t inst, uint32_t first, uint32_t count) {
     return (inst &gt;&gt; first) &amp; ((1u &lt;&lt; count) - 1);
 }</pre>
-</div>
 <!-- /code -->
-<p><span data-lang="odin"><code>(1 &lt;&lt; count) - 1</code></span><span data-lang="c"><code>(1u &lt;&lt; count) - 1</code></span> makes the mask. For a count of
+<p><code>(1u &lt;&lt; count) - 1</code> makes the mask. For a count of
 5, 1 shifted left by 5 is <code>100000</code>, and taking 1 away gives <code>11111</code>: five ones.</p>
 
 <h2>A number below zero</h2>
@@ -182,16 +131,7 @@ that in a 32-bit register as it is, the other 20 bits are 0. That is not -1 any 
 <p>The fix is to copy the first of the twelve bits into all the empty places. A number below zero starts with 1, so it is filled
 with ones. Any other starts with 0, and nothing changes. This is called <b>sign extension</b>.</p>
 <!-- code number -->
-<div class="code" data-part="number">
-<pre data-lang="odin"><i>// The number in an addi: bits 20 to 31, stretched to 32 bits.</i>
-number :: proc(inst: u32) -&gt; u32 {
-    n := bits(inst, 20, 12)
-    if n &amp; 0x800 != 0 {    <i>// its first bit is 1: below zero</i>
-        n |= 0xfffff000    <i>// so fill the other 20 bits with ones</i>
-    }
-    return n
-}</pre>
-<pre data-lang="c"><i>// The number in an addi: bits 20 to 31, stretched to 32 bits.</i>
+<pre class="code" data-part="number"><i>// The number in an addi: bits 20 to 31, stretched to 32 bits.</i>
 uint32_t number(uint32_t inst) {
     uint32_t n = bits(inst, 20, 12);
     if (n &amp; 0x800) {       <i>// its first bit is 1: below zero</i>
@@ -199,35 +139,13 @@ uint32_t number(uint32_t inst) {
     }
     return n;
 }</pre>
-</div>
 <!-- /code -->
 <p>Now adding just works. As we saw on the wheel, the bits of -1 can be added like those of any other number.</p>
 
 <h2>Fetch, decode, execute</h2>
 <p>All the pieces are there. This is Tiny's loop again, for real this time:</p>
 <!-- code step -->
-<div class="code" data-part="step">
-<pre data-lang="odin"><i>// Runs one instruction. Returns false when the program should stop.</i>
-step :: proc() -&gt; bool {
-    inst := read_word(pc)         <i>// fetch</i>
-
-    opcode := bits(inst, 0, 7)    <i>// decode</i>
-    rd     := bits(inst, 7, 5)
-    funct3 := bits(inst, 12, 3)
-    rs1    := bits(inst, 15, 5)
-
-    if inst == 0x00100073 {               <i>// ebreak: stop</i>
-        return false
-    }
-    if opcode == 0x13 &amp;&amp; funct3 == 0 {    <i>// addi</i>
-        set_register(rd, x[rs1] + number(inst))
-        pc += 4
-        return true
-    }
-    fmt.printfln("I don't know instruction 0x%08x, at 0x%08x", inst, pc)
-    return false
-}</pre>
-<pre data-lang="c"><i>// Runs one instruction. Returns 0 when the program should stop.</i>
+<pre class="code" data-part="step"><i>// Runs one instruction. Returns 0 when the program should stop.</i>
 int step(void) {
     uint32_t inst = read_word(pc);         <i>// fetch</i>
 
@@ -247,7 +165,6 @@ int step(void) {
     printf("I don't know instruction 0x%08x, at 0x%08x\n", (unsigned)inst, (unsigned)pc);
     return 0;
 }</pre>
-</div>
 <!-- /code -->
 <p>pc goes up by 4, not 1, because an instruction is four bytes. And when we meet an instruction we don't know, we say so and
 stop. In the next chapters that message will tell us what to write next.</p>
@@ -256,23 +173,7 @@ stop. In the next chapters that message will tell us what to write next.</p>
 <p>Last, put the program in memory and start. We have no assembler yet, so we give the three instructions as numbers. You can make
 them yourself with Figure 1.</p>
 <!-- code main -->
-<div class="code" data-part="main">
-<pre data-lang="odin">main :: proc() {
-    program := []u32{
-        0x02a00513, <i>// addi a0, zero, 42</i>
-        0xfff50513, <i>// addi a0, a0, -1</i>
-        0x00100073, <i>// ebreak</i>
-    }
-    for word, i in program {
-        write_word(RAM_START + 4 * u32(i), word)
-    }
-
-    pc = RAM_START
-    for step() {
-    }
-    fmt.println("a0 =", i32(x[10]))
-}</pre>
-<pre data-lang="c">int main(void) {
+<pre class="code" data-part="main">int main(void) {
     uint32_t program[] = {
         0x02a00513,  <i>// addi a0, zero, 42</i>
         0xfff50513,  <i>// addi a0, a0, -1</i>
@@ -287,12 +188,9 @@ them yourself with Figure 1.</p>
     }
     printf("a0 = %d\n", (int)(int32_t)x[10]);
 }</pre>
-</div>
 <!-- /code -->
 <p>Now run it:</p>
-<pre data-lang="odin">$ odin run main.odin -file
-a0 = 41</pre>
-<pre data-lang="c">$ cc main.c -o emulator
+<pre>$ cc main.c -o emulator
 $ ./emulator
 a0 = 41</pre>
 <p>You have built a computer. It is small, but those are real RISC-V instructions, and a real chip would give the same answer.</p>
@@ -320,12 +218,7 @@ reading or writing a word.</div>
 </ol>
 <details><summary>One way to add andi</summary>
 <p>In <code>step</code>, after the part for <code>addi</code>:</p>
-<pre data-lang="odin">if opcode == 0x13 &amp;&amp; funct3 == 7 {    <i>// andi</i>
-    set_register(rd, x[rs1] &amp; number(inst))
-    pc += 4
-    return true
-}</pre>
-<pre data-lang="c">if (opcode == 0x13 &amp;&amp; funct3 == 7) {   <i>// andi</i>
+<pre>if (opcode == 0x13 &amp;&amp; funct3 == 7) {   <i>// andi</i>
     set_register(rd, x[rs1] &amp; number(inst));
     pc += 4;
     return 1;
@@ -337,30 +230,14 @@ reading or writing a word.</div>
   <li>A loop that fetches a word, takes it apart, and does what it says.</li>
   <li>Two instructions, or three if you added <code>andi</code>.</li>
 </ul>
-<p>RISC-V has about ten more that work just like these. In Chapter 5 we add them all at once.</p>
-<div class="pages"><a href="03_bits_bytes_and_hex.html">Chapter 3: Bits, bytes and hex</a><span></span></div>
+<p>RISC-V has about twenty more that work much like these. In <a href="05_arithmetic.html">Chapter 5</a> we add them all at once.</p>
+<div class="pages"><a href="03_bits_bytes_and_hex.html">Chapter 3: Bits, bytes and hex</a><a href="05_arithmetic.html">Chapter 5: Arithmetic</a></div>
 </main>
 
 <script src="book.js"></script>
+<script src="rv.js"></script>
 <script>
 "use strict";
-const NAMES = ['zero', 'ra', 'sp', 'gp', 'tp', 't0', 't1', 't2', 's0', 's1', 'a0', 'a1', 'a2', 'a3', 'a4', 'a5', 'a6', 'a7',
-               's2', 's3', 's4', 's5', 's6', 's7', 's8', 's9', 's10', 's11', 't3', 't4', 't5', 't6'];
-const field = (inst, first, count) => (inst >>> first) & (2 ** count - 1);
-const h8 = n => '0x' + hex(n, 8);
-
-// ---------------------------------------------------------------- the language of the code
-const onLanguage = [];
-function setLanguage(lang) {
-  document.body.dataset.lang = lang;
-  document.querySelectorAll('[data-set]').forEach(b => { const on = b.dataset.set === lang; b.className = on ? 'on' : ''; b.setAttribute('aria-pressed', on); });
-  try { localStorage.setItem('language', lang); } catch {}
-  onLanguage.forEach(f => f());
-}
-document.querySelectorAll('[data-set]').forEach(b => { b.onclick = () => {
-  // keep the reader's place: the two versions aren't equally long
-  const y = b.getBoundingClientRect().top; setLanguage(b.dataset.set); scrollBy(0, b.getBoundingClientRect().top - y); }; });
-
 // ---------------------------------------------------------------- Figure 1: the parts of an addi
 {
   let inst = 0x02a00513;
@@ -421,8 +298,8 @@ document.querySelectorAll('[data-set]').forEach(b => { b.onclick = () => {
 // ---------------------------------------------------------------- Figure 3: step(), a line at a time
 {
   const START = 0x80000000, PROGRAM = [[0x02a00513, 'addi a0, zero, 42'], [0xfff50513, 'addi a0, a0, -1'], [0x00100073, 'ebreak']];
-  // Each step: which lines of the code (found by what they contain, in
-  // either language), the state after it, and what to say.
+  // Each step: which lines of the code (found by what they contain), the
+  // state after it, and what to say.
   const steps = [{ lines: [], pc: START, a0: 0, inst: null, parts: null, say: 'The program is in memory, and pc points at its first instruction.' }];
   let pc = START, a0 = 0;
   for (const [inst, name] of PROGRAM) {
@@ -431,16 +308,16 @@ document.querySelectorAll('[data-set]').forEach(b => { b.onclick = () => {
     const add = (lines, say, extra = {}) => steps.push({ lines, pc, a0, inst, parts, say, ...extra });
     add([/read_word\(pc\)/], `<b>Fetch.</b> Read the word at ${h8(pc)}: ${h8(inst)}.`, { parts: null, changed: 'inst' });
     add([/bits\(inst/], `<b>Decode.</b> Take it apart. ${stop ? 'These parts don\'t matter for the next line.' : `It adds ${n} to register ${rs1}, and the answer goes into register ${parts.rd}.`}`, { changed: 'parts' });
-    if (stop) { add([/ebreak/, /return (0|false)/], 'It is <b>ebreak</b>, so step says to stop. The loop ends, and a0 is printed: 41.', { first: true }); break; }
+    if (stop) { add([/ebreak/, /return 0/], 'It is <b>ebreak</b>, so step says to stop. The loop ends, and a0 is printed: 41.', { first: true }); break; }
     const was = rs1 === 0 ? 0 : a0;
     a0 = was + n;
     add([/\/\/ addi/, /set_register\(/], `<b>Execute.</b> It is <code>${name}</code>: ${was} + ${n < 0 ? `(${n})` : n} = ${a0}, into a0.`, { changed: 'a0' });
     pc += 4;
     add([/pc \+= 4/], `pc goes on to the next instruction, at ${h8(pc)}.`, { changed: 'pc' });
   }
-  const run = stepper(byId('ctlRun'), steps.length - 1, i => draw(steps[i]));
+  stepper(byId('ctlRun'), steps.length - 1, i => draw(steps[i]));
   function draw(s) {
-    const source = document.querySelector(`[data-part=step] [data-lang=${document.body.dataset.lang}]`).innerHTML.split('\n');
+    const source = document.querySelector('[data-part=step]').innerHTML.split('\n');
     const used = new Set();
     const lines = source.map(l => {
       const k = s.lines.findIndex((r, j) => r.test(l) && !(s.first && used.has(j)));
@@ -455,12 +332,6 @@ document.querySelectorAll('[data-set]').forEach(b => { b.onclick = () => {
     byId('runMem').innerHTML = PROGRAM.map(([w], i) => `<tr class="${START + 4 * i === s.pc ? 'next' : ''}"><td>${h8(START + 4 * i)}</td><td>${h8(w)}</td></tr>`).join('');
     byId('sayRun').innerHTML = s.say;
   }
-  onLanguage.push(() => draw(steps[run.step]));
-}
-{
-  let lang = 'odin';
-  try { if (localStorage.getItem('language') === 'c') lang = 'c'; } catch {}
-  setLanguage(lang);
 }
 </script>
 </body>

@@ -1,0 +1,389 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Chapter 5: Arithmetic</title>
+<link rel="stylesheet" href="book.css">
+<link rel="stylesheet" href="code.css">
+<style>
+  .sum { display:grid; grid-template-columns:auto auto 1fr; gap:6px 16px; align-items:center; font:600 20px ui-monospace,SFMono-Regular,Menlo,Consolas,monospace; margin:14px 0 4px; overflow-x:auto; }
+  .sum span { display:inline-flex; } .sum b { width:30px; line-height:32px; text-align:center; border:1px solid var(--line); margin-right:-1px; }
+  .sum b:nth-child(4) { margin-right:8px; } .sum .n { font-size:16px; color:var(--mute); }
+  .sum .one { background:#e4eefc; } .sum .answer .one { background:#e3f4ea; } .sum .answer .copy { background:#fff3c4; } .sum .line { grid-column:1/-1; border-top:2px solid var(--ink); }
+  .ops button { font:600 14px ui-monospace,Menlo,Consolas,monospace; }
+  .lines { font:600 17px/1.8 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace; margin:8px 0 0; white-space:pre-wrap; } .lines i { font-style:normal; font-weight:400; color:var(--mute); }
+  .asm { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1.1fr); gap:20px; } @media (max-width:860px) { .asm { grid-template-columns:1fr; } }
+  .asm h4 { margin:0 0 6px; font-size:14px; color:var(--mute); }
+  .asm textarea { box-sizing:border-box; width:100%; height:310px; padding:10px 12px; border:1.5px solid #b9c1cb; border-radius:8px; resize:vertical; white-space:pre; color:inherit;
+    font:15px/24px ui-monospace,SFMono-Regular,Menlo,Consolas,monospace; }
+  .asm table { width:100%; margin:0; font:14px ui-monospace,SFMono-Regular,Menlo,Consolas,monospace; } .asm td { padding:4px 8px 4px 0; }
+  .asm pre { margin:0 0 14px; font-size:13px; max-height:200px; }
+</style>
+</head>
+<body>
+<main>
+<p class="chapter">Chapter 5</p>
+<h1>Arithmetic</h1>
+<p>Your machine can add a number to a register. By the end of this chapter it will know twenty instructions, and that sounds like a lot of
+work. It isn't. They are ten operations, and most come in two forms:</p>
+<pre>addi a0, a1, 5      a register and a number
+add  a0, a1, a2     two registers</pre>
+<p>So we write each operation once, and use it for both. First, what do they do?</p>
+
+<h2>The ten operations</h2>
+<p>Pick one, and change the two numbers. The figure uses 8 bits to keep it small. The real ones use 32.</p>
+<figure>
+  <div class="controls ops" id="ops"></div>
+  <div class="controls"><label>a <input id="oa" type="range" min="-128" max="127" value="-52"></label><label>b <input id="ob" type="range" min="-128" max="127" value="3"></label></div>
+  <div class="sum" id="opSum"></div>
+  <div class="say" id="sayOp" aria-live="polite"></div>
+  <figcaption>Figure 1. The operations, on 8 bits.</figcaption>
+</figure>
+
+<h3>One bit at a time: and, or, xor</h3>
+<p>These look at each pair of bits alone. <b>and</b> gives 1 if both are 1. <b>or</b> gives 1 if at least one is. <b>xor</b>
+gives 1 if they differ. We have used <b>and</b> already: our masks are made of it.</p>
+
+<h3>Sliding: the shifts</h3>
+<p>A shift to the left by 1 doubles a number, just as writing a 0 after an everyday number makes it ten times as big. A shift to
+the right halves it.</p>
+<p>But try <b>srl</b> and <b>sra</b> with a below zero. Shifting right leaves empty places on the left. <b>srl</b> fills them with 0,
+and a number below zero turns into a large one. <b>sra</b> fills them with copies of the first bit, so half of -8 is still -4. It is the
+stretching from Chapter 4 again.</p>
+
+<h3>Smaller than: slt and sltu</h3>
+<p>These answer a question: is a smaller than b? The answer is 1 for yes and 0 for no. There are two because of the wheel in Chapter
+3, where the same bits can mean 15 or -1. <b>slt</b> reads them as numbers that may be below zero, and <b>sltu</b> as numbers from 0
+up. The u is for unsigned, without a sign.</p>
+
+<h2>Where to find them</h2>
+<p>In the instruction, funct3 says which operation. Eight values aren't enough for ten operations, so two pairs share one. For
+those, a part we haven't used yet decides: <b>funct7</b>, the top 7 bits.</p>
+<table>
+  <tr><th>funct3</th><th>funct7 is 0</th><th>funct7 is 0x20</th></tr>
+  <tr><td>0</td><td>add</td><td>sub</td></tr>
+  <tr><td>1</td><td>sll</td><td></td></tr>
+  <tr><td>2</td><td>slt</td><td></td></tr>
+  <tr><td>3</td><td>sltu</td><td></td></tr>
+  <tr><td>4</td><td>xor</td><td></td></tr>
+  <tr><td>5</td><td>srl</td><td>sra</td></tr>
+  <tr><td>6</td><td>or</td><td></td></tr>
+  <tr><td>7</td><td>and</td><td></td></tr>
+</table>
+
+<p>That table is our code. Add it to your file, after <code>number</code>:</p>
+<!-- code arithmetic -->
+<pre class="code" data-part="arithmetic"><i>// The answer to `a` and `b`: funct3 says which operation. `other` picks</i>
+<i>// the second one where two share a funct3: subtract, and shift right</i>
+<i>// with copies of the first bit.</i>
+uint32_t arithmetic(uint32_t funct3, uint32_t other, uint32_t a, uint32_t b) {
+    uint32_t places = b &amp; 31;  <i>// a shift uses only the last 5 bits of b</i>
+    switch (funct3) {
+    case 0: return other ? a - b : a + b;            <i>// sub, add</i>
+    case 1: return a &lt;&lt; places;                      <i>// sll</i>
+    case 2: return (int32_t)a &lt; (int32_t)b ? 1 : 0;  <i>// slt, below zero allowed</i>
+    case 3: return a &lt; b ? 1 : 0;                    <i>// sltu, 0 and up</i>
+    case 4: return a ^ b;                            <i>// xor</i>
+    case 5: return other ? (uint32_t)((int32_t)a &gt;&gt; places) : a &gt;&gt; places;  <i>// sra, srl</i>
+    case 6: return a | b;                            <i>// or</i>
+    default: return a &amp; b;                           <i>// and</i>
+    }
+}</pre>
+<!-- /code -->
+<p>In C, <code>^</code> is xor.
+<code>(int32_t)a</code> reads the same 32 bits as a number that may be below zero. The bits don't change, only how
+<code>&lt;</code> and <code>&gt;&gt;</code> treat them.</p>
+<p>A register has 32 places, so shifting by more than 31 makes no sense. RISC-V uses only the last 5 bits of b, and
+so do we.</p>
+
+<h2>Two forms</h2>
+<p>With a register and a number the opcode is <code>0x13</code>, as before. With two registers it is <code>0x33</code>. The second register, <b>rs2</b>, sits
+where the number began:</p>
+<pre>opcode 0x13    number ............... rs1    funct3    rd    opcode
+opcode 0x33    funct7    rs2          rs1    funct3    rd    opcode</pre>
+<p>There is one wrinkle. An <code>addi</code> uses all twelve bits for its number, so it has no funct7. A number like 1024 has
+a 1 where funct7 would be, and we must not take that for a subtraction. This is also why there is no <code>subi</code>: add a
+number below zero instead. Only the shifts have bits to spare, because their number is never above 31. So with opcode <code>0x13</code>, we look at funct7 for shifts
+only.</p>
+
+<h2>Large numbers: lui</h2>
+<p>The number in an <code>addi</code> has 12 bits, so it stops at 2047. How do we get <code>0x12345678</code> into a register? In two steps.
+<b>lui</b>, "load upper immediate", sets the top 20 bits and makes the rest 0. Then <code>addi</code> adds the last 12.</p>
+<figure>
+  <div class="controls"><label>a number: 0x<input id="big" size="9" value="12345678" autocomplete="off" spellcheck="false"></label>
+    <button type="button" data-try="12345678">12345678</button><button type="button" data-try="12345fff">12345fff</button><button type="button" data-try="80000000">80000000</button></div>
+  <p class="lines" id="bigLines"></p>
+  <div class="say" id="sayBig" aria-live="polite"></div>
+  <figcaption>Figure 2. Any 32-bit number in two instructions. Try the second one.</figcaption>
+</figure>
+
+<h2>The new step</h2>
+<p>With more instructions, a row of ifs gets long. We look at the opcode once, and go straight to the right place. Replace your
+<code>step</code> with this:</p>
+<!-- code step -->
+<pre class="code" data-part="step">int unknown(uint32_t inst) {
+    printf("I don't know instruction 0x%08x, at 0x%08x\n", (unsigned)inst, (unsigned)pc);
+    return 0;
+}
+
+<i>// Runs one instruction. Returns 0 when the program should stop.</i>
+int step(void) {
+    uint32_t inst = read_word(pc);         <i>// fetch</i>
+
+    uint32_t opcode = bits(inst, 0, 7);    <i>// decode</i>
+    uint32_t rd     = bits(inst, 7, 5);
+    uint32_t funct3 = bits(inst, 12, 3);
+    uint32_t rs1    = bits(inst, 15, 5);
+    uint32_t rs2    = bits(inst, 20, 5);
+    uint32_t funct7 = bits(inst, 25, 7);
+
+    if (inst == 0x00100073) {              <i>// ebreak: stop</i>
+        return 0;
+    }
+    switch (opcode) {                      <i>// execute</i>
+    case 0x13: {                           <i>// a register and a number</i>
+        uint32_t other = funct3 == 5 &amp;&amp; funct7 == 0x20;
+        set_register(rd, arithmetic(funct3, other, x[rs1], number(inst)));
+        break;
+    }
+    case 0x33:                             <i>// two registers</i>
+        if (funct7 != 0 &amp;&amp; funct7 != 0x20) {
+            return unknown(inst);
+        }
+        set_register(rd, arithmetic(funct3, funct7 == 0x20, x[rs1], x[rs2]));
+        break;
+    case 0x37:                             <i>// lui: the top 20 bits</i>
+        set_register(rd, inst &amp; 0xfffff000);
+        break;
+    default:
+        return unknown(inst);
+    }
+    pc += 4;
+    return 1;
+}</pre>
+<!-- /code -->
+<p>pc moves on in one place now, at the end, for every instruction that worked.</p>
+
+<h2>Run it</h2>
+<p>One register is no longer enough to look at, so let's print all that aren't 0:</p>
+<!-- code registers -->
+<pre class="code" data-part="registers">const char *names[32] = {
+    "zero", "ra", "sp", "gp", "tp", "t0", "t1", "t2", "s0", "s1", "a0",
+    "a1", "a2", "a3", "a4", "a5", "a6", "a7", "s2", "s3", "s4", "s5",
+    "s6", "s7", "s8", "s9", "s10", "s11", "t3", "t4", "t5", "t6",
+};
+
+<i>// Every register that isn't 0.</i>
+void print_registers(void) {
+    for (int i = 0; i &lt; 32; i++) {
+        if (x[i] != 0) {
+            printf("%-4s 0x%08x  %d\n", names[i], (unsigned)x[i], (int)(int32_t)x[i]);
+        }
+    }
+}</pre>
+<!-- /code -->
+<p>And a program that tries a bit of everything:</p>
+<!-- code main -->
+<pre class="code" data-part="main">int main(void) {
+    uint32_t program[] = {
+        0x00700513,  <i>// addi a0, zero, 7</i>
+        0x00351593,  <i>// slli a1, a0, 3</i>
+        0x00151613,  <i>// slli a2, a0, 1</i>
+        0x00c586b3,  <i>// add  a3, a1, a2</i>
+        0x40d50733,  <i>// sub  a4, a0, a3</i>
+        0x40375793,  <i>// srai a5, a4, 3</i>
+        0x00a728b3,  <i>// slt  a7, a4, a0</i>
+        0x12345837,  <i>// lui  a6, 0x12345</i>
+        0x67880813,  <i>// addi a6, a6, 0x678</i>
+        0x00100073,  <i>// ebreak</i>
+    };
+    for (uint32_t i = 0; i &lt; sizeof program / sizeof program[0]; i++) {
+        write_word(RAM_START + 4 * i, program[i]);
+    }
+
+    pc = RAM_START;
+    while (step()) {
+    }
+    print_registers();
+}</pre>
+<!-- /code -->
+<pre>a0   0x00000007  7
+a1   0x00000038  56
+a2   0x0000000e  14
+a3   0x00000046  70
+a4   0xffffffc1  -63
+a5   0xfffffff8  -8
+a6   0x12345678  305419896
+a7   0x00000001  1</pre>
+<p>Look at the first four lines of the program. a1 is a0 times 8, a2 is a0 times 2, and together they make a0 times 10. That is 7 times 10, with no
+multiply instruction. Compilers use this trick all the time.</p>
+<div class="aside">If a4 comes out as 77, <code>sub</code> is adding: check funct7. If a5 is 536870904, <code>srai</code> is
+filling with zeros. If a7 is 0, <code>slt</code> is comparing without the sign.</div>
+
+<h2>Your turn</h2>
+<p>Turning instructions into numbers by hand is no fun, and that is an assembler's job. Here is a small one. Write a program, then
+copy the numbers into yours. Your machine and this one should agree.</p>
+<figure id="figAsm">
+  <div class="controls" id="tasks"></div>
+  <p id="taskText" style="margin:4px 0 14px; max-width:760px; font-size:16px"></p>
+  <div class="asm">
+    <div><h4><label for="source">Program</label></h4><textarea id="source" spellcheck="false" autocapitalize="off"></textarea></div>
+    <div><h4>Numbers <button type="button" id="copy">Copy</button></h4><pre id="words"></pre><h4>Registers at the end</h4><table id="regs"></table></div>
+  </div>
+  <div class="say" id="sayAsm" aria-live="polite"></div>
+  <div class="controls" style="margin:10px 0 0"><button type="button" id="check">Check</button><span id="verdict" aria-live="polite"></span></div>
+  <figcaption>Figure 3. An assembler, and a machine with the same instructions as yours.</figcaption>
+</figure>
+<details><summary>A hint for task 2</summary>
+<p>First make a number that is all ones if a0 is below zero, and 0 if not. One <code>srai</code> does it. Then, xor with all ones flips every bit. What is
+still missing to turn -5 into 5? Look at the wheel: 5 is <code>0101</code> and -5 is <code>1011</code>.</p></details>
+<details><summary>One way to do each</summary>
+<pre>slli t0, a0, 3      # 8 times a0
+sub  a0, t0, a0     # take one away: 7 times
+
+srai t0, a0, 31     # all ones if a0 is below zero, else 0
+xor  a0, a0, t0     # flip all the bits, or none
+sub  a0, a0, t0     # and take away -1, or 0</pre></details>
+
+<h2>What we have now</h2>
+<ul>
+  <li>All of RISC-V's arithmetic, except multiplying and dividing, which come later.</li>
+  <li>A decoder that looks at the opcode first, then funct3, then funct7.</li>
+</ul>
+<p>But our programs still run straight from top to bottom, once. In Chapter 6 they learn to jump.</p>
+<div class="pages"><a href="04_the_first_instruction.html">Chapter 4: The first instruction</a><span></span></div>
+</main>
+
+<script src="book.js"></script>
+<script src="rv.js"></script>
+<script>
+"use strict";
+// ---------------------------------------------------------------- Figure 1: the operations on 8 bits
+{
+  const signed = n => n << 24 >> 24;
+  const OPS = {
+    add: ['+', 'a plus b.'], sub: ['-', 'a minus b.'],
+    and: ['&', '1 where both have a 1.'], or: ['|', '1 where at least one has a 1.'], xor: ['^', '1 where they differ.'],
+    sll: ['<<', 'a slides left. Zeros come in on the right.'], srl: ['>>', 'a slides right. Zeros come in on the left.'],
+    sra: ['>>', 'a slides right. Copies of its first bit come in on the left.'],
+    slt: ['<', 'Is a smaller than b? Both may be below zero.'], sltu: ['<', 'Is a smaller than b? Both are read as 0 and up.'],
+  };
+  let op = 'add';
+  const buttons = Object.keys(OPS).map(name => {
+    const b = document.createElement('button');
+    b.type = 'button'; b.textContent = name; b.onclick = () => { op = name; draw(); };
+    byId('ops').appendChild(b); return b;
+  });
+  function draw() {
+    const shift = /^s[lr]/.test(op) && !op.startsWith('slt'), unsigned = op === 'sltu' || op === 'srl';
+    const a = +byId('oa').value, b0 = +byId('ob').value, b = shift ? b0 & 7 : b0, ua = a & 255, ub = b & 255;
+    const r = { add: a + b, sub: a - b, and: a & b, or: a | b, xor: a ^ b, sll: ua << b, srl: ua >> b, sra: a >> b, slt: +(a < b), sltu: +(ua < ub) }[op] & 255;
+    const row = (sign, n, value, cls = '') => {
+      const cells = [...n.toString(2).padStart(8, '0')].map((c, i) =>
+        `<b class="${c === '1' ? 'one' : ''}${cls && (op === 'sra' || op === 'srl') && i < b ? ' copy' : ''}">${c}</b>`).join('');
+      return `<div>${sign}</div><span class="${cls}">${cells}</span><div class="n">${value}</div>`;
+    };
+    const value = n => unsigned ? n : signed(n);
+    byId('opSum').innerHTML = row('', ua, 'a = ' + value(ua)) + (shift
+      ? `<div>${OPS[op][0].replace(/</g, '&lt;')}</div><div>${b}</div><div class="n">b = ${b} place${b === 1 ? '' : 's'}</div>`
+      : row(OPS[op][0].replace(/</g, '&lt;'), ub, 'b = ' + value(ub))) + '<div class="line"></div>' + row('', r, value(r), 'answer');
+    const exact = op === 'add' ? a + b : op === 'sub' ? a - b : null;
+    let say = OPS[op][1];
+    if (exact !== null && exact !== signed(r)) say += ` The answer should be ${exact}, but 8 bits only go from -128 to 127, so it went round the wheel.`;
+    if (op === 'slt' || op === 'sltu') say += r ? ' Yes, so 1.' : ' No, so 0.';
+    if (op === 'sltu' && (a < 0 || b0 < 0)) say += ' Read this way, numbers "below zero" are the largest ones.';
+    if (op === 'srl' && a < 0) say += ` These bits also mean ${a}, and half of that would be below zero. For that, use sra.`;
+    if (op === 'sra' && b) say += ` ${a} divided by ${2 ** b}, rounded down.`;
+    byId('sayOp').innerHTML = `<b>${op}.</b> ${say}`;
+    buttons.forEach(k => { const on = k.textContent === op; k.className = on ? 'on' : ''; k.setAttribute('aria-pressed', on); });
+  }
+  byId('oa').addEventListener('input', draw); byId('ob').addEventListener('input', draw); draw();
+}
+
+// ---------------------------------------------------------------- Figure 2: lui and addi
+{
+  const draw = () => {
+    const s = byId('big').value.trim().replace(/^0x/i, ''), ok = /^[0-9a-f]{1,8}$/i.test(s);
+    byId('big').classList.toggle('wrong', !ok);
+    if (!ok) return;
+    const n = parseInt(s, 16), low = n << 20 >> 20, top = ((n - low) >>> 12) & 0xfffff;
+    const [first] = rvAssemble(`lui a0, ${top}\naddi a0, a0, ${low}`).words;
+    byId('bigLines').innerHTML = `lui  a0, 0x${hex(top, 5)}   <i>a0 = ${h8(rvStep(first.word, Array(32).fill(0))[10])}</i>\n` +
+      (low ? `addi a0, a0, ${low}   <i>a0 = ${h8(n)}</i>` : '<i>and that is all: the last 12 bits are 0 already</i>');
+    byId('sayBig').innerHTML = low < 0
+      ? `The last three characters, <code>0x${hex(n & 0xfff, 3)}</code>, start with a 1 bit, so <code>addi</code> reads them as ${low}. That takes away too much, so <code>lui</code> gets one more: <code>0x${hex(top, 5)}</code>, not <code>0x${hex(n >>> 12, 5)}</code>.`
+      : `The first five characters go in <code>lui</code>, the last three in <code>addi</code>. (${low} is <code>0x${hex(low, 3)}</code>.)`;
+  };
+  byId('big').addEventListener('input', draw);
+  document.querySelectorAll('[data-try]').forEach(b => { b.onclick = () => { byId('big').value = b.dataset.try; draw(); }; });
+  draw();
+}
+
+// ---------------------------------------------------------------- Figure 3: the assembler
+{
+  // tests: a0 before, and what it must be after
+  const TASKS = [
+    { name: '1. Times 7', text: 'Make a0 seven times as big, with no more than one shift. (Check puts other numbers in a0 first.)',
+      source: 'addi a0, zero, 6\n# your code here\n\nebreak\n', want: a => a * 7, tries: [6, 100, -3, 0] },
+    { name: '2. Without the minus', text: 'If a0 is below zero, make it the same number without the minus: -5 becomes 5. If not, leave it. We can\'t jump yet, so it has to work for both.',
+      source: 'addi a0, zero, -5\n# your code here\n\nebreak\n', want: a => Math.abs(a), tries: [-5, 5, 0, -2000] },
+    { name: 'The program above', text: 'The program from this chapter.', source: `addi a0, zero, 7
+slli a1, a0, 3
+slli a2, a0, 1
+add  a3, a1, a2
+sub  a4, a0, a3
+srai a5, a4, 3
+slt  a7, a4, a0
+lui  a6, 0x12345
+addi a6, a6, 0x678
+ebreak
+` },
+  ];
+  const saved = new Map();
+  let task = null, made;
+  const draw = () => {
+    made = rvAssemble(byId('source').value);
+    byId('verdict').textContent = '';
+    byId('words').textContent = made.words.map(w => `${h8(w.word)},  // ${w.text}`).join('\n') || ' ';
+    const x = rvRun(made.words);
+    byId('regs').innerHTML = made.error ? '' : x.map((v, i) => v ? `<tr><td>${NAMES[i]}</td><td>${h8(v)}</td><td>${v | 0}</td></tr>` : '').join('') || '<tr><td>all 0</td></tr>';
+    const ends = made.words.some(w => w.word === 0x00100073);
+    byId('sayAsm').innerHTML = made.error ? `<span class="notyet">${made.error}</span>` : ends ? 'Ready to copy.' : 'There is no <code>ebreak</code> at the end. Your machine would go on into empty memory, and say it doesn\'t know instruction 0x00000000.';
+  };
+  const buttons = TASKS.map(t => {
+    const b = document.createElement('button');
+    b.type = 'button'; b.textContent = t.name; b.onclick = () => choose(t);
+    byId('tasks').appendChild(b); return b;
+  });
+  function choose(t) {
+    if (task) saved.set(task, byId('source').value);
+    task = t; byId('source').value = saved.get(t) ?? t.source;
+    buttons.forEach((b, i) => { const on = TASKS[i] === t; b.className = on ? 'on' : ''; b.setAttribute('aria-pressed', on); });
+    byId('taskText').textContent = t.text; byId('check').hidden = !t.want; draw();
+  }
+  byId('source').addEventListener('input', draw);
+  byId('check').onclick = () => {
+    const say = (cls, s) => { byId('verdict').className = cls; byId('verdict').innerHTML = s; };
+    if (made.error) return say('notyet', 'Fix the line above first.');
+    const [first, ...rest] = made.words;
+    if (!first || (first.word & 0xfffff) !== 0x513) return say('notyet', 'Keep the first line, which puts a number in a0: Check changes that number.');
+    if (task === TASKS[0] && rest.filter(w => /^s(ll|rl|ra)/.test(w.text)).length > 1) return say('notyet', 'One shift is enough.');
+    for (const a of task.tries) {
+      const x = Array(32).fill(0); x[10] = a >>> 0;
+      const got = rvRun(rest, x)[10] | 0;
+      if (got !== task.want(a)) return say('notyet', `Not yet. With a0 = ${a} it should end as ${task.want(a)}, but it is ${got}.`);
+    }
+    say('good', 'It works! Now try it on your own machine.');
+  };
+  byId('copy').onclick = async () => {
+    let done = true;
+    try { await navigator.clipboard.writeText(byId('words').textContent); } catch { done = false; getSelection().selectAllChildren(byId('words')); }
+    byId('copy').textContent = done ? 'Copied' : 'Selected';
+    setTimeout(() => { byId('copy').textContent = 'Copy'; }, 1500);
+  };
+  choose(TASKS[0]);
+}
+</script>
+</body>
+</html>

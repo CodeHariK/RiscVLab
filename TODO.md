@@ -169,7 +169,7 @@ delegation, extensions), not the instructions.
       appendix, tinydbg --steps N --tab ... --screenshot for figures
       regenerated from the real code, and the questions asked along the
       way as asides.
-      Started in TinyLab/docs/book (Chapters 0 to 5, and a timeline).
+      Started in TinyLab/docs/book (Chapters 0 to 6, and a timeline).
   - [ ] The book's code is C (decided at Chapter 4, after seeing it in
         both), as TinyOS will be: docs/book/code/<chapter>/main.c, grown
         a chapter at a time. After TinyOS, make the book's machine and
@@ -198,6 +198,20 @@ delegation, extensions), not the instructions.
         on an interrupt and RTI pops them, as our frame and iret; paging:
         the Atlas (1962); a CISC aside: microcode.
   - [ ] Check the book's dates and history against sources.
+  - [ ] A page near the start, "What we build, and what we leave out".
+        What a simple OS can't do without: instructions and memory, two
+        modes, traps (system calls), a timer interrupt, memory
+        protection (paging), a console and a disk. What we leave out:
+        for speed only (pipelining, prediction, superscalar and out of
+        order, caches, the TLB); instructions (atomics, floating point,
+        vectors, compressed, 64-bit); system (more cores, machine mode
+        and PMP, firmware, the PLIC, virtio, network, graphics). And the
+        one thing ours does more of: a trap saves all the registers.
+  - [ ] The next three chapters are optional reading, "How real chips go
+        faster", after TinyOS, marked "you can skip this": figures, and
+        nothing to build. Start from why software needn't know: a
+        pipelined CPU must give the same results (data, control and
+        structural hazards), while several cores are visible to the OS.
   - [ ] A chapter on pipelining: starting the next instruction before the
         last one is finished (fetch, decode, execute overlapped), and
         what gets in the way: an instruction that needs the result of
@@ -215,6 +229,21 @@ delegation, extensions), not the instructions.
         change in TinyOS (turning interrupts off is no longer enough:
         atomic instructions, spinlocks). Goes after the locks and
         scheduler chapters (K4), where TinyOS counts on one CPU.
+- [ ] After TinyOS: build the chip, perhaps as a second book. Four steps,
+      each checked against the one before:
+      1. A pipeline model in the emulator: five stages, bubbles,
+         forwarding, a branch guess, and a count of clock ticks. The
+         results must stay the same; only the ticks differ.
+      2. The CPU in Verilog, no pipeline, one instruction at a time.
+         Simulated on the Mac (Verilator), its trace compared with the
+         emulator's on the test programs.
+      3. The pipeline in Verilog: comparators and forwarding, stalls,
+         cancelling after a wrong guess.
+      4. On an FPGA, running TinyOS.
+      Harder in hardware than in the emulator: a trap's frame (33 words
+      written one after another) and the page table walk each need a
+      small controller; memory takes more than one tick, so the CPU has
+      to wait for it.
 - [ ] Debugger: step back by replay instead of an undo log. People step a
       few hundred instructions by hand, so: when stepping starts (the
       program opens, or a Run stops) save one snapshot (registers, pc,

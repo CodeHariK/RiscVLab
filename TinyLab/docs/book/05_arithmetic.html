@@ -13,12 +13,6 @@
   .sum .one { background:#e4eefc; } .sum .answer .one { background:#e3f4ea; } .sum .answer .copy { background:#fff3c4; } .sum .line { grid-column:1/-1; border-top:2px solid var(--ink); }
   .ops button { font:600 14px ui-monospace,Menlo,Consolas,monospace; }
   .lines { font:600 17px/1.8 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace; margin:8px 0 0; white-space:pre-wrap; } .lines i { font-style:normal; font-weight:400; color:var(--mute); }
-  .asm { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1.1fr); gap:20px; } @media (max-width:860px) { .asm { grid-template-columns:1fr; } }
-  .asm h4 { margin:0 0 6px; font-size:14px; color:var(--mute); }
-  .asm textarea { box-sizing:border-box; width:100%; height:310px; padding:10px 12px; border:1.5px solid #b9c1cb; border-radius:8px; resize:vertical; white-space:pre; color:inherit;
-    font:15px/24px ui-monospace,SFMono-Regular,Menlo,Consolas,monospace; }
-  .asm table { width:100%; margin:0; font:14px ui-monospace,SFMono-Regular,Menlo,Consolas,monospace; } .asm td { padding:4px 8px 4px 0; }
-  .asm pre { margin:0 0 14px; font-size:13px; max-height:200px; }
 </style>
 </head>
 <body>
@@ -251,12 +245,13 @@ sub  a0, a0, t0     # and take away -1, or 0</pre></details>
   <li>All of RISC-V's arithmetic, except multiplying and dividing, which come later.</li>
   <li>A decoder that looks at the opcode first, then funct3, then funct7.</li>
 </ul>
-<p>But our programs still run straight from top to bottom, once. In Chapter 6 they learn to jump.</p>
-<div class="pages"><a href="04_the_first_instruction.html">Chapter 4: The first instruction</a><span></span></div>
+<p>But our programs still run straight from top to bottom, once. In <a href="06_jumps.html">Chapter 6</a> they learn to jump.</p>
+<div class="pages"><a href="04_the_first_instruction.html">Chapter 4: The first instruction</a><a href="06_jumps.html">Chapter 6: Jumps</a></div>
 </main>
 
 <script src="book.js"></script>
 <script src="rv.js"></script>
+<script src="asm.js"></script>
 <script>
 "use strict";
 // ---------------------------------------------------------------- Figure 1: the operations on 8 bits
@@ -322,12 +317,21 @@ sub  a0, a0, t0     # and take away -1, or 0</pre></details>
 
 // ---------------------------------------------------------------- Figure 3: the assembler
 {
-  // tests: a0 before, and what it must be after
-  const TASKS = [
+  // Runs the program after its first line, with other numbers in a0.
+  const tryAll = (want, tries) => ([first, ...rest]) => {
+    if (!first || (first.word & 0xfffff) !== 0x513) return 'Keep the first line, which puts a number in a0: Check changes that number.';
+    for (const a of tries) {
+      const x = Array(32).fill(0); x[10] = a >>> 0;
+      const got = rvRun(rest, x)[10] | 0;
+      if (got !== want(a)) return `Not yet. With a0 = ${a} it should end as ${want(a)}, but it is ${got}.`;
+    }
+  };
+  asmFigure([
     { name: '1. Times 7', text: 'Make a0 seven times as big, with no more than one shift. (Check puts other numbers in a0 first.)',
-      source: 'addi a0, zero, 6\n# your code here\n\nebreak\n', want: a => a * 7, tries: [6, 100, -3, 0] },
+      source: 'addi a0, zero, 6\n# your code here\n\nebreak\n',
+      check: words => words.filter(w => /^s(ll|rl|ra)/.test(w.text)).length > 1 ? 'One shift is enough.' : tryAll(a => a * 7, [6, 100, -3, 0])(words) },
     { name: '2. Without the minus', text: 'If a0 is below zero, make it the same number without the minus: -5 becomes 5. If not, leave it. We can\'t jump yet, so it has to work for both.',
-      source: 'addi a0, zero, -5\n# your code here\n\nebreak\n', want: a => Math.abs(a), tries: [-5, 5, 0, -2000] },
+      source: 'addi a0, zero, -5\n# your code here\n\nebreak\n', check: tryAll(a => Math.abs(a), [-5, 5, 0, -2000]) },
     { name: 'The program above', text: 'The program from this chapter.', source: `addi a0, zero, 7
 slli a1, a0, 3
 slli a2, a0, 1
@@ -339,50 +343,7 @@ lui  a6, 0x12345
 addi a6, a6, 0x678
 ebreak
 ` },
-  ];
-  const saved = new Map();
-  let task = null, made;
-  const draw = () => {
-    made = rvAssemble(byId('source').value);
-    byId('verdict').textContent = '';
-    byId('words').textContent = made.words.map(w => `${h8(w.word)},  // ${w.text}`).join('\n') || ' ';
-    const x = rvRun(made.words);
-    byId('regs').innerHTML = made.error ? '' : x.map((v, i) => v ? `<tr><td>${NAMES[i]}</td><td>${h8(v)}</td><td>${v | 0}</td></tr>` : '').join('') || '<tr><td>all 0</td></tr>';
-    const ends = made.words.some(w => w.word === 0x00100073);
-    byId('sayAsm').innerHTML = made.error ? `<span class="notyet">${made.error}</span>` : ends ? 'Ready to copy.' : 'There is no <code>ebreak</code> at the end. Your machine would go on into empty memory, and say it doesn\'t know instruction 0x00000000.';
-  };
-  const buttons = TASKS.map(t => {
-    const b = document.createElement('button');
-    b.type = 'button'; b.textContent = t.name; b.onclick = () => choose(t);
-    byId('tasks').appendChild(b); return b;
-  });
-  function choose(t) {
-    if (task) saved.set(task, byId('source').value);
-    task = t; byId('source').value = saved.get(t) ?? t.source;
-    buttons.forEach((b, i) => { const on = TASKS[i] === t; b.className = on ? 'on' : ''; b.setAttribute('aria-pressed', on); });
-    byId('taskText').textContent = t.text; byId('check').hidden = !t.want; draw();
-  }
-  byId('source').addEventListener('input', draw);
-  byId('check').onclick = () => {
-    const say = (cls, s) => { byId('verdict').className = cls; byId('verdict').innerHTML = s; };
-    if (made.error) return say('notyet', 'Fix the line above first.');
-    const [first, ...rest] = made.words;
-    if (!first || (first.word & 0xfffff) !== 0x513) return say('notyet', 'Keep the first line, which puts a number in a0: Check changes that number.');
-    if (task === TASKS[0] && rest.filter(w => /^s(ll|rl|ra)/.test(w.text)).length > 1) return say('notyet', 'One shift is enough.');
-    for (const a of task.tries) {
-      const x = Array(32).fill(0); x[10] = a >>> 0;
-      const got = rvRun(rest, x)[10] | 0;
-      if (got !== task.want(a)) return say('notyet', `Not yet. With a0 = ${a} it should end as ${task.want(a)}, but it is ${got}.`);
-    }
-    say('good', 'It works! Now try it on your own machine.');
-  };
-  byId('copy').onclick = async () => {
-    let done = true;
-    try { await navigator.clipboard.writeText(byId('words').textContent); } catch { done = false; getSelection().selectAllChildren(byId('words')); }
-    byId('copy').textContent = done ? 'Copied' : 'Selected';
-    setTimeout(() => { byId('copy').textContent = 'Copy'; }, 1500);
-  };
-  choose(TASKS[0]);
+  ]);
 }
 </script>
 </body>

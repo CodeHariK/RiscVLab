@@ -1,0 +1,408 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Chapter 6: Jumps</title>
+<link rel="stylesheet" href="book.css">
+<link rel="stylesheet" href="code.css">
+<style>
+  .play { display:grid; grid-template-columns:minmax(0,1fr) 270px; gap:24px; } @media (max-width:700px) { .play { grid-template-columns:1fr; } }
+  .play table { margin:0; width:100%; font:15px ui-monospace,SFMono-Regular,Menlo,Consolas,monospace; } .play td { padding:4px 8px; white-space:pre; }
+  .play td:first-child { color:var(--mute); } .play .ran td { background:#fff3c4; } .play .next td { background:#dce9fc; }
+  .play h4 { margin:0 0 4px; font-size:14px; color:var(--mute); }
+</style>
+</head>
+<body>
+<main>
+<p class="chapter">Chapter 6</p>
+<h1>Jumps</h1>
+<p>So far pc only goes forward, 4 at a time. Tiny could do better: it went back, and round and round. Without that, a program
+that does something a thousand times needs a thousand instructions.</p>
+<p>Jumping is only putting another number in pc. RISC-V has eight instructions for it, in two kinds.</p>
+
+<h2>Maybe: the branches</h2>
+<p>A <b>branch</b> compares two registers. If the answer is yes, it jumps. If not, the program goes on with the next line.</p>
+<table>
+  <tr><th>Instruction</th><th>Jumps if</th><th>funct3</th></tr>
+  <tr><td><code>beq a, b, label</code></td><td>they are equal</td><td>0</td></tr>
+  <tr><td><code>bne a, b, label</code></td><td>they are not equal</td><td>1</td></tr>
+  <tr><td><code>blt a, b, label</code></td><td>a is less than b</td><td>4</td></tr>
+  <tr><td><code>bge a, b, label</code></td><td>a is greater than b, or equal</td><td>5</td></tr>
+  <tr><td><code>bltu</code>, <code>bgeu</code></td><td>the same two, for numbers from 0 up</td><td>6, 7</td></tr>
+</table>
+<p>A <b>label</b> is a name for a line, as in Chapter 1. Here is multiplying by adding, one more time.</p>
+<figure id="figLoop">
+  <div class="controls"></div><div class="play"></div><div class="say" aria-live="polite"></div>
+  <figcaption>Figure 1. 6 times 3. Yellow just ran, blue is next.</figcaption>
+</figure>
+
+<h2>How far, not where</h2>
+<p>A label is only a name, so what is in the instruction? Not the address. That would take all 32 bits. A branch holds how
+<b>far</b> to go from where it is: 8 bytes back is -8.</p>
+<p>That has a second use. Move the whole program somewhere else in memory, and every distance is still right.</p>
+
+<h2>A number in pieces</h2>
+<p>The distance has 13 bits, and now comes the strangest part of RISC-V. It is stored in four pieces, out of order.</p>
+<figure>
+  <div class="controls"><button type="button" id="kindB">branch</button><button type="button" id="kindJ">jal</button>
+    <label>distance <input type="range" id="dist" min="-4096" max="4092" step="4" value="-8"></label><b id="distText"></b>
+    <button type="button" id="distBack">-8</button><button type="button" id="distOn">+2044</button></div>
+  <div class="canvas"><canvas id="cvPieces"></canvas></div>
+  <div class="say" id="sayPieces" aria-live="polite"></div>
+  <figcaption>Figure 2. Above, the instruction. Below, the distance put back together.</figcaption>
+</figure>
+<p>Why would anyone do this? It is easier for a chip. Notice what stays still:</p>
+<ul>
+  <li>rs1, rs2, rd and funct3 are where they always are, when an instruction has them.</li>
+  <li>The bit that says "below zero" is always the very first one.</li>
+  <li>Most of the others sit in the same places as in other instructions.</li>
+</ul>
+<p>So the chip can start reading the registers before it knows which instruction it has. We pay for that with two small
+functions. Add them after <code>number</code>:</p>
+<!-- code numbers -->
+<pre class="code" data-part="numbers"><i>// How far a branch goes: 13 bits, stored in four pieces.</i>
+uint32_t branch_number(uint32_t inst) {
+    uint32_t n = bits(inst, 8, 4) &lt;&lt; 1 | bits(inst, 25, 6) &lt;&lt; 5 |
+                 bits(inst, 7, 1) &lt;&lt; 11 | bits(inst, 31, 1) &lt;&lt; 12;
+    if (n &amp; 0x1000) {      <i>// below zero: go back</i>
+        n |= 0xffffe000;
+    }
+    return n;
+}
+
+<i>// How far a jal goes: 21 bits, in four other pieces.</i>
+uint32_t jump_number(uint32_t inst) {
+    uint32_t n = bits(inst, 21, 10) &lt;&lt; 1 | bits(inst, 20, 1) &lt;&lt; 11 |
+                 bits(inst, 12, 8) &lt;&lt; 12 | bits(inst, 31, 1) &lt;&lt; 20;
+    if (n &amp; 0x100000) {
+        n |= 0xffe00000;
+    }
+    return n;
+}</pre>
+<!-- /code -->
+<p>Each line picks up a piece and shifts it to its place. The last bit isn't stored at all. Instructions never start at an
+odd address, so it is always 0.</p>
+
+<h2>Always: jal and jalr</h2>
+<p>The other kind always jumps, and also <b>remembers where it came from</b>.</p>
+<ul>
+  <li><code>jal ra, label</code> jumps to the label, and puts the address of the next line in <code>ra</code>. The name means "jump
+  and link", and ra is the "return address".</li>
+  <li><code>jalr zero, 0(ra)</code> jumps to the address in <code>ra</code>, plus 0. The r is for register.</li>
+</ul>
+<p>Together they let a program go off, do something, and come back. That is a <b>function</b>, and it can be used from more than one
+place:</p>
+<figure id="figCall">
+  <div class="controls"></div><div class="play"></div><div class="say" aria-live="polite"></div>
+  <figcaption>Figure 3. Two calls to the same function. Watch ra.</figcaption>
+</figure>
+<p>The same last line went back to two different places, because ra was different each time. If you don't want to
+come back, use <code>zero</code> in place of ra, and the address is thrown away.</p>
+<div class="aside">These are so common that assemblers have short names for them. <code>j label</code> is <code>jal zero, label</code>, and
+<code>ret</code> is <code>jalr zero, 0(ra)</code>. The machine never sees the difference.</div>
+<p>What if the function calls another one? Then ra is written over, and the first way back is lost. That needs a place to
+keep things, and it will get its own chapter.</p>
+
+<h2>In code</h2>
+<p>Comparing first. This goes after the two functions above:</p>
+<!-- code compare -->
+<pre class="code" data-part="compare"><i>// Should a branch be taken? funct3 says how to compare a and b.</i>
+int compare(uint32_t funct3, uint32_t a, uint32_t b) {
+    switch (funct3) {
+    case 0: return a == b;                     <i>// beq</i>
+    case 1: return a != b;                     <i>// bne</i>
+    case 4: return (int32_t)a &lt; (int32_t)b;    <i>// blt</i>
+    case 5: return (int32_t)a &gt;= (int32_t)b;   <i>// bge</i>
+    case 6: return a &lt; b;                      <i>// bltu</i>
+    default: return a &gt;= b;                    <i>// bgeu</i>
+    }
+}</pre>
+<!-- /code -->
+<p>Then <code>step</code>. Until now it ended with <code>pc += 4</code>. Now we start by guessing that the next instruction is 4 further on, and a
+jump may change that:</p>
+<!-- code step -->
+<pre class="code" data-part="step">int unknown(uint32_t inst) {
+    printf("I don't know instruction 0x%08x, at 0x%08x\n", (unsigned)inst, (unsigned)pc);
+    return 0;
+}
+
+<i>// Runs one instruction. Returns 0 when the program should stop.</i>
+int step(void) {
+    if (pc - RAM_START &gt; RAM_SIZE - 4) {
+        printf("There is no memory at 0x%08x\n", (unsigned)pc);
+        return 0;
+    }
+    uint32_t inst = read_word(pc);         <i>// fetch</i>
+    uint32_t next = pc + 4;                <i>// where to go after it</i>
+
+    uint32_t opcode = bits(inst, 0, 7);    <i>// decode</i>
+    uint32_t rd     = bits(inst, 7, 5);
+    uint32_t funct3 = bits(inst, 12, 3);
+    uint32_t rs1    = bits(inst, 15, 5);
+    uint32_t rs2    = bits(inst, 20, 5);
+    uint32_t funct7 = bits(inst, 25, 7);
+
+    if (inst == 0x00100073) {              <i>// ebreak: stop</i>
+        return 0;
+    }
+    switch (opcode) {                      <i>// execute</i>
+    case 0x13: {                           <i>// a register and a number</i>
+        uint32_t other = funct3 == 5 &amp;&amp; funct7 == 0x20;
+        set_register(rd, arithmetic(funct3, other, x[rs1], number(inst)));
+        break;
+    }
+    case 0x33:                             <i>// two registers</i>
+        if (funct7 != 0 &amp;&amp; funct7 != 0x20) {
+            return unknown(inst);
+        }
+        set_register(rd, arithmetic(funct3, funct7 == 0x20, x[rs1], x[rs2]));
+        break;
+    case 0x37:                             <i>// lui: the top 20 bits</i>
+        set_register(rd, inst &amp; 0xfffff000);
+        break;
+    case 0x63:                             <i>// the branches</i>
+        if (funct3 == 2 || funct3 == 3) {
+            return unknown(inst);
+        }
+        if (compare(funct3, x[rs1], x[rs2])) {
+            next = pc + branch_number(inst);
+        }
+        break;
+    case 0x6f:                             <i>// jal</i>
+        next = pc + jump_number(inst);
+        set_register(rd, pc + 4);
+        break;
+    case 0x67:                             <i>// jalr</i>
+        if (funct3 != 0) {
+            return unknown(inst);
+        }
+        next = (x[rs1] + number(inst)) &amp; ~1u;
+        set_register(rd, pc + 4);
+        break;
+    default:
+        return unknown(inst);
+    }
+    pc = next;
+    return 1;
+}</pre>
+<!-- /code -->
+<p>There is one more new thing, at the top. A wrong jump can go anywhere, even to an address where we have no memory. C
+wouldn't stop us from reading there, so we check.</p>
+<div class="aside"><code>jalr</code> works out where to go before it writes the register. The order matters: in
+<code>jalr ra, 0(ra)</code> they are the same one. And <code>&amp; ~1u</code> makes the last bit 0, which is RISC-V's rule.</div>
+
+<h2>Run it</h2>
+<p>This time the program multiplies in a function of its own, so it uses everything new:</p>
+<!-- code main -->
+<pre class="code" data-part="main">int main(void) {
+    uint32_t program[] = {
+        0x00600513,  <i>// addi a0, zero, 6</i>
+        0x00700593,  <i>// addi a1, zero, 7</i>
+        0x008000ef,  <i>// jal  ra, multiply</i>
+        0x00100073,  <i>// ebreak</i>
+        <i>// multiply:</i>
+        0x00000613,  <i>// addi a2, zero, 0</i>
+        <i>// loop:</i>
+        0x00a60633,  <i>// add  a2, a2, a0</i>
+        0xfff58593,  <i>// addi a1, a1, -1</i>
+        0xfe059ce3,  <i>// bne  a1, zero, loop</i>
+        0x00008067,  <i>// jalr zero, 0(ra)</i>
+    };
+    for (uint32_t i = 0; i &lt; sizeof program / sizeof program[0]; i++) {
+        write_word(RAM_START + 4 * i, program[i]);
+    }
+
+    pc = RAM_START;
+    while (step()) {
+    }
+    print_registers();
+}</pre>
+<!-- /code -->
+<pre>ra   0x8000000c  -2147483636
+a0   0x00000006  6
+a2   0x0000002a  42</pre>
+<p>a2 is 42, and ra still holds the address of the line after the <code>jal</code>.</p>
+<div class="aside">If your program never ends, press Ctrl and C together. Most likely a branch goes back when it shouldn't, so check
+<code>compare</code>. If it says there is no memory, check the two functions that put the pieces together.</div>
+
+<h2>Your turn</h2>
+<figure>
+  <div class="controls" id="tasks"></div>
+  <p id="taskText" style="margin:4px 0 14px; max-width:760px; font-size:16px"></p>
+  <div class="asm">
+    <div><h4><label for="source">Program</label></h4><textarea id="source" spellcheck="false" autocapitalize="off"></textarea></div>
+    <div><h4>Numbers <button type="button" id="copy">Copy</button></h4><pre id="words"></pre><h4>Registers at the end</h4><table id="regs"></table></div>
+  </div>
+  <div class="say" id="sayAsm" aria-live="polite"></div>
+  <div class="controls" style="margin:10px 0 0"><button type="button" id="check">Check</button><span id="verdict" aria-live="polite"></span></div>
+  <figcaption>Figure 4. The assembler knows labels now.</figcaption>
+</figure>
+<details><summary>A hint for task 2</summary>
+<p>With a1 = 0, the loop takes 1 away before it looks, and gets -1. That isn't 0, so it goes on, for about four billion
+rounds. Look first.</p></details>
+<details><summary>One way to do each</summary>
+<pre>addi a1, zero, 0       # the sum
+loop: add  a1, a1, a0
+addi a0, a0, -1
+bne  a0, zero, loop
+ebreak
+
+addi a2, zero, 0
+beq  a1, zero, done    # nothing to add
+loop: add  a2, a2, a0
+addi a1, a1, -1
+bne  a1, zero, loop
+done: ebreak</pre></details>
+
+<h2>What we have now</h2>
+<ul>
+  <li>Loops and decisions, with six branches.</li>
+  <li>Functions that can be called and come back, with <code>jal</code> and <code>jalr</code>.</li>
+</ul>
+<p>Our programs still keep everything in registers. In Chapter 7 they get to use all that memory.</p>
+<div class="pages"><a href="05_arithmetic.html">Chapter 5: Arithmetic</a><span></span></div>
+</main>
+
+<script src="book.js"></script>
+<script src="rv.js"></script>
+<script src="asm.js"></script>
+<script>
+"use strict";
+// ---------------------------------------------------------------- Figures 1 and 3: a program, step by step
+function playFigure(id, source, regs) {
+  const root = byId(id), { words, labels } = rvAssemble(source, true), rows = source.split('\n');
+  const states = [rvStart()];
+  while (!states[states.length - 1].stopped) states.push(rvNext(words, states[states.length - 1]));
+  const nameAt = pc => Object.keys(labels).find(l => RV_START + 4 * labels[l] === pc);
+  const reg = (x, i) => i === 1 ? h8(x[i]) : x[i] | 0;
+  function explain(before, after) {
+    const { word, text } = words[(before.pc - RV_START) / 4], op = field(word, 0, 7), rd = field(word, 7, 5);
+    const a = field(word, 15, 5), b = field(word, 20, 5), to = `${h8(after.pc)}${nameAt(after.pc) ? `, ${nameAt(after.pc)}` : ''}`;
+    if (after.stopped) return 'ebreak: stop.';
+    if (op === 0x63) return `<code>${text}</code>: ${NAMES[a]} is ${before.x[a] | 0} and ${NAMES[b]} is ${before.x[b] | 0}. ` +
+      (rvTaken(word, before.x) ? `So <b>jump</b>: pc ${rvBranchNumber(word) < 0 ? '-' : '+'} ${Math.abs(rvBranchNumber(word))} is ${to}.` : 'So no jump, and on to the next line.');
+    if (op === 0x6f) return `<code>${text}</code>: ${rd ? `${NAMES[rd]} becomes ${h8(after.x[rd])}, the line after this one. Then jump` : 'jump'} to ${to}.`;
+    if (op === 0x67) return `<code>${text}</code>: ${NAMES[a]} holds ${h8(before.x[a])}, so go back there.`;
+    return `<code>${text}</code>: ${NAMES[rd]} is now ${after.x[rd] | 0}.`;
+  }
+  stepper(root.querySelector('.controls'), states.length - 1, i => {
+    const s = states[i], p = states[i - 1];
+    root.querySelector('.play').innerHTML = '<div><table>' + words.map(({ text, row }, k) => {
+      const pc = RV_START + 4 * k, label = Object.keys(labels).find(l => labels[l] === k);
+      return `<tr class="${p && p.pc === pc ? 'ran' : !s.stopped && s.pc === pc ? 'next' : ''}"><td>${h8(pc)}</td><td>${label ? `<b>${label}:</b>` : ''}</td><td>${text}</td></tr>`;
+    }).join('') + '</table></div><div><h4>Registers</h4><table>' +
+      `<tr class="${p && !s.stopped && s.pc !== p.pc + 4 ? 'ran' : ''}"><td>pc</td><td>${h8(s.pc)}</td></tr>` +
+      regs.map(r => { const n = NAMES.indexOf(r); return `<tr class="${p && p.x[n] !== s.x[n] ? 'ran' : ''}"><td>${r}</td><td>${reg(s.x, n)}</td></tr>`; }).join('') + '</table></div>';
+    root.querySelector('.say').innerHTML = p ? explain(p, s) : 'pc points at the first line.';
+  });
+}
+playFigure('figLoop', `addi a0, zero, 6
+addi a1, zero, 3
+addi a2, zero, 0
+loop: add a2, a2, a0
+addi a1, a1, -1
+bne a1, zero, loop
+ebreak`, ['a0', 'a1', 'a2']);
+playFigure('figCall', `addi a0, zero, 5
+jal ra, double
+addi a0, a0, 1
+jal ra, double
+ebreak
+double: add a0, a0, a0
+jalr zero, 0(ra)`, ['ra', 'a0']);
+
+// ---------------------------------------------------------------- Figure 2: the pieces of the distance
+{
+  // [first bit in the instruction, how many, first bit in the distance]
+  const KINDS = {
+    B: { sample: 'bne  a1, zero', rest: [[20, 5, 'rs2'], [15, 5, 'rs1'], [12, 3, 'funct3'], [0, 7, 'opcode']], top: 12, pieces: [[31, 1, 12], [7, 1, 11], [25, 6, 5], [8, 4, 1]] },
+    J: { sample: 'jal  ra', rest: [[7, 5, 'rd'], [0, 7, 'opcode']], top: 20, pieces: [[31, 1, 20], [12, 8, 12], [20, 1, 11], [21, 10, 1]] },
+  };
+  const COLORS = [C.red, C.purple, C.orange, C.blue], W = 1100, H = 286, g = setup(byId('cvPieces'), W, H), CW = 32, X0 = 38;
+  const X = bit => X0 + (31 - bit) * CW;
+  let kind = 'B';
+  function draw() {
+    const d = +byId('dist').value, K = KINDS[kind], base = kind === 'B' ? 0x00059063 : 0x000000ef;
+    let word = base;
+    for (const [at, n, first] of K.pieces) word |= (d >> first & (2 ** n - 1)) << at;
+    g.clearRect(0, 0, W, H);
+    const cells = (y, first, n, value, color) => {
+      for (let i = 0; i < n; i++) {
+        g.fillStyle = tint(color, 0.2); g.fillRect(X(first + i), y, CW, 36);
+        g.strokeStyle = '#fff'; g.lineWidth = 1; g.strokeRect(X(first + i), y, CW, 36);
+        text(g, String(value >>> (first + i) & 1), X(first + i) + CW / 2, y + 24, { px: 16, mono: true, bold: true, align: 'center' });
+      }
+      g.strokeStyle = color; g.lineWidth = 2; g.strokeRect(X(first + n - 1) + 1, y + 1, n * CW - 2, 34);
+    };
+    const mid = (first, n) => X(first + n - 1) + n * CW / 2;
+    text(g, 'the instruction', X0, 16, { px: 13, color: C.mute });
+    for (const [at, n, name] of K.rest) { cells(46, at, n, word, '#8a949f'); text(g, name, mid(at, n), 38, { px: 13, color: C.mute, align: 'center' }); }
+    K.pieces.forEach(([at, n, first], i) => {
+      const color = COLORS[i], name = n > 1 ? `${first + n - 1} to ${first}` : String(first);
+      const x1 = mid(at, n), x2 = mid(first, n);
+      g.beginPath(); g.moveTo(x1, 84); g.bezierCurveTo(x1, 135, x2, 130, x2, 184); g.strokeStyle = color; g.lineWidth = 3; g.stroke();
+      cells(46, at, n, word, color); text(g, name, x1, 38, { px: 13, bold: true, color, align: 'center' });
+      cells(186, first, n, d, color); text(g, name, x2, 240, { px: 13, bold: true, color, align: 'center' });
+    });
+    cells(186, 0, 1, 0, '#8a949f'); text(g, '0', mid(0, 1), 240, { px: 13, color: C.mute, align: 'center' });
+    cells(186, K.top + 1, 31 - K.top, d >> 31, '#8a949f'); text(g, 'copies of the first bit', mid(K.top + 1, 31 - K.top), 240, { px: 13, color: C.mute, align: 'center' });
+    text(g, 'the distance', X0, 176, { px: 13, color: C.mute });
+    text(g, `${h8(word)}   ${K.sample}, pc ${d < 0 ? '-' : '+'} ${Math.abs(d)}`, X0, 274, { px: 15, mono: true, bold: true });
+    byId('distText').textContent = d;
+    byId('sayPieces').textContent = kind === 'B' ? 'A branch can reach about 4,000 bytes either way, which is 1,000 instructions. Plenty for a loop.'
+      : 'A jal names only one register, so there is more room: about a million bytes either way.';
+    for (const k of 'BJ') { byId('kind' + k).className = k === kind ? 'on' : ''; byId('kind' + k).setAttribute('aria-pressed', k === kind); }
+  }
+  for (const k of 'BJ') byId('kind' + k).onclick = () => { kind = k; draw(); };
+  byId('dist').addEventListener('input', draw);
+  byId('distBack').onclick = () => { byId('dist').value = -8; draw(); };
+  byId('distOn').onclick = () => { byId('dist').value = 2044; draw(); };
+  draw();
+}
+
+// ---------------------------------------------------------------- Figure 4: the assembler
+{
+  // Runs the program after its first lines, which put numbers in a0 (and
+  // a1), with other numbers there.
+  const tryAll = (regs, answer, want, tries) => words => {
+    for (let i = 0; i < regs.length; i++) if (!words[i] || (words[i].word & 0xfffff) !== (regs[i] << 7 | 0x13))
+      return `Keep line ${i + 1}, which puts a number in ${NAMES[regs[i]]}: Check changes that number.`;
+    for (const t of tries) {
+      const x = Array(32).fill(0); regs.forEach((r, i) => { x[r] = t[i] >>> 0; });
+      const end = rvMachine(words, rvStart(x, regs.length)), given = regs.map((r, i) => `${NAMES[r]} = ${t[i]}`).join(' and ');
+      if (end.why !== 'ebreak') return `Not yet. With ${given}: ${end.why}`;
+      if ((end.x[answer] | 0) !== want(...t)) return `Not yet. With ${given}, ${NAMES[answer]} should be ${want(...t)}, but it is ${end.x[answer] | 0}.`;
+    }
+  };
+  asmFigure([
+    { name: '1. Add them up', text: 'Put 1 + 2 + 3 + ... + a0 in a1. For 10 that is 55. (Check puts other numbers in a0, from 1 up.)',
+      source: 'addi a0, zero, 10\n# your code here\n\nebreak\n', check: tryAll([10], 11, a => a * (a + 1) / 2, [[10], [1], [100]]) },
+    { name: '2. Times nothing', text: 'This multiplies a0 by a1, and it works for 6 times 7. Try 0 in a1. Fix it, so that the answer is 0.',
+      source: `addi a0, zero, 6
+addi a1, zero, 7
+addi a2, zero, 0
+loop:
+add  a2, a2, a0
+addi a1, a1, -1
+bne  a1, zero, loop
+ebreak
+`, check: tryAll([10, 11], 12, (a, b) => a * b, [[6, 7], [6, 0], [0, 5], [9, 1]]) },
+    { name: 'The program above', text: 'The program from this chapter.', source: `addi a0, zero, 6
+addi a1, zero, 7
+jal  ra, multiply
+ebreak
+
+multiply:
+addi a2, zero, 0
+loop:
+add  a2, a2, a0
+addi a1, a1, -1
+bne  a1, zero, loop
+jalr zero, 0(ra)
+` },
+  ], true);
+}
+</script>
+</body>
+</html>

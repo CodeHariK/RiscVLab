@@ -7,3 +7,9 @@ input.wrong { border-color:#c92a2a; background:#fdeaea; }
 .good { color:#137a42; font-weight:600; } .notyet { color:#c92a2a; font-weight:600; }
 details { max-width:860px; margin:10px 0; } summary { cursor:pointer; color:var(--link); }
 .pages { display:flex; justify-content:space-between; gap:20px; margin-top:56px; border-top:1px solid var(--line); padding-top:14px; }
+.asm { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1.1fr); gap:20px; } @media (max-width:860px) { .asm { grid-template-columns:1fr; } }
+.asm h4 { margin:0 0 6px; font-size:14px; color:var(--mute); }
+.asm textarea { box-sizing:border-box; width:100%; height:310px; padding:10px 12px; border:1.5px solid #b9c1cb; border-radius:8px; resize:vertical; white-space:pre; color:inherit;
+  font:15px/24px ui-monospace,SFMono-Regular,Menlo,Consolas,monospace; }
+.asm table { width:100%; margin:0; font:14px ui-monospace,SFMono-Regular,Menlo,Consolas,monospace; } .asm td { padding:4px 8px 4px 0; }
+.asm pre { margin:0 0 14px; font-size:13px; max-height:200px; }
